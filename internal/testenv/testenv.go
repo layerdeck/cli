@@ -1,6 +1,6 @@
 // Package testenv keeps tests away from the real user and the real network
-// (script/testguard.py in layerdeck/material). Every package's TestMain
-// calls Main, which, before any test runs:
+// (testguard.py in the Layerdeck Python client scripts, version 1.6.12).
+// Every package's TestMain calls Main, which, before any test runs:
 //
 //   - points every variable the client reads to find a home, a config, a
 //     state folder, a runtime folder or a log at a fresh temp folder, and

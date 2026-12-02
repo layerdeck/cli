@@ -386,8 +386,8 @@ func CheckFiles(m Manifest, dir string) error {
 	return nil
 }
 
-// ParsePrivateKeyPEM reads a PKCS#8 PEM Ed25519 key, the format
-// `task script:keygen` in layerdeck/material writes.
+// ParsePrivateKeyPEM reads a PKCS#8 PEM Ed25519 key, the format the
+// Layerdeck Python client's release key generator writes.
 func ParsePrivateKeyPEM(data []byte) (ed25519.PrivateKey, error) {
 	block, _ := pem.Decode(data)
 	if block == nil {

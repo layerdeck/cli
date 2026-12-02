@@ -1,6 +1,6 @@
 // Package launch says how this process was started, for the website's
-// scripts page (launch_info in layerdeck_print.py, and
-// docs/contracts/bridge-events.md in layerdeck/material): the command with
+// scripts page (launch_info in layerdeck_print.py, and the Layerdeck
+// server's bridge events contract): the command with
 // its flags, whether a service runs it, its pid and its start time. Values
 // that could be secret or private never leave the computer: a flag named
 // like a key, code, password, secret, token or credential, any address,

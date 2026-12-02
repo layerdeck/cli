@@ -2,8 +2,8 @@
 
 Recorded slices, not hand-typed input: the parser is only worth testing
 against what the slicers actually write. Each was copied byte for byte from
-`script/testdata/` in layerdeck/material at commit
-`c31ea6338e32bc1e7688a795a0aab1b73f691404` (Python script version 1.6.12).
+the test data of the Layerdeck Python client scripts, version 1.6.12
+(commit `c31ea6338e32bc1e7688a795a0aab1b73f691404`).
 While both implementations exist, a fixture is added there first (the
 Python tests read it), then copied here. The `.expected.json` sidecars are
 shared: both test suites assert them. A sidecar is written by hand, by a

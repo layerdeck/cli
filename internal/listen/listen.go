@@ -2,7 +2,7 @@
 // website's Test button, says once when a newer version is out, tells the
 // website how this process was started and how many items wait, and runs
 // the outbox loop beside it (listen_events in layerdeck_print.py 1.6.12,
-// docs/contracts/bridge-events.md in layerdeck/material).
+// and the Layerdeck server's bridge events contract).
 package listen
 
 import (

@@ -4,9 +4,9 @@ a G-code file that exercises one behaviour of the print hook;
 parity/golden.sh then runs the Python reference over each, and
 parity/drivers.py names each name case with slice_names.
 
-The helpers are copied from script/test_layerdeck_print.py in
-layerdeck/material, so these files are exactly what those tests feed the
-Python code."""
+The helpers are copied from test_layerdeck_print.py in the Layerdeck Python
+client scripts, version 1.6.12 (commit c31ea63), so these files are exactly
+what those tests feed the Python code."""
 
 import base64
 import io
