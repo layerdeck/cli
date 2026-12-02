@@ -635,7 +635,10 @@ func TestAFolderThatCannotBeUsedIsReportedNotCalledBusy(t *testing.T) {
 		t.Skipf("no symlinks here: %v", err)
 	}
 	r := s.Flush(context.Background(), FlushOptions{Server: srv.url, Token: "tok"})
-	if r.Locked || !strings.Contains(r.Stopped, "cannot use the outbox") || !strings.Contains(r.Stopped, "symbolic link") ||
+	// Unix says so through ELOOP ("symbolic link"), Windows through the
+	// folder check ("is a link").
+	link := strings.Contains(r.Stopped, "symbolic link") || strings.Contains(r.Stopped, "is a link")
+	if r.Locked || !strings.Contains(r.Stopped, "cannot use the outbox") || !link ||
 		r.Waiting != 1 || len(srv.reqs()) != 0 {
 		t.Errorf("result %+v, %d requests", r, len(srv.reqs()))
 	}

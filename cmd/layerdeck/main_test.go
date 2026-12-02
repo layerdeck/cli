@@ -321,14 +321,11 @@ func TestPrintedCommandsCarryTheConfigGivenOnTheCommandLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Remove(item) })
-	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	rel, err := filepath.Rel(cwd, cfg) // the person typed a relative path
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The person typed a relative path. Run from the config's folder: on
+	// Windows the temp folder and the checkout can be on different drives,
+	// where no relative path joins them.
+	t.Chdir(filepath.Dir(cfg))
+	rel := filepath.Base(cfg)
 	var out, errOut bytes.Buffer
 	run([]string{"--config", rel, "outbox", "flush"}, &out, &errOut)
 	raw, _ := os.ReadFile(log)
