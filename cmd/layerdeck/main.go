@@ -32,7 +32,7 @@ const usage = `layerdeck — Layerdeck's client in one file.
     layerdeck link                        # link this computer to your account
     layerdeck listen                      # answer the website's Test button, send saved items
     layerdeck outbox [flush | clear --rejected | clear --other-servers]   # what waits to be sent
-    layerdeck version [-v]
+    layerdeck version [-v]                # also --version
 
 Every command takes --config FILE (default: config.v2.json in the config folder).
 `
@@ -50,7 +50,7 @@ var python = map[string]bool{"ams": true, "service": true, "update": true, "veri
 // known is every first argument that names a command, never a G-code path.
 func known(name string) bool {
 	switch name {
-	case "help", "-h", "--help", "version", "link", "listen", "print", "outbox":
+	case "help", "-h", "--help", "version", "--version", "link", "listen", "print", "outbox":
 		return true
 	}
 	return later[name]
@@ -109,7 +109,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case command == "help" || command == "-h" || command == "--help":
 		fmt.Fprint(stdout, usage)
 		return 0
-	case command == "version":
+	case command == "version" || command == "--version":
 		// Only the version, as Python's `version`: scripts read it.
 		if len(args) > 1 && args[1] == "-v" {
 			fmt.Fprintf(stdout, "%s (commit %s, %s)\n", version.Version, version.Commit, version.Date)

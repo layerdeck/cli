@@ -20,23 +20,27 @@ import (
 )
 
 func TestVersionPrintsTheBuildVersion(t *testing.T) {
-	var out, errOut bytes.Buffer
-	if code := run([]string{"version"}, &out, &errOut); code != 0 {
-		t.Fatalf("exit %d, stderr %q", code, errOut.String())
-	}
-	if out.String() != version.Version+"\n" {
-		t.Fatalf("stdout %q, want %q", out.String(), version.Version+"\n")
+	for _, name := range []string{"version", "--version"} {
+		var out, errOut bytes.Buffer
+		if code := run([]string{name}, &out, &errOut); code != 0 {
+			t.Fatalf("%s: exit %d, stderr %q", name, code, errOut.String())
+		}
+		if out.String() != version.Version+"\n" {
+			t.Fatalf("%s: stdout %q, want %q", name, out.String(), version.Version+"\n")
+		}
 	}
 }
 
 func TestVersionDashVAddsTheCommitAndDate(t *testing.T) {
-	var out, errOut bytes.Buffer
-	if code := run([]string{"version", "-v"}, &out, &errOut); code != 0 {
-		t.Fatalf("exit %d", code)
-	}
-	want := version.Version + " (commit " + version.Commit + ", " + version.Date + ")\n"
-	if out.String() != want {
-		t.Errorf("stdout %q, want %q", out.String(), want)
+	for _, name := range []string{"version", "--version"} {
+		var out, errOut bytes.Buffer
+		if code := run([]string{name, "-v"}, &out, &errOut); code != 0 {
+			t.Fatalf("%s -v: exit %d", name, code)
+		}
+		want := version.Version + " (commit " + version.Commit + ", " + version.Date + ")\n"
+		if out.String() != want {
+			t.Errorf("%s -v: stdout %q, want %q", name, out.String(), want)
+		}
 	}
 }
 
@@ -148,7 +152,7 @@ func TestAKnownCommandIsNeverAGCodePath(t *testing.T) {
 		want bool
 	}{
 		{[]string{"link"}, false}, {[]string{"listen"}, false}, {[]string{"outbox"}, false},
-		{[]string{"outbox", "x.gcode"}, false}, {[]string{"print"}, false}, {[]string{"version"}, false},
+		{[]string{"outbox", "x.gcode"}, false}, {[]string{"print"}, false}, {[]string{"version"}, false}, {[]string{"--version"}, false},
 		{[]string{"help"}, false}, {[]string{"verify"}, false}, {[]string{"link", "--bogus"}, false},
 		{[]string{"print", "x.gcode"}, true}, {[]string{"x.gcode"}, true}, {[]string{"--dry-run", "x.gcode"}, true},
 		{[]string{"--unknown", "foo"}, false}, {nil, false},
