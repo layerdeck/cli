@@ -1,0 +1,9 @@
+{
+  "engine": "bambu_studio",
+  "slicer_version": "02.09.02.62",
+  "printer_model": "Bambu Lab P2S",
+  "nozzle_diameter_mm": 0.4,
+  "total_layers": 50,
+  "filament_used_g": [0.54, 0.34],
+  "first_layer": {"0": 1, "1": 31}
+}

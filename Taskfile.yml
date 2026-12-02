@@ -1,0 +1,76 @@
+version: '3'
+
+vars:
+  VERSION: '{{.VERSION | default "dev"}}'
+  LDFLAGS: -s -w -X github.com/layerdeck/cli/internal/version.Version={{.VERSION}}
+
+tasks:
+  test:
+    desc: Unit and parity tests (goldens only; no Python needed)
+    cmds:
+      - go test ./...
+
+  test:race:
+    cmds:
+      - go test -race ./...
+
+  lint:
+    desc: Runner guard, GoReleaser config, vet and golangci-lint
+    cmds:
+      - go run ./tools/runner-guard
+      - goreleaser check
+      - go vet ./...
+      - golangci-lint run ./...
+
+  parity:golden:
+    desc: Regenerate the parity cases and goldens from the Python reference (Python 3.12+)
+    cmds:
+      - sh parity/golden.sh
+
+  parity:check:
+    desc: Regenerate, fail if anything changed, then compare Go with the goldens
+    cmds:
+      - sh parity/golden.sh
+      - git diff --exit-code -- testdata/parity testdata/names testdata/python testdata/golden
+      - test -z "$(git status --porcelain -- testdata/parity testdata/names testdata/python testdata/golden)"
+      - go test ./internal/printhook/ -run Golden -v
+
+  fmt:
+    cmds:
+      - golangci-lint fmt ./...
+
+  build:
+    desc: 'The binary for this machine into build/: task build VERSION=2.0.0-alpha.1'
+    env:
+      CGO_ENABLED: '0'
+    cmds:
+      - go build -tags "netgo osusergo" -trimpath -ldflags "{{.LDFLAGS}}" -o build/layerdeck ./cmd/layerdeck
+
+  build:all:
+    desc: The six release binaries and SHA256SUMS into build/dist, as a release makes them, publishing nothing
+    cmds:
+      - goreleaser release --snapshot --clean
+
+  check:arm:
+    desc: The file released as layerdeck_linux_arm is built for ARMv6 (a Pi Zero); run after build:all
+    cmds:
+      - |
+        arm="$(jq -r '.[] | select(.type == "Binary" and .name == "layerdeck_linux_arm") | .path' build/dist/artifacts.json)"
+        test -f "$arm"
+        go version -m "$arm" | grep -E '^[[:space:]]+build[[:space:]]+GOARM=6$'
+
+  release:check:
+    desc: Build the release twice from this commit and fail unless both are byte for byte the same
+    cmds:
+      - goreleaser release --snapshot --clean
+      - cp build/dist/SHA256SUMS build/first.SHA256SUMS
+      - goreleaser release --snapshot --clean
+      - diff build/first.SHA256SUMS build/dist/SHA256SUMS
+      - rm build/first.SHA256SUMS
+
+  scan:
+    desc: 'Look for secrets and private details before publishing. Extra private words: LEAK_PATTERNS="a|b" task scan'
+    cmds:
+      - gitleaks git --redact --no-banner .
+      - gitleaks dir --redact --no-banner .
+      - go run ./tools/privacy-scan .

@@ -1,0 +1,37 @@
+{
+  "source": "script",
+  "gcode_hash": "3de5eb76733585bd37a31f04bca601980a9ef806657c5cb51d8bb1a431512e3e",
+  "project_name": "thumbnail_too_big",
+  "plate_name": "",
+  "engine": "bambu_studio",
+  "slicer_version": "02.09.02.62",
+  "printer_model": "Bambu Lab X1 Carbon",
+  "consumptions": [
+    {
+      "slot": 0,
+      "estimated_g": 12.34,
+      "filament": {
+        "vendor": "Bambu Lab",
+        "name": "Bambu PLA Basic @BBL X1C",
+        "type": "PLA",
+        "colour_hex": "#000000"
+      }
+    },
+    {
+      "slot": 1,
+      "estimated_g": 5.67,
+      "filament": {
+        "vendor": "Bambu Lab",
+        "name": "Bambu PETG Basic @BBL X1C",
+        "type": "PETG",
+        "colour_hex": "#FFFFFF"
+      }
+    }
+  ],
+  "nozzle_diameter_mm": 0.4,
+  "preview": {
+    "content_type": "image/png",
+    "data_b64": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAAAAACPAi4CAAAAKUlEQVR4nO3MQREAAAwCIKMb3RD77SAA6VEEAoFAIBAIBAKBQCAQfA8G320AeUC9G5AAAAAASUVORK5CYII=",
+    "kind": "thumbnail"
+  }
+}

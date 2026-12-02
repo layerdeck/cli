@@ -1,0 +1,25 @@
+{
+  "server": "https://api.layerdeck.net",
+  "token": "mat_test_token",
+  "site": "https://www.layerdeck.net",
+  "pending_link": {
+    "code": "ABCD2345",
+    "claim_secret": "s3cret"
+  },
+  "auto_update": true,
+  "ams_preview": false,
+  "ams_printers": {
+    "01P00A391800123": {
+      "ip": "192.168.1.50",
+      "printer_id": "4f0c7a52",
+      "ams_model": "AMS 2 Pro",
+      "access_code": "12345678",
+      "cert_sha256": "abababababababababababababababababababababababababababababababab",
+      "ftps_cert_sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+      "note": "a key the Go client does not know"
+    }
+  },
+  "future_key": {
+    "kept": true
+  }
+}

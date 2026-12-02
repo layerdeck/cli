@@ -1,0 +1,129 @@
+name: ci
+
+# Public repository: every job runs on a GitHub-hosted runner.
+# tools/runner-guard fails the build if one ever names another runner.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+      - name: Runners
+        run: go run ./tools/runner-guard
+      - name: Vet
+        run: go vet ./...
+      - uses: golangci/golangci-lint-action@4afd733a84b1f43292c63897423277bb7f4313a9 # v8.0.0
+        with:
+          version: v2.15.0
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+      - name: Test
+        run: go test ./...
+      - name: Race
+        if: matrix.os == 'ubuntu-24.04'
+        run: go test -race ./...
+
+  snapshot:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+      - uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6.4.0
+        with:
+          distribution: goreleaser
+          version: v2.20.1
+          args: check
+      - uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6.4.0
+        with:
+          distribution: goreleaser
+          version: v2.20.1
+          args: release --snapshot --clean
+      # The file released as layerdeck_linux_arm, found by that name in
+      # artifacts.json: GoReleaser keeps it in a build folder whose name is
+      # GoReleaser's to choose (layerdeck_linux_arm_6 in 2.20).
+      - name: The arm build runs on a Pi Zero (GOARM=6)
+        run: |
+          arm="$(jq -r '.[] | select(.type == "Binary" and .name == "layerdeck_linux_arm") | .path' build/dist/artifacts.json)"
+          test -f "$arm"
+          go version -m "$arm" | grep -E '^[[:space:]]+build[[:space:]]+GOARM=6$'
+
+  offline:
+    # The whole suite inside a network namespace with only loopback up: a
+    # test that reaches past this machine fails here even if it got past
+    # the loopback-only dialer.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+      - name: Fetch modules and build the tests while the network is up
+        run: |
+          go mod download
+          go test -count=1 -run '^$' ./...
+      - name: Test with no network
+        run: |
+          me="$(id -un)"
+          gocache="$(go env GOCACHE)"
+          gomods="$(go env GOMODCACHE)"
+          sudo unshare --net -- sh -c "ip link set lo up && exec sudo -u '$me' env PATH='$PATH' HOME='$HOME' GOCACHE='$gocache' GOMODCACHE='$gomods' GOTOOLCHAIN=local go test -count=1 ./..."
+
+  parity:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.12'
+      - name: Goldens from the frozen Python reference are unchanged
+        run: |
+          sh parity/golden.sh
+          git diff --exit-code -- testdata/parity testdata/names testdata/python testdata/golden
+          test -z "$(git status --porcelain -- testdata/parity testdata/names testdata/python testdata/golden)"
+      - name: Go matches the goldens
+        run: go test ./internal/printhook/ -run Golden -v
+      - name: Python's check_signature accepts a manifest the Go tool signs
+        run: |
+          go run ./tools/release-manifest selftest --out "$RUNNER_TEMP/selftest.json"
+          python3 -I -c 'import json,sys; sys.path.insert(0, "parity/reference"); import layerdeck_print as ld; d = json.load(open(sys.argv[1])); m = ld.check_signature(d, d["public_key"]); print(m["version"], sorted(m["files"]))' "$RUNNER_TEMP/selftest.json"

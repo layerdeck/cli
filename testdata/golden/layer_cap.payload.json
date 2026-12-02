@@ -1,0 +1,21 @@
+{
+  "source": "script",
+  "gcode_hash": "0b1d9b81bf16aee2e3761d6d413a87b2a1114f777d4541744cfd14052fa573ef",
+  "project_name": "layer_cap",
+  "plate_name": "",
+  "engine": "",
+  "slicer_version": "",
+  "printer_model": "",
+  "consumptions": [
+    {
+      "slot": 0,
+      "estimated_g": 1.0,
+      "filament": {
+        "vendor": "",
+        "name": "",
+        "type": "",
+        "colour_hex": ""
+      }
+    }
+  ]
+}

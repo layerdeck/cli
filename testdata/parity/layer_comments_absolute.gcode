@@ -1,0 +1,9 @@
+; filament used [g] = 2.0
+M82
+T0
+G92 E0
+G1 X1 E1
+; CHANGE_LAYER
+G1 X2 E1.5
+;LAYER_CHANGE
+G1 X3 E3

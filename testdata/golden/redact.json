@@ -1,0 +1,254 @@
+[
+ {
+  "args": [
+   "listen"
+  ],
+  "redacted": [
+   "listen"
+  ]
+ },
+ {
+  "args": [
+   "ams",
+   "--serial",
+   "01P00A391800123",
+   "--watch"
+  ],
+  "redacted": [
+   "ams",
+   "--serial",
+   "01P00A391800123",
+   "--watch"
+  ]
+ },
+ {
+  "args": [
+   "ams",
+   "--all",
+   "--watch"
+  ],
+  "redacted": [
+   "ams",
+   "--all",
+   "--watch"
+  ]
+ },
+ {
+  "args": [
+   "ams",
+   "--printer-ip",
+   "192.168.1.50"
+  ],
+  "redacted": [
+   "ams",
+   "--printer-ip",
+   "REDACTED"
+  ]
+ },
+ {
+  "args": [
+   "ams",
+   "--printer-ip=192.168.1.50"
+  ],
+  "redacted": [
+   "ams",
+   "--printer-ip=REDACTED"
+  ]
+ },
+ {
+  "args": [
+   "ams",
+   "--host",
+   "printer.lan"
+  ],
+  "redacted": [
+   "ams",
+   "--host",
+   "REDACTED"
+  ]
+ },
+ {
+  "args": [
+   "x",
+   "10.0.0.7"
+  ],
+  "redacted": [
+   "x",
+   "REDACTED"
+  ]
+ },
+ {
+  "args": [
+   "x",
+   "fe80::1"
+  ],
+  "redacted": [
+   "x",
+   "REDACTED"
+  ]
+ },
+ {
+  "args": [
+   "ams",
+   "--access-code",
+   "12345678"
+  ],
+  "redacted": [
+   "ams",
+   "--access-code",
+   "REDACTED"
+  ]
+ },
+ {
+  "args": [
+   "x",
+   "--token=abc"
+  ],
+  "redacted": [
+   "x",
+   "--token=REDACTED"
+  ]
+ },
+ {
+  "args": [
+   "x",
+   "--api-key",
+   "k"
+  ],
+  "redacted": [
+   "x",
+   "--api-key",
+   "REDACTED"
+  ]
+ },
+ {
+  "args": [
+   "x",
+   "--password",
+   "p"
+  ],
+  "redacted": [
+   "x",
+   "--password",
+   "REDACTED"
+  ]
+ },
+ {
+  "args": [
+   "x",
+   "--client-secret",
+   "s"
+  ],
+  "redacted": [
+   "x",
+   "--client-secret",
+   "REDACTED"
+  ]
+ },
+ {
+  "args": [
+   "x",
+   "--auth",
+   "a"
+  ],
+  "redacted": [
+   "x",
+   "--auth",
+   "REDACTED"
+  ]
+ },
+ {
+  "args": [
+   "ams",
+   "--printer-id",
+   "4f0c7a52"
+  ],
+  "redacted": [
+   "ams",
+   "--printer-id",
+   "4f0c7a52"
+  ]
+ },
+ {
+  "args": [
+   "link",
+   "--server",
+   "https://u:p@api.example/v1?x=1"
+  ],
+  "redacted": [
+   "link",
+   "--server",
+   "https://api.example"
+  ]
+ },
+ {
+  "args": [
+   "link",
+   "--server=http://127.0.0.1:8080"
+  ],
+  "redacted": [
+   "link",
+   "--server=http://127.0.0.1:8080"
+  ]
+ },
+ {
+  "args": [
+   "print",
+   "/home/alice/prints/plate.gcode"
+  ],
+  "redacted": [
+   "print",
+   "plate.gcode"
+  ]
+ },
+ {
+  "args": [
+   "ams",
+   "--ca-file",
+   "C:\\Users\\alice\\ca.pem"
+  ],
+  "redacted": [
+   "ams",
+   "--ca-file",
+   "ca.pem"
+  ]
+ },
+ {
+  "args": [
+   "x",
+   "--token"
+  ],
+  "redacted": [
+   "x",
+   "--token"
+  ]
+ },
+ {
+  "args": [
+   "print",
+   "--config",
+   "/home/alice/.config/layerdeck/config.v2.json",
+   "/tmp/.12494.0.gcode"
+  ],
+  "redacted": [
+   "print",
+   "--config",
+   "config.v2.json",
+   ".12494.0.gcode"
+  ]
+ },
+ {
+  "args": [
+   "x",
+   "[::1]:8080",
+   "https://api.example:8443/path",
+   "plain-word"
+  ],
+  "redacted": [
+   "x",
+   "[::1]:8080",
+   "https://api.example:8443",
+   "plain-word"
+  ]
+ }
+]

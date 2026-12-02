@@ -1,0 +1,1 @@
+{"source":"script","gcode_hash":"b8cd73e4dda08c5558f1f105b2ab6c2ee9f0bb5d4a481ebe7818e201c3e09dd0","project_name":"purge_on_load","plate_name":"","engine":"","slicer_version":"","printer_model":"","consumptions":[{"slot":0,"estimated_g":1.0,"filament":{"vendor":"","name":"","type":"","colour_hex":""},"layer_g":[0.76,0.78,0.78,1.0]}],"sliced_at":"2026-12-02T08:53:40Z"}

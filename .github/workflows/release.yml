@@ -1,0 +1,61 @@
+name: release
+
+# Builds and attests a release; it never signs or publishes. A push of a
+# v* tag runs it on a GitHub-hosted runner, with no secrets, no environment
+# and no release rights: it checks the tag, tests, builds the six binaries
+# and SHA256SUMS with GoReleaser, attests every release file, and keeps
+# them as this run's release artifact. When this run completes, publish.yml
+# starts from main (workflow_run), checks that artifact against these
+# attestations and the tag's CI, and signs it.
+#
+# The 'v*' tag filter is not in tools/runner-guard's YAML subset, so this
+# runs on every push and the job runs only for a refs/tags/v ref. The
+# skipped run on every other push (and the publish.yml run it starts, whose
+# job is skipped too) is accepted.
+
+on: push
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: The tag is a pre-release SemVer version
+        run: go run ./tools/release-manifest check-tag --tag "$GITHUB_REF_NAME"
+      - name: Test
+        run: go test ./...
+      - uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6.4.0
+        with:
+          distribution: goreleaser
+          version: v2.20.1
+          args: release --clean
+      - name: Collect exactly the release files
+        run: |
+          go run ./tools/release-manifest collect --dist build/dist --dir build/release
+          cd build/release
+          sha256sum -c --strict SHA256SUMS
+          sha256sum ./* >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3.0.0
+        with:
+          subject-path: build/release/*
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: release
+          path: build/release/
+          if-no-files-found: error
+          retention-days: 30

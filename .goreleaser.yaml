@@ -1,0 +1,87 @@
+version: 2
+project_name: layerdeck
+
+# Under build/, which is already gitignored, rather than a second ignored
+# directory at the root.
+dist: build/dist
+
+builds:
+  - id: layerdeck
+    main: ./cmd/layerdeck
+    binary: layerdeck
+    env:
+      - CGO_ENABLED=0
+    # netgo/osusergo keep DNS and user lookups in Go rather than glibc's NSS.
+    # Same flags task build uses.
+    flags:
+      - -trimpath
+      - -tags=netgo,osusergo
+    ldflags:
+      - -s -w
+      - -X github.com/layerdeck/cli/internal/version.Version={{ .Version }}
+      - -X github.com/layerdeck/cli/internal/version.Commit={{ .FullCommit }}
+      - -X github.com/layerdeck/cli/internal/version.Date={{ .CommitDate }}
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64, arm]
+    # ARMv6, so the binary runs on a Pi Zero and a Pi 1 as well.
+    goarm: ["6"]
+    ignore:
+      - { goos: darwin, goarch: arm }
+      - { goos: windows, goarch: arm }
+      - { goos: windows, goarch: arm64 }
+    # CommitDate rather than the build clock: two builds of one tag then
+    # produce identical binaries.
+    mod_timestamp: '{{ .CommitTimestamp }}'
+  # Phase 2 adds the layerdeck-bg build here (see Decisions).
+
+archives:
+  # Plain binaries: install.sh, install.ps1 and the updater fetch one file
+  # and check its SHA-256; no tar or unzip.
+  - id: plain
+    ids: [layerdeck]
+    formats: [binary]
+    name_template: 'layerdeck_{{ .Os }}_{{ .Arch }}'
+
+checksum:
+  name_template: SHA256SUMS
+
+snapshot:
+  version_template: '{{ incpatch .Version }}-snapshot+{{ .ShortCommit }}'
+
+changelog:
+  # From git, so the build job needs no token at all.
+  use: git
+  sort: asc
+  # Short shas: the full 40 characters in a bullet list is noise nobody reads.
+  abbrev: 7
+  # Grouped by conventional-commit type, so a release says what kind of change
+  # it is before you read a single subject line.
+  groups:
+    - title: Features
+      regexp: '(^|: )feat(\(.+\))?:'
+      order: 0
+    - title: Fixes
+      regexp: '(^|: )fix(\(.+\))?:'
+      order: 1
+    - title: Performance
+      regexp: '(^|: )perf(\(.+\))?:'
+      order: 2
+    - title: Build and CI
+      regexp: '(^|: )(build|ci)(\(.+\))?:'
+      order: 3
+    - title: Other
+      order: 99
+  filters:
+    # Anchored on the subject or on the "<sha>: " goreleaser prefixes it with,
+    # and tolerant of a conventional-commit scope.
+    exclude:
+      - '(^|: )docs(\(.+\))?:'
+      - '(^|: )chore(\(.+\))?:'
+      - '(^|: )test(\(.+\))?:'
+
+release:
+  # GoReleaser never publishes. It builds the files and writes
+  # build/dist/CHANGELOG.md; Task 27's publish job, in the protected release
+  # environment, creates the release from them once manifest.json is signed,
+  # with the notes `release-manifest notes` builds from release/tested.
+  disable: true

@@ -1,0 +1,6 @@
+flush estimate: about 31.2 g goes to purging; the slice reports 15.5 g in all (an upper bound: some is flushed into the print)
+  - 40 filament changes purge about 31.2 g. The costliest is 2 (PETG #161616) → 1 (PETG #FFFFFF): 20 × 952 mm³ = 24.2 g. Fewer changes save the most: group a colour's parts on one plate or print by object, so a colour is loaded once rather than once per layer.
+  - Flush into infill is off. Turning it on prints part of each purge as infill that is hidden anyway; it needs enough sparse infill on the changing layers, and a dark colour can show through thin light walls.
+  - If a part on the plate can take any colour inside (a jig, a test piece), Flush into objects sends purge into it instead of the chute.
+  - The flush multiplier is 1.5. At 1 the slicer's own volumes apply; that alone would save about 10.4 g here.
+  - Changes to a darker colour (1 (PETG #FFFFFF) → 2 (PETG #161616)) hide the old colour easily. Lowering those matrix entries by about 30% would save roughly 2.1 g; keep changes to a lighter colour as they are, and check the first print for streaks.

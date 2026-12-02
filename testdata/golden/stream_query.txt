@@ -1,0 +1,2 @@
+script=layerdeck&version=2.0.0-alpha.1&host=bench-pi&command=layerdeck+listen+--server+https%3A%2F%2Fapi.example&runner=terminal&pid=4242&started_at=2026-12-02T08%3A53%3A40Z&outbox=3
+script=layerdeck&version=2.0.0-alpha.1&host=bench-pi&command=layerdeck+listen+--server+https%3A%2F%2Fapi.example&runner=terminal&pid=4242&started_at=2026-12-02T08%3A53%3A40Z

@@ -1,0 +1,43 @@
+{
+  "source": "script",
+  "gcode_hash": "ebd83298d673f0d218bdc369457ff6e0182d022ae2c21414148ccc4e85e993e1",
+  "project_name": "profiles_axis",
+  "plate_name": "",
+  "engine": "",
+  "slicer_version": "",
+  "printer_model": "",
+  "consumptions": [
+    {
+      "slot": 0,
+      "estimated_g": 1.0,
+      "filament": {
+        "vendor": "",
+        "name": "",
+        "type": "",
+        "colour_hex": ""
+      },
+      "layer_g": [
+        0.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "slot": 1,
+      "estimated_g": 2.0,
+      "filament": {
+        "vendor": "",
+        "name": "",
+        "type": "",
+        "colour_hex": ""
+      },
+      "layer_g": [
+        0.0,
+        0.0,
+        1.0,
+        2.0
+      ]
+    }
+  ]
+}

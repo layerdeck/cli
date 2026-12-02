@@ -1,0 +1,92 @@
+# layerdeck
+
+The Layerdeck client: one file that records each slice as a print on
+Layerdeck, keeps it safe until the server has it, links this computer to
+your account, and answers the website's Test button. It is the Go version of
+the Python scripts Layerdeck serves at /downloads, and speaks the same
+protocol.
+
+This is a preview. Releases tagged `v2.0.0-alpha.N` are not yet what
+Layerdeck installs. Keep using `layerdeck.pyz` from your Layerdeck site.
+On its first run the binary copies the pyz's settings into
+`config.v2.json` and leaves the pyz's `config.json` as it was.
+
+    layerdeck PATH.gcode            # the slicer hook
+    layerdeck print PATH.gcode --dry-run
+    layerdeck link
+    layerdeck listen
+    layerdeck outbox
+    layerdeck version
+
+Tested on a real machine: none yet. Linux, macOS, Windows: checked by CI
+only, not yet tested on a real machine. It may not work; please report what
+happens.
+
+On Windows, the commands Layerdeck prints are written for cmd.exe. In
+PowerShell, if the path to `layerdeck.exe` has a space in it, type `& `
+before the quoted path, for example
+`& "C:\Users\Jane Doe\layerdeck\layerdeck.exe" link`.
+
+Check a download:
+
+    sha256sum -c SHA256SUMS --ignore-missing
+    gh attestation verify layerdeck_linux_amd64 --repo layerdeck/cli
+
+Build: `devbox run -- task build`. Test: `devbox run -- task test`.
+
+## Releasing
+
+Commits go straight to `main`; there is no pull-request rule and no
+reviewer. `main` cannot be force-pushed or deleted. Pushing a tag is the
+release: nobody approves the signing. The seven CI checks (`lint`, `test`
+on three systems, `offline`, `snapshot`, `parity`) are required on the
+exact commit that is signed, and the signing workflow checks them itself.
+Accepted risk: a stolen push credential can ship a signed release; the
+owner accepted this (2026-12-02).
+
+1. Push the commit to `main` and wait for CI to pass on it (a run that a
+   newer push cancelled does not count).
+
+2. Tag that commit and push the tag:
+
+       git tag -a v2.0.0-alpha.2 -m "layerdeck 2.0.0-alpha.2"
+       git push origin v2.0.0-alpha.2
+
+   Until phase 4 every release is a pre-release: a tag without a hyphen is
+   refused before anything is built. `release.yml` tests, builds the six
+   binaries, `SHA256SUMS` and the changelog with GoReleaser, and attests
+   them. It has no secret and no release rights: it cannot touch a release.
+
+3. When that run succeeds, `publish.yml` starts by itself (`workflow_run`),
+   from `main`'s copy of the workflow. The `release` environment, which
+   holds the signing key, admits only `main` and has no reviewer.
+   `publish.yml` checks that the run is the tag's `release.yml` push run,
+   that the tag names that run's commit and the commit is on `main`, that
+   `main` still refuses deletion and force pushes, that the seven CI checks
+   passed on that exact commit (it waits up to 30 minutes for CI), and that
+   every file is attested by the tag's run on a GitHub-hosted runner and
+   matches `SHA256SUMS`. Only then does it sign `manifest.json` with the
+   release key (the signer is built from `main`), check that the signed
+   version is the tag's, create the release and upload every file. It
+   publishes only when the release holds exactly the eight files and each
+   one, downloaded again, is byte for byte the file it signed.
+
+   To retry, re-run the failed `publish` run (`gh run rerun RUN_ID`), or
+   re-run the tag's `release` run to start `publish.yml` again from
+   `main`'s current head. A retry finishes the same draft; it never changes
+   a published release.
+
+`release.yml` runs on every push, because its `v*` tag filter is not in
+the runner guard's YAML subset; its job is skipped unless the ref is a
+`v*` tag, and the `publish` run each such run starts is skipped too.
+
+`release/tested` lists the platforms tested on a real machine, one per
+line; it is empty until the owner has run a real slice on one. The
+manifest, the release notes and the sentence near the top of this README
+are built from it (a test keeps the README in step), so a platform is
+claimed tested only by a change to that file.
+
+The same commit and Go version build the same bytes: `task release:check`
+shows it, and `goreleaser release --clean` on the tag gives a
+`build/dist/SHA256SUMS` equal to the release's (GoReleaser never publishes
+here, so it needs no token).

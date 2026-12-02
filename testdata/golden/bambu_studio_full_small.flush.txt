@@ -1,0 +1,1 @@
+flush estimate: about 0.4 g goes to purging, 41% of the slice's 0.9 g (an upper bound: some is flushed into the print)

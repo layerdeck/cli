@@ -1,0 +1,4 @@
+flush estimate: about 1.3 g goes to purging, 8% of the slice's 15.5 g (an upper bound: some is flushed into the print)
+  - 3 filament changes purge about 1.3 g. The costliest is 2 (PETG #161616) → 1 (PETG #FFFFFF): 1 × 635 mm³ = 0.8 g. Fewer changes save the most: group a colour's parts on one plate or print by object, so a colour is loaded once rather than once per layer.
+  - Flush into infill is off. Turning it on prints part of each purge as infill that is hidden anyway; it needs enough sparse infill on the changing layers, and a dark colour can show through thin light walls.
+  - If a part on the plate can take any colour inside (a jig, a test piece), Flush into objects sends purge into it instead of the chute.

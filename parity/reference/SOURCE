@@ -1,0 +1,5 @@
+layerdeck/material script/layerdeck_print.py
+commit c31ea6338e32bc1e7688a795a0aab1b73f691404
+version 1.6.12
+sha256 eb7c85828228190ba986a3f7fc573460d0c348dea1d996b67ad7afe18126de6d
+exported with: git show c31ea6338e32bc1e7688a795a0aab1b73f691404:script/layerdeck_print.py

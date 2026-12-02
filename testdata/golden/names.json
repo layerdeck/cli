@@ -1,0 +1,170 @@
+[
+ {
+  "case": "unsaved_object",
+  "gcode": "unsaved_object/bamboo_model/Wed_Dec_02/08_53_40#12494#7/Metadata/.12494.0.gcode",
+  "output_name": "$GCODE",
+  "project": "cutlery-organizer-front-right",
+  "plate": "Plate 1"
+ },
+ {
+  "case": "unsaved_object",
+  "gcode": "unsaved_object/bamboo_model/Wed_Dec_02/08_53_40#12494#7/Metadata/.12494.0.gcode",
+  "output_name": "",
+  "project": "cutlery-organizer-front-right",
+  "plate": "Plate 1"
+ },
+ {
+  "case": "nothing_names_it",
+  "gcode": "nothing_names_it/bamboo_model/Wed_Dec_02/08_53_40#12494#7/Metadata/.12494.0.gcode",
+  "output_name": "",
+  "project": "",
+  "plate": "Plate 1"
+ },
+ {
+  "case": "nothing_names_it",
+  "gcode": "nothing_names_it/bamboo_model/Wed_Dec_02/08_53_40#12494#7/Metadata/.12494.0.gcode",
+  "output_name": "$GCODE",
+  "project": "",
+  "plate": "Plate 1"
+ },
+ {
+  "case": "origin_saved",
+  "gcode": "origin_saved/bamboo_model/Wed_Dec_02/08_53_40#12494#7/Metadata/.12494.0.gcode",
+  "output_name": "",
+  "project": "Kitchen drawer",
+  "plate": "Plate 1"
+ },
+ {
+  "case": "origin_windows",
+  "gcode": "origin_windows/bamboo_model/Wed_Dec_02/08_53_40#12494#7/Metadata/.12494.0.gcode",
+  "output_name": "",
+  "project": "box-project",
+  "plate": "Plate 1"
+ },
+ {
+  "case": "second_plate",
+  "gcode": "second_plate/bamboo_model/Wed_Dec_02/08_53_40#12494#7/Metadata/.12494.1.gcode",
+  "output_name": "",
+  "project": "lid",
+  "plate": "Lids"
+ },
+ {
+  "case": "broken_autosave",
+  "gcode": "broken_autosave/bamboo_model/Wed_Dec_02/08_53_40#12494#7/Metadata/.12494.0.gcode",
+  "output_name": "",
+  "project": "",
+  "plate": "Plate 1"
+ },
+ {
+  "case": "dtd_autosave",
+  "gcode": "dtd_autosave/bamboo_model/Wed_Dec_02/08_53_40#12494#7/Metadata/.12494.0.gcode",
+  "output_name": "",
+  "project": "",
+  "plate": "Plate 1"
+ },
+ {
+  "case": "output_name_wins",
+  "gcode": "output_name_wins/bamboo_model/Wed_Dec_02/08_53_40#12494#7/Metadata/.12494.0.gcode",
+  "output_name": "/home/me/Benchy.stl_plate_2.gcode",
+  "project": "Benchy",
+  "plate": "Plate 2"
+ },
+ {
+  "case": "orca_exclude",
+  "gcode": "orca_exclude/.4711.0.gcode",
+  "output_name": "",
+  "project": "Gear_box",
+  "plate": ""
+ },
+ {
+  "case": "orca_printing",
+  "gcode": "orca_printing/.4711.0.gcode",
+  "output_name": "",
+  "project": "Gear box",
+  "plate": ""
+ },
+ {
+  "case": "orca_printing_3mf",
+  "gcode": "orca_printing_3mf/.4711.0.gcode",
+  "output_name": "",
+  "project": "Gear box",
+  "plate": ""
+ },
+ {
+  "case": "plate_eleven",
+  "gcode": "plate_eleven/bamboo_model/Wed_Dec_02/08_53_40#12494#7/Metadata/.12494.10.gcode",
+  "output_name": "",
+  "project": "cutlery-organizer-front-right",
+  "plate": "Plate 11"
+ },
+ {
+  "case": "unicode_temp",
+  "gcode": "unicode_temp/08_53_40#12494#7/Metadata/.\u0661\u0662.\u0661\u0660.gcode",
+  "output_name": "",
+  "project": "",
+  "plate": "Plate 11"
+ },
+ {
+  "case": "plain",
+  "gcode": "plain/Benchy_plate_3.gcode",
+  "output_name": "",
+  "project": "Benchy",
+  "plate": "Plate 3"
+ },
+ {
+  "case": "plain",
+  "gcode": "plain/Benchy.stl.gcode",
+  "output_name": "",
+  "project": "Benchy",
+  "plate": ""
+ },
+ {
+  "case": "plain",
+  "gcode": "plain/.12494.0.gcode",
+  "output_name": "",
+  "project": "",
+  "plate": ""
+ },
+ {
+  "case": "plain",
+  "gcode": "plain/12494.0.gcode",
+  "output_name": "",
+  "project": "",
+  "plate": ""
+ },
+ {
+  "case": "plain",
+  "gcode": "plain/.hidden.gcode",
+  "output_name": "",
+  "project": "",
+  "plate": ""
+ },
+ {
+  "case": "plain",
+  "gcode": "plain/part_plate_\u0662.gcode",
+  "output_name": "",
+  "project": "part",
+  "plate": "Plate \u0662"
+ },
+ {
+  "case": "output_name_temp",
+  "gcode": "plain/Benchy_plate_3.gcode",
+  "output_name": "/tmp/.555.0.gcode",
+  "project": "Benchy",
+  "plate": "Plate 3"
+ },
+ {
+  "case": "not_bambu_layout",
+  "gcode": "not_bambu_layout/odd/Metadata/.1.0.gcode",
+  "output_name": "",
+  "project": "",
+  "plate": ""
+ },
+ {
+  "case": "vanished",
+  "gcode": "vanished/08_00_00#5#7/Metadata/.5.0.gcode",
+  "output_name": "",
+  "project": "",
+  "plate": ""
+ }
+]

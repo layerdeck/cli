@@ -1,0 +1,43 @@
+{
+  "source": "script",
+  "gcode_hash": "2187d089261c58ed2a140745a4cdf2a1252fd31ee9553c060d0386331897e761",
+  "project_name": "flush_multiplier",
+  "plate_name": "",
+  "engine": "bambu_studio",
+  "slicer_version": "02.08.02.61",
+  "printer_model": "Bambu Lab P2S",
+  "consumptions": [
+    {
+      "slot": 0,
+      "estimated_g": 7.65,
+      "filament": {
+        "vendor": "AzureFilm",
+        "name": "AzureFilm PETG High Speed Silver @Bambu Lab P2S 0.4 nozzle",
+        "type": "PETG",
+        "colour_hex": "#FFFFFF"
+      },
+      "layer_g": [
+        7.65,
+        7.65
+      ]
+    },
+    {
+      "slot": 1,
+      "estimated_g": 7.88,
+      "filament": {
+        "vendor": "Creality",
+        "name": "Creality PETG Silver @Bambu Lab P2S 0.4 nozzle",
+        "type": "PETG",
+        "colour_hex": "#161616"
+      }
+    }
+  ],
+  "nozzle_diameter_mm": 0.4,
+  "flush_g": 31.22,
+  "flush_changes": 40,
+  "preview": {
+    "content_type": "image/png",
+    "data_b64": "iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAYAAABccqhmAAACwUlEQVR42u3cMY6CQBQGYO/rUSgtPQKlR6C0tLSkpOQAbIZkNoSguGZF4H1f8rrNmoz5fx1kOBwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADge5qm6cZjVSBwASgBCFgCRVH007atMoAocvAfFYAigADBz1PXdWdrAMGCn2bu+oDVgw0EuyzL7t3gAzsogLSXnwu+8MNOHI/HPvTDEXwI6FkBfOo1z+dzl+d2uykY+HYB5G3AElLwr9drdzqd+lnytYEvS78SKAAAAABgaPirhDsMIXAB5BJwuzEEMT6C7NwBBCyAV8Zqwc4LYK4YrBhsaG9/uVy6dwrgWRFYXdhA+P+jAIb/UwHAhr7Wv3LgyKc77Mz4KLICgGAFkAOdS2Du671nE8AOtwHDSQ8ZTVNVVT8eTAJBSiCHP00+Jiz8EFAugDRWAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFi5oii6NFYCAmqaphuPVYHABaAEIGAR5O1A27bKACJeC0hT13U/vhVAkNAPLwZOFYCLhbDj4D8K9/1+n/0bYAXS3j3PX4Iv2LCzApgqA+GHgEUg9BC4BJYKfn6Nqqr68S7ASq8HfKoAyrL8He8CBKMAAAAAgKHxgSNnDSB4ASgCCGTqsJEigEDGdyj6RgABg5+fQ/BoW7DkDU3AgsEf36I8/ORXALChYKc7AKfC+u5RZIeXYAOeHUN+VABWDXZaAB4+AoFLQPBBEQg9AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKvzA83XdMw4LBMSAAAAAElFTkSuQmCC",
+    "kind": "rendered"
+  }
+}

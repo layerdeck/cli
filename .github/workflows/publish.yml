@@ -1,0 +1,190 @@
+name: publish
+
+# Signs and publishes the release a v* tag names, with no reviewer (the
+# owner's ruling of 2026-12-02: required checks only, no approval). A
+# workflow_run event starts this when a release run completes, and GitHub
+# runs workflow_run workflows from the default branch's copy, so this file,
+# the signer and release/tested come from main's head, whatever the tag
+# points at. The release environment, which holds RELEASE_SIGNING_KEY,
+# admits only the main branch (a workflow_run job's ref) and has no
+# required reviewer. Before the key is used, this job checks on its own:
+# the triggering run is release.yml's successful push run of the tag, the
+# tag names exactly that run's commit and the commit is on main, main
+# refuses deletion and force pushes, the seven required CI checks passed on
+# that exact commit, and every file's attestation and SHA256SUMS. It
+# publishes only when the eight attachments are, byte for byte, the files
+# it checked and signed.
+#
+# Accepted risk: a stolen push credential can ship a signed release; the
+# owner accepted this (2026-12-02).
+#
+# Every release.yml run starts this, so after each push that is not a v*
+# tag this workflow runs and its job is skipped; that is accepted.
+#
+# To retry: gh run rerun RUN_ID (the same main commit), or re-run the tag's
+# release run, which starts this again from main's head.
+
+on:
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && startsWith(github.event.workflow_run.head_branch, 'v') }}
+    runs-on: ubuntu-24.04
+    # One run per tag at a time; a run for another tag never waits on it or
+    # cancels it.
+    concurrency:
+      group: publish-${{ github.event.workflow_run.head_branch }}
+      cancel-in-progress: false
+    # Deployment branch policy: main only, no required reviewer.
+    # RELEASE_SIGNING_KEY is this environment's secret; no other workflow
+    # or job can read it.
+    environment: release
+    permissions:
+      contents: write
+      actions: read
+      attestations: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.event.workflow_run.head_branch }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+    steps:
+      - name: This run is main's, started by a completed workflow run
+        run: test "$GITHUB_REF" = refs/heads/main && test "$GITHUB_EVENT_NAME" = workflow_run
+      # main's code: the signer, the checks and release/tested come from
+      # main's head (this run's commit), never from the tag.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build the signing tool before the key is in the environment
+        run: go build -o "$RUNNER_TEMP/release-manifest" ./tools/release-manifest
+      - name: The tag is a pre-release SemVer version
+        run: '"$RUNNER_TEMP/release-manifest" check-tag --tag "$TAG"'
+      - name: The triggering run is release.yml's successful push run of the tag
+        id: run
+        run: |
+          workflow="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml" --jq .id)"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" \
+            --jq '[.workflow_id, .event, .conclusion, .head_branch, .head_sha] | @tsv' > "$RUNNER_TEMP/run.tsv"
+          IFS="$(printf '\t')" read -r id event conclusion branch commit < "$RUNNER_TEMP/run.tsv"
+          if [ "$id" != "$workflow" ] || [ "$event" != push ] || [ "$conclusion" != success ] || [ "$branch" != "$TAG" ]; then
+            echo "run $RUN_ID is not a successful push run of release.yml for $TAG" >&2
+            exit 1
+          fi
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - name: The tag names exactly that commit, and the commit is on main
+        id: tag
+        env:
+          COMMIT: ${{ steps.run.outputs.commit }}
+        run: |
+          git fetch --no-tags origin "+refs/tags/$TAG:refs/tags/$TAG"
+          tagged="$(git rev-list -n 1 "refs/tags/$TAG")"
+          if [ "$tagged" != "$COMMIT" ]; then
+            echo "$TAG names $tagged, but its release run built $COMMIT" >&2
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$COMMIT" "$GITHUB_SHA"; then
+            echo "$TAG ($COMMIT) is not a commit on main" >&2
+            exit 1
+          fi
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+      - name: main refuses deletion and force pushes
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/rules/branches/main" > "$RUNNER_TEMP/rules.json"
+          for rule in deletion non_fast_forward; do
+            if ! jq -e --arg r "$rule" 'any(.[]; .type == $r)' "$RUNNER_TEMP/rules.json" > /dev/null; then
+              echo "main has no $rule rule; see Releasing in README.md" >&2
+              exit 1
+            fi
+          done
+      - name: The seven required CI checks passed on that exact commit
+        env:
+          COMMIT: ${{ steps.tag.outputs.commit }}
+        run: |
+          printf '%s\n' lint 'test (ubuntu-24.04)' 'test (macos-15)' 'test (windows-2025)' offline snapshot parity > "$RUNNER_TEMP/required.txt"
+          # CI may still run when main and the tag were pushed together: wait
+          # up to 30 minutes for the newest ci.yml push run on main for this
+          # commit to complete.
+          status=""
+          for attempt in $(seq 60); do
+            gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --event push --branch main \
+              --commit "$COMMIT" --limit 1 --json databaseId,status --jq '.[] | [.databaseId, .status] | @tsv' > "$RUNNER_TEMP/ci.tsv"
+            ci="$(cut -f1 "$RUNNER_TEMP/ci.tsv")"
+            status="$(cut -f2 "$RUNNER_TEMP/ci.tsv")"
+            if [ -n "$ci" ] && [ "$status" = completed ]; then
+              break
+            fi
+            echo "waiting for CI on $COMMIT (attempt $attempt of 60)"
+            sleep 30
+          done
+          if [ "$status" != completed ]; then
+            echo "no completed ci.yml push run on main for $COMMIT after 30 minutes; tag a commit CI passed on" >&2
+            exit 1
+          fi
+          gh run view "$ci" --repo "$GITHUB_REPOSITORY" --json jobs --jq '.jobs[] | [.name, .conclusion] | @tsv' > "$RUNNER_TEMP/jobs.tsv"
+          failed=0
+          while IFS= read -r name; do
+            conclusion="$(awk -F '\t' -v n="$name" '$1 == n' "$RUNNER_TEMP/jobs.tsv" | cut -f2)"
+            if [ "$conclusion" != success ]; then
+              echo "required check '$name' on $COMMIT is '$conclusion', not success" >&2
+              failed=1
+            fi
+          done < "$RUNNER_TEMP/required.txt"
+          test "$failed" = 0
+      - name: Download what the tag's release run built
+        run: gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name release --dir "$RUNNER_TEMP/release"
+      - name: Every file is attested by the tag's release run, and matches SHA256SUMS
+        env:
+          COMMIT: ${{ steps.tag.outputs.commit }}
+        run: |
+          cd "$RUNNER_TEMP/release"
+          sha256sum -c --strict SHA256SUMS
+          for name in $(cut -d' ' -f3 SHA256SUMS) SHA256SUMS CHANGELOG.md; do
+            gh attestation verify "$name" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+              --source-ref "refs/tags/$TAG" --source-digest "$COMMIT" \
+              --deny-self-hosted-runners
+          done
+      - name: Sign manifest.json
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: '"$RUNNER_TEMP/release-manifest" sign --dir "$RUNNER_TEMP/release" --tag "$TAG" --tested release/tested'
+      - name: Check it with the pinned key, for this tag
+        run: '"$RUNNER_TEMP/release-manifest" verify --dir "$RUNNER_TEMP/release" --tag "$TAG"'
+      - name: Write the release notes
+        run: '"$RUNNER_TEMP/release-manifest" notes --tag "$TAG" --tested release/tested --changelog "$RUNNER_TEMP/release/CHANGELOG.md" --out "$RUNNER_TEMP/notes.md"'
+      - name: Create the draft and upload every file (safe to run again)
+        run: |
+          version="$("$RUNNER_TEMP/release-manifest" check-tag --tag "$TAG")"
+          cd "$RUNNER_TEMP/release"
+          if draft="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            if [ "$draft" != true ]; then
+              echo "$TAG is already published; nothing is changed" >&2
+              exit 1
+            fi
+          else
+            pre=""
+            case "$TAG" in *-*) pre="--prerelease" ;; esac
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag $pre \
+              --title "layerdeck $version" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+            $(cut -d' ' -f3 SHA256SUMS) SHA256SUMS manifest.json
+      - name: Publish only when the eight attachments are the signed files, byte for byte
+        run: |
+          rm -rf "$RUNNER_TEMP/attached"
+          mkdir "$RUNNER_TEMP/attached"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/attached"
+          "$RUNNER_TEMP/release-manifest" compare --dir "$RUNNER_TEMP/release" --attached "$RUNNER_TEMP/attached"
+          "$RUNNER_TEMP/release-manifest" verify --dir "$RUNNER_TEMP/attached" --tag "$TAG"
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false

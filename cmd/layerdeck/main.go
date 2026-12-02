@@ -1,0 +1,210 @@
+// Command layerdeck is the Layerdeck client: the slicer hook, linking this
+// computer, the website's Test button and the outbox. It speaks the
+// protocol of the Python scripts Layerdeck serves (layerdeck_print.py
+// 1.6.12).
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/layerdeck/cli/internal/api"
+	"github.com/layerdeck/cli/internal/config"
+	"github.com/layerdeck/cli/internal/hint"
+	"github.com/layerdeck/cli/internal/logx"
+	"github.com/layerdeck/cli/internal/netx"
+	"github.com/layerdeck/cli/internal/outbox"
+	"github.com/layerdeck/cli/internal/printhook"
+	"github.com/layerdeck/cli/internal/version"
+)
+
+const usage = `layerdeck — Layerdeck's client in one file.
+
+    layerdeck PATH.gcode                  # the slicer hook (print is the default)
+    layerdeck print PATH.gcode --dry-run  # print the payload, post nothing
+    layerdeck print PATH.gcode --flush    # how much goes to purging, and how to cut it
+    layerdeck print PATH.gcode --preview OUT.png   # write the plate preview, post nothing
+    layerdeck link                        # link this computer to your account
+    layerdeck listen                      # answer the website's Test button, send saved items
+    layerdeck outbox [flush | clear --rejected | clear --other-servers]   # what waits to be sent
+    layerdeck version [-v]
+
+Every command takes --config FILE (default: config.v2.json in the config folder).
+`
+
+// Commands of later phases. They are known names, so they are never taken
+// for a G-code path.
+var later = map[string]bool{
+	"ams": true, "service": true, "update": true, "verify": true, "install": true,
+	"init": true, "run": true, "status": true, "printers": true, "logs": true, "doctor": true, "config": true,
+}
+
+// The later commands the Python bundle has today.
+var python = map[string]bool{"ams": true, "service": true, "update": true, "verify": true, "install": true}
+
+// known is every first argument that names a command, never a G-code path.
+func known(name string) bool {
+	switch name {
+	case "help", "-h", "--help", "version", "link", "listen", "print", "outbox":
+		return true
+	}
+	return later[name]
+}
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// slicerCall reports whether args are the slicer's call: a G-code path is
+// among them. A known command is never one, except print with a path.
+func slicerCall(args []string) bool {
+	if len(args) > 0 && known(args[0]) {
+		return args[0] == "print" && printhook.PathGiven(args[1:])
+	}
+	return printhook.PathGiven(args)
+}
+
+func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		// Python's bundle prints its usage here and exits 0: a slicer line
+		// that lost its path must still not fail the slice.
+		fmt.Fprint(stderr, usage)
+		return 0
+	}
+	rest, cfgPath, err := takeConfig(args)
+	if err != nil {
+		fmt.Fprintf(stderr, "layerdeck: %v\n", err)
+		// rest has the valid --config pairs taken out, so the command is
+		// worked out as on the success path: "--config a outbox --config"
+		// is outbox's usage error, not a slicer call with the path "outbox".
+		if slicerCall(rest) { // the slicer's call: log it, never fail the slice
+			logx.Setup(printhook.LogPath())
+			logx.Warnf("layerdeck: %v; this slice is not recorded; fix the post-processing line", err)
+			logx.Close()
+			return 0
+		}
+		return 2
+	}
+	if cfgPath != "" {
+		defer config.SetPath(cfgPath)()
+		// Every command a message prints carries this --config, as an
+		// absolute path: the slicer's working folder is not the person's.
+		abs, err := filepath.Abs(cfgPath)
+		if err != nil {
+			abs = cfgPath
+		}
+		defer hint.SetConfig(abs)()
+	}
+	args = rest
+	command := ""
+	if len(args) > 0 {
+		command = args[0]
+	}
+	switch {
+	case command == "help" || command == "-h" || command == "--help":
+		fmt.Fprint(stdout, usage)
+		return 0
+	case command == "version":
+		// Only the version, as Python's `version`: scripts read it.
+		if len(args) > 1 && args[1] == "-v" {
+			fmt.Fprintf(stdout, "%s (commit %s, %s)\n", version.Version, version.Commit, version.Date)
+			return 0
+		}
+		fmt.Fprintln(stdout, version.Version)
+		return 0
+	case later[command]:
+		fmt.Fprintf(stderr, "layerdeck %s is not in this pre-release yet", command)
+		if python[command] {
+			fmt.Fprint(stderr, "; the Python bundle layerdeck.pyz still does it")
+		}
+		fmt.Fprintln(stderr)
+		return 2
+	case command == "link":
+		return printhook.Main(append([]string{"--link"}, args[1:]...), stdout, stderr)
+	case command == "listen":
+		return printhook.Main(append([]string{"--listen"}, args[1:]...), stdout, stderr)
+	case command == "print":
+		return printhook.Main(args[1:], stdout, stderr)
+	case command == "outbox":
+		return runOutbox(args[1:], stdout, stderr)
+	}
+	// Any other first argument is a G-code path, or an option before one:
+	// the slicer's call.
+	return printhook.Main(args, stdout, stderr)
+}
+
+// takeConfig removes --config FILE (or --config=FILE) from anywhere before
+// "--" and returns the file. An empty file, or one that starts with "-"
+// (an option the person meant, such as --dry-run), is an error: it must
+// never mean the default config. On an error it still returns the
+// arguments with every valid pair before the bad one removed and the bad
+// words (--config and its empty or dash-led value) taken out, what follows kept, so the
+// caller can tell a command from a slicer call. A --config that is last
+// is kept as it is.
+func takeConfig(args []string) ([]string, string, error) {
+	errNeedsFile := errors.New("--config needs a file")
+	badFile := func(file string) bool { return file == "" || strings.HasPrefix(file, "-") }
+	out := []string{}
+	path := ""
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--":
+			return append(out, args[i:]...), path, nil
+		case a == "--config":
+			if i+1 >= len(args) {
+				return append(out, args[i:]...), "", errNeedsFile
+			}
+			if badFile(args[i+1]) {
+				// The bad value goes too, dash-led or empty: kept, "-x" in
+				// "--config -x outbox clear" would read as the slicer's
+				// option and the command as a slicer call.
+				return append(out, args[i+2:]...), "", errNeedsFile
+			}
+			path = args[i+1]
+			i++
+		case strings.HasPrefix(a, "--config="):
+			if file := strings.TrimPrefix(a, "--config="); !badFile(file) {
+				path = file
+				continue
+			}
+			return append(out, args[i+1:]...), "", errNeedsFile
+		default:
+			out = append(out, a)
+		}
+	}
+	return out, path, nil
+}
+
+// runOutbox is layerdeck outbox. A config that cannot be read stops every
+// action but the listing and help: its fallback is the default server,
+// which would flush the queue there or delete every other server's item.
+// The listing then shows each item with its own server.
+func runOutbox(args []string, stdout, stderr io.Writer) int {
+	logx.Setup(printhook.LogPath())
+	defer logx.Close()
+	cfg, err := config.Load()
+	server := cfg.ServerOrDefault()
+	if err != nil {
+		listing := len(args) == 0 || args[0] == "list" || args[0] == "-h" || args[0] == "--help"
+		if !listing {
+			fmt.Fprintf(stderr, "layerdeck outbox: %v; nothing was sent or deleted; fix the config, then run: %s\n",
+				err, hint.Command(append([]string{"outbox"}, args...)...))
+			return 1
+		}
+		fmt.Fprintf(stderr, "layerdeck outbox: %v; listing only\n", err)
+		server = ""
+	}
+	token, err := cfg.TokenValue()
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+	}
+	client := api.NewClient("layerdeck/"+version.Version, netx.Dial())
+	store := printhook.OpenStore(client)
+	return outbox.Command(context.Background(), args, store, server, token, stdout, stderr)
+}
