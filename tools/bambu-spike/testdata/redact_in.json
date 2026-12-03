@@ -1,0 +1,94 @@
+{
+  "format": "layerdeck-ams-capture",
+  "version": 1,
+  "pushall": {
+    "print": {
+      "command": "push_status",
+      "msg": 0,
+      "ipcam": {
+        "rtsp_url": "rtsps://192.168.1.50/streaming/live/1"
+      },
+      "net": {
+        "conf": 16,
+        "info": [
+          {
+            "ip": 3232235826,
+            "mask": 16777215
+          }
+        ]
+      },
+      "subtask_name": "Alice's secret project",
+      "gcode_file": "/sdcard/alice.gcode.3mf",
+      "user_id": "1234567",
+      "wifi": {
+        "ssid": "AliceHome",
+        "mac": "AA:BB:CC:DD:EE:FF"
+      },
+      "ams": {
+        "tray_exist_bits": "3",
+        "ams": [
+          {
+            "id": "0",
+            "tray": [
+              {
+                "id": "0",
+                "tray_type": "PLA",
+                "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90",
+                "tag_uid": "1A2B3C4D5E6F7081"
+              },
+              {
+                "id": "1",
+                "tray_type": "PLA",
+                "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90",
+                "tag_uid": "99AABBCCDDEEFF00"
+              },
+              {
+                "id": "2",
+                "state": 0
+              },
+              {
+                "id": "3",
+                "state": 0
+              }
+            ]
+          }
+        ]
+      },
+      "vt_tray": {
+        "id": "254",
+        "tray_type": "TPU",
+        "tray_uuid": "00000000000000000000000000000000",
+        "tag_uid": "0000000000000000"
+      }
+    }
+  },
+  "get_version": {
+    "info": {
+      "command": "get_version",
+      "module": [
+        {
+          "name": "ota",
+          "sn": "01P00A391800123",
+          "sw_ver": "01.08.00.00"
+        },
+        {
+          "name": "n3f/0",
+          "sn": "19C06A123400042",
+          "sw_ver": "00.00.06.40"
+        }
+      ]
+    }
+  },
+  "deltas": [
+    {
+      "t": 1.5,
+      "message": {
+        "print": {
+          "command": "push_status",
+          "msg": 1,
+          "note": "device/01P00A391800123/report code 28461937"
+        }
+      }
+    }
+  ]
+}

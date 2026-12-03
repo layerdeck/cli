@@ -1,0 +1,103 @@
+{
+  "format": "layerdeck-ams-capture",
+  "version": 1,
+  "pushall": {
+    "print": {
+      "command": "push_status",
+      "msg": 0,
+      "ipcam": {
+        "rtsp_url": "rtsps://IP-1/streaming/live/1"
+      },
+      "net": {
+        "conf": 16,
+        "info": [
+          {
+            "ip": "IP-2",
+            "mask": 16777215
+          }
+        ]
+      },
+      "subtask_name": "NAME-1",
+      "gcode_file": "NAME-2",
+      "user_id": "USER-1",
+      "wifi": {
+        "ssid": "SSID-1",
+        "mac": "MAC-1"
+      },
+      "ams": {
+        "tray_exist_bits": "3",
+        "ams": [
+          {
+            "id": "0",
+            "tray": [
+              {
+                "id": "0",
+                "tray_type": "PLA",
+                "tray_uuid": "00000000000000000000000000000001",
+                "tag_uid": "0000000000000001"
+              },
+              {
+                "id": "1",
+                "tray_type": "PLA",
+                "tray_uuid": "00000000000000000000000000000001",
+                "tag_uid": "0000000000000002"
+              },
+              {
+                "id": "2",
+                "state": 0
+              },
+              {
+                "id": "3",
+                "state": 0
+              }
+            ]
+          }
+        ]
+      },
+      "vt_tray": {
+        "id": "254",
+        "tray_type": "TPU",
+        "tray_uuid": "00000000000000000000000000000000",
+        "tag_uid": "0000000000000000"
+      }
+    }
+  },
+  "get_version": {
+    "info": {
+      "command": "get_version",
+      "module": [
+        {
+          "name": "ota",
+          "sn": "SN-1",
+          "sw_ver": "IP-3"
+        },
+        {
+          "name": "n3f/0",
+          "sn": "SN-2",
+          "sw_ver": "IP-4"
+        }
+      ]
+    }
+  },
+  "deltas": [
+    {
+      "t": 1.5,
+      "message": {
+        "print": {
+          "command": "push_status",
+          "msg": 1,
+          "note": "device/SERIAL/report code ACCESS-CODE"
+        }
+      }
+    }
+  ],
+  "redacted": [
+    "the printer serial, also inside longer strings, as \"SERIAL\"",
+    "the LAN access code, wherever it appears, as \"ACCESS-CODE\"",
+    "every dotted IPv4 address in any string, and the values of \"ip\" and \"ip_address\", as \"IP-n\"",
+    "the values of \"sn\", \"serial\" and \"dev_id\" (printer and AMS unit serials) as \"SN-n\"",
+    "the values of \"ssid\", \"mac\" and \"user_id\" as \"SSID-n\", \"MAC-n\", \"USER-n\"",
+    "the job names in \"subtask_name\" and \"gcode_file\" as \"NAME-n\"",
+    "every non-zero \"tag_uid\" and \"tray_uuid\" as a hex counter of the same length (all zeros, no tag, is kept)"
+  ]
+}

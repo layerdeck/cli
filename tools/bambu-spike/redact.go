@@ -1,0 +1,263 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math/big"
+	"strconv"
+	"strings"
+)
+
+// The capture redaction of the Python bridge (layerdeck_ams.py 1.6.12:
+// REDACT_KEYS, REDACT_HEX_KEYS, REDACTED and Redactor), so a capture this
+// tool writes reads like one Python wrote and replays with
+// `layerdeck.pyz ams --replay-loads`.
+
+var redactKeys = map[string]string{
+	"sn": "SN", "serial": "SN", "dev_id": "SN",
+	"ip": "IP", "ip_address": "IP",
+	"ssid": "SSID", "mac": "MAC", "user_id": "USER",
+	"subtask_name": "NAME", "gcode_file": "NAME",
+}
+
+var redactHexKeys = map[string]bool{"tag_uid": true, "tray_uuid": true}
+
+// redactedList is written into every redacted file as its "redacted" list,
+// word for word as Python's REDACTED.
+var redactedList = []string{
+	`the printer serial, also inside longer strings, as "SERIAL"`,
+	`the LAN access code, wherever it appears, as "ACCESS-CODE"`,
+	`every dotted IPv4 address in any string, and the values of "ip" and "ip_address", as "IP-n"`,
+	`the values of "sn", "serial" and "dev_id" (printer and AMS unit serials) as "SN-n"`,
+	`the values of "ssid", "mac" and "user_id" as "SSID-n", "MAC-n", "USER-n"`,
+	`the job names in "subtask_name" and "gcode_file" as "NAME-n"`,
+	`every non-zero "tag_uid" and "tray_uuid" as a hex counter of the same length (all zeros, no tag, is kept)`,
+}
+
+type redactor struct {
+	serial, accessCode string
+	keep               map[string]bool
+	seen               map[[2]string]string
+	counts             map[string]int
+}
+
+func newRedactor(serial string, ips []string, accessCode string, keep ...string) *redactor {
+	r := &redactor{
+		serial: serial, accessCode: accessCode,
+		keep: map[string]bool{}, seen: map[[2]string]string{}, counts: map[string]int{},
+	}
+	for _, k := range keep {
+		r.keep[k] = true
+	}
+	for _, ip := range ips {
+		if ip != "" {
+			r.placeholder("IP", ip)
+		}
+	}
+	return r
+}
+
+// placeholder gives the same value the same placeholder throughout one
+// document, so it still shows which trays share a spool.
+func (r *redactor) placeholder(kind, value string) string {
+	key := [2]string{kind, value}
+	if p, ok := r.seen[key]; ok {
+		return p
+	}
+	r.counts[kind]++
+	n := r.counts[kind]
+	p := fmt.Sprintf("%s-%d", kind, n)
+	if strings.HasPrefix(kind, "HEX") {
+		p = value
+		if value != "" {
+			s := fmt.Sprintf("%0*X", len(value), n)
+			p = s[len(s)-len(value):]
+		}
+	}
+	r.seen[key] = p
+	return p
+}
+
+func (r *redactor) text(s string) string {
+	if r.accessCode != "" {
+		s = strings.ReplaceAll(s, r.accessCode, "ACCESS-CODE")
+	}
+	if r.serial != "" {
+		s = strings.ReplaceAll(s, r.serial, "SERIAL")
+	}
+	return replaceIPv4(s, func(ip string) string { return r.placeholder("IP", ip) })
+}
+
+func (r *redactor) str(key, s string) string {
+	switch kind, named := redactKeys[key]; {
+	case redactHexKeys[key]:
+		if strings.Trim(s, "0 ") == "" {
+			return s // no tag
+		}
+		return r.placeholder("HEX-"+key, strings.TrimSpace(s))
+	case named:
+		if strings.TrimSpace(s) == "" {
+			return s
+		}
+		return r.placeholder(kind, s)
+	case r.keep[key]:
+		return s
+	}
+	return r.text(s)
+}
+
+// replaceIPv4 replaces every dotted IPv4 address the way Python's
+// (?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.]) finds them: four runs of one
+// to three digits joined by dots, with no digit or dot on either side. RE2
+// has no lookaround, so it is matched by hand.
+func replaceIPv4(s string, repl func(string) string) string {
+	var b strings.Builder
+	last := 0
+	for i := 0; i < len(s); {
+		if !isDigit(s[i]) || (i > 0 && (isDigit(s[i-1]) || s[i-1] == '.')) {
+			i++
+			continue
+		}
+		end, ok := matchIPv4(s, i)
+		if !ok {
+			i++
+			continue
+		}
+		b.WriteString(s[last:i])
+		b.WriteString(repl(s[i:end]))
+		last, i = end, end
+	}
+	b.WriteString(s[last:])
+	return b.String()
+}
+
+func matchIPv4(s string, i int) (int, bool) {
+	for group := range 4 {
+		start := i
+		for i < len(s) && isDigit(s[i]) && i-start < 3 {
+			i++
+		}
+		if i == start || (i < len(s) && isDigit(s[i])) {
+			return 0, false
+		}
+		if group < 3 {
+			if i >= len(s) || s[i] != '.' {
+				return 0, false
+			}
+			i++
+		}
+	}
+	if i < len(s) && s[i] == '.' {
+		return 0, false
+	}
+	return i, true
+}
+
+func isDigit(c byte) bool { return c >= '0' && c <= '9' }
+
+// redactJSON walks doc in document order, as Python walks a dict, so the
+// placeholders are numbered as Python numbers them. Numbers keep their
+// spelling. The output is compact JSON.
+func (r *redactor) redactJSON(doc []byte) ([]byte, error) {
+	dec := json.NewDecoder(bytes.NewReader(doc))
+	dec.UseNumber()
+	var out bytes.Buffer
+	if err := r.value(dec, &out, ""); err != nil {
+		return nil, err
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, errors.New("redact: data after the document")
+	}
+	return out.Bytes(), nil
+}
+
+// value copies one value. key is the key it sits under; an array passes its
+// own key to its elements, as Python's Redactor does.
+func (r *redactor) value(dec *json.Decoder, out *bytes.Buffer, key string) error {
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	switch t := tok.(type) {
+	case json.Delim:
+		closing := byte('}')
+		if t == '[' {
+			closing = ']'
+		}
+		out.WriteByte(byte(t))
+		for i := 0; dec.More(); i++ {
+			if i > 0 {
+				out.WriteByte(',')
+			}
+			child := key
+			if t == '{' {
+				k, err := dec.Token()
+				if err != nil {
+					return err
+				}
+				child, _ = k.(string)
+				writeString(out, child)
+				out.WriteByte(':')
+			}
+			if err := r.value(dec, out, child); err != nil {
+				return err
+			}
+		}
+		if _, err := dec.Token(); err != nil {
+			return err
+		}
+		out.WriteByte(closing)
+	case string:
+		writeString(out, r.str(key, t))
+	case json.Number:
+		// Python redacts an int under a named key, never a float.
+		kind, named := redactKeys[key]
+		n, isInt := new(big.Int).SetString(string(t), 10)
+		if named && isInt {
+			writeString(out, r.placeholder(kind, n.String()))
+		} else {
+			out.WriteString(string(t))
+		}
+	case bool:
+		out.WriteString(strconv.FormatBool(t))
+	case nil:
+		out.WriteString("null")
+	}
+	return nil
+}
+
+func writeString(out *bytes.Buffer, s string) {
+	enc := json.NewEncoder(out)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(s)
+	out.Truncate(out.Len() - 1) // Encode's newline
+}
+
+// redactDocument redacts a JSON object and adds the "redacted" list, as
+// Python's redact() does. Values under the keep keys are left as they are
+// (the spike report keeps firmware versions; a capture keeps none).
+func redactDocument(doc []byte, serial string, ips []string, accessCode string, keep ...string) ([]byte, error) {
+	out, err := newRedactor(serial, ips, accessCode, keep...).redactJSON(doc)
+	if err != nil {
+		return nil, err
+	}
+	if len(out) < 2 || out[0] != '{' {
+		return nil, errors.New("redact: the document is not a JSON object")
+	}
+	list, err := json.Marshal(redactedList)
+	if err != nil {
+		return nil, err
+	}
+	var b bytes.Buffer
+	b.Write(out[:len(out)-1])
+	if len(out) > 2 {
+		b.WriteByte(',')
+	}
+	b.WriteString(`"redacted":`)
+	b.Write(list)
+	b.WriteByte('}')
+	return b.Bytes(), nil
+}
