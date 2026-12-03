@@ -1,0 +1,69 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/layerdeck/bambu-mqtt/bambutest"
+)
+
+const loadDelta = `{"print":{"command":"push_status","ams":{"tray_now":"2"}}}`
+
+func TestCaptureSortsMessagesAsPythonDoes(t *testing.T) {
+	p := bambutest.New(t)
+	p.SetSnapshot([]byte(statusReport))
+	answerVersion(t, p, loadDelta)
+
+	doc, err := record(t.Context(), fakeTarget(p), 500*time.Millisecond, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.Format != captureFormat || doc.Version != 1 || doc.Seconds != 0.5 {
+		t.Fatalf("header = %+v", doc)
+	}
+	if doc.Pushall == nil || doc.GetVersion == nil {
+		t.Fatalf("pushall or get_version missing: %+v", doc)
+	}
+	if len(doc.Deltas) == 0 || !bytes.Contains(doc.Deltas[len(doc.Deltas)-1].Message, []byte(`"tray_now":"2"`)) {
+		t.Fatalf("deltas = %+v", doc.Deltas)
+	}
+}
+
+func TestTheCaptureFileIsRedactedLikePythons(t *testing.T) {
+	p := bambutest.New(t)
+	p.SetSnapshot([]byte(statusReport))
+	answerVersion(t, p, loadDelta)
+	t.Setenv("LAYERDECK_ACCESS_CODE", p.AccessCode)
+	out := filepath.Join(t.TempDir(), "loads.json")
+
+	args := []string{"capture", "--host", p.Host, "--serial", p.Serial, "--mqtt-port", p.MQTTPort,
+		"--timeout", "5s", "--seconds", "1", "--out", out}
+	if code := run(args, io.Discard, io.Discard); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	body, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{p.Serial, p.AccessCode, p.Host, "A1B2C3D4E5F60718", "3232235826"} {
+		if bytes.Contains(body, []byte(secret)) {
+			t.Errorf("%q survived in the capture", secret)
+		}
+	}
+	var doc struct {
+		Format   string   `json:"format"`
+		Redacted []string `json:"redacted"`
+	}
+	if err := json.Unmarshal(body, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Format != "layerdeck-ams-capture" || !reflect.DeepEqual(doc.Redacted, redactedList) {
+		t.Fatalf("capture header = %+v", doc)
+	}
+}

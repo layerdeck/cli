@@ -111,7 +111,6 @@ func (r *recorder) resumed(label string) bool {
 	return false
 }
 
-//nolint:unused // read by the report in the next task
 func (r *recorder) all() []handshake {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -121,8 +120,6 @@ func (r *recorder) all() []handshake {
 // certCheck compares the FTPS certificate with the MQTT one: Python accepts
 // the FTPS server when it presents the pinned MQTT certificate, and asks to
 // pin it separately (ftps_cert_sha256) when it does not.
-//
-//nolint:unused // called by the FTPS checks in the next task
 func certCheck(rec *recorder) check {
 	c := check{ID: "ftps.cert", Status: info}
 	m, okM := rec.first("mqtt")
