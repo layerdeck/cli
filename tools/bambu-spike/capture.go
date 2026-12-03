@@ -198,6 +198,10 @@ func runCapture(ctx context.Context, args []string, _, stderr io.Writer) int {
 		return 2
 	}
 
+	if _, ok := findPrinter(ctx, o, &t, "bambu-spike capture", stderr); !ok {
+		return 1
+	}
+
 	fmt.Fprintf(stderr, "recording printer %s for %d s after its full report…\n", t.Serial, *seconds)
 	doc, err := record(ctx, t, time.Duration(*seconds)*time.Second, connectWait)
 	if err != nil {

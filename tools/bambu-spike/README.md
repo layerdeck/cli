@@ -15,9 +15,17 @@ With `--clients N` it also opens up to 8 more MQTT connections to see how many t
 
 ```sh
 devbox run -- go build -o build/bambu-spike ./tools/bambu-spike
+build/bambu-spike discover                                      # lists the printers on this network and their addresses
 read -rs LAYERDECK_ACCESS_CODE; export LAYERDECK_ACCESS_CODE   # the LAN access code; not echoed
-build/bambu-spike --host 192.168.1.50 --serial 01P00A000000000 --clients 2
+build/bambu-spike --serial 01P00A000000000 --clients 2         # finds the printer's address itself
+build/bambu-spike --host 192.168.1.50 --serial 01P00A000000000 # or give the address
 ```
+
+Many printers: run the spike once per printer, each with its own `--serial` and `--out`.
+
+Without `--host` the spike listens for the printer's announcement (SSDP on UDP 2021, as Bambu Studio does) for up to `--discover-seconds` (default 8, at most 60), and connects to the address it announced. It stops listening as soon as that printer is heard. With `--host` it still listens, and the report says whether the printer announced itself and whether at that address; the typed address is used either way. `--no-discover` skips the listening, and then `--host` is required. The listener binds UDP 2021, which Bambu Studio on the same computer may hold: close it, or pass `--host`. Only a private network address is believed, and the printer's certificate still decides whether to trust it.
+
+`discover` prints one line per printer, sorted by serial: serial, address, model and the name its owner gave it. This goes to the terminal only; the name is never written to a report or a capture.
 
 The access code is never accepted as a flag value, so it stays out of `ps` and your shell history.
 
@@ -32,13 +40,19 @@ The access code is never accepted as a flag value, so it stays out of `ps` and y
 
 FTPS file checks need a file on the printer's storage. If the spike finds none, use **Send** (not Print) in Bambu Studio, then run it again. If the TLS handshake fails, try `--legacy-ciphers`, and then `GODEBUG=tlsrsakex=1,tls3des=1`.
 
+| Exit of `discover` | Meaning |
+| --- | --- |
+| 0 | At least one printer was heard. |
+| 1 | None was heard, or the listener could not start (the output says which). |
+| 2 | Usage error. |
+
 ## Record a filament load
 
 ```sh
-build/bambu-spike capture --host 192.168.1.50 --serial 01P00A000000000 --seconds 600 --out loads.json
+build/bambu-spike capture --serial 01P00A000000000 --seconds 600 --out loads.json   # --host 192.168.1.50 if it is not found
 ```
 
-Start it, then load or swap a spool from the printer's screen. Stopping early (Ctrl-C) discards the recording: the file is written only when the time is up. If the connection to the printer drops, the capture stops with an error and writes nothing. The file is in the Python bridge's capture format, so `layerdeck.pyz ams --replay-loads loads.json` reads it.
+It finds the printer the same way as the spike (`--host`, `--no-discover` and `--discover-seconds` work alike). Start it, then load or swap a spool from the printer's screen. Stopping early (Ctrl-C) discards the recording: the file is written only when the time is up. If the connection to the printer drops, the capture stops with an error and writes nothing. The file is in the Python bridge's capture format, so `layerdeck.pyz ams --replay-loads loads.json` reads it.
 
 | Exit | Meaning |
 | --- | --- |

@@ -294,7 +294,7 @@ func TestAnInterruptedCaptureWritesNothing(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	var stderr strings.Builder
-	args := []string{"capture", "--host", p.Host, "--serial", p.Serial, "--mqtt-port", p.MQTTPort, "--out", out}
+	args := []string{"capture", "--host", p.Host, "--serial", p.Serial, "--mqtt-port", p.MQTTPort, "--out", out, "--no-discover"}
 	if code := runIn(ctx, args, io.Discard, &stderr); code != 1 || !strings.Contains(stderr.String(), "interrupted") {
 		t.Errorf("exit %d, stderr %q", code, stderr.String())
 	}

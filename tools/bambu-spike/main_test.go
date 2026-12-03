@@ -19,7 +19,7 @@ func spikeArgs(p *bambutest.Printer, out string) []string {
 	return []string{
 		"--host", p.Host, "--serial", p.Serial,
 		"--mqtt-port", p.MQTTPort, "--ftps-port", p.FTPSPort,
-		"--timeout", "5s", "--out", out,
+		"--timeout", "5s", "--out", out, "--no-discover",
 	}
 }
 
@@ -105,6 +105,11 @@ func TestUsageErrors(t *testing.T) {
 	for _, args := range [][]string{
 		{},
 		{"--host", "10.0.0.5"},
+		{"--serial", "X", "--no-discover"},
+		{"--serial", "X", "--discover-seconds", "61"},
+		{"discover", "--seconds", "0"},
+		{"discover", "--seconds", "61"},
+		{"discover", "stray"},
 		{"--host", "10.0.0.5", "--serial", "X", "--pin", "abc"},
 		{"--host", "10.0.0.5", "--serial", "X", "--clients", "9"},
 		{"--host", "10.0.0.5", "--serial", "X", "--timeout", "0s"},

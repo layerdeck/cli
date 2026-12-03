@@ -20,12 +20,13 @@ func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 type options struct {
 	host, serial, codeFile, pin, mqttPort, ftpsPort string
 	timeout                                         time.Duration
-	legacy                                          bool
+	legacy, noDiscover                              bool
+	discoverSeconds                                 int
 }
 
 func addCommon(fs *flag.FlagSet) *options {
 	o := &options{}
-	fs.StringVar(&o.host, "host", "", "the printer's LAN address (required)")
+	fs.StringVar(&o.host, "host", "", "the printer's LAN address (default: found by listening for its announcement)")
 	fs.StringVar(&o.serial, "serial", "", "the printer's serial number (required)")
 	fs.StringVar(&o.codeFile, "access-code-file", "", "read the LAN access code from this file (default: $LAYERDECK_ACCESS_CODE)")
 	fs.StringVar(&o.pin, "pin", "", "require this SHA-256 (hex) for the MQTT certificate (default: report what is presented)")
@@ -33,13 +34,21 @@ func addCommon(fs *flag.FlagSet) *options {
 	fs.StringVar(&o.ftpsPort, "ftps-port", "", "the FTPS port, for a forwarded printer or a test (default 990)")
 	fs.DurationVar(&o.timeout, "timeout", 60*time.Second, "time allowed for each connection, each answer and each whole download")
 	fs.BoolVar(&o.legacy, "legacy-ciphers", false, "also offer the TLS cipher suites Go leaves out by default")
+	fs.BoolVar(&o.noDiscover, "no-discover", false, "do not listen for printer announcements; --host is then required")
+	fs.IntVar(&o.discoverSeconds, "discover-seconds", int(discoveryListen/time.Second), "how long to listen for the printer's announcement, 1 to 60")
 	return o
 }
 
 // target checks the options before anything connects.
 func (o *options) target() (target, error) {
-	if o.host == "" || o.serial == "" {
-		return target{}, errors.New("--host and --serial are required")
+	if o.serial == "" {
+		return target{}, errors.New("--serial is required")
+	}
+	if o.host == "" && o.noDiscover {
+		return target{}, errors.New("--host is required with --no-discover")
+	}
+	if o.discoverSeconds < 1 || o.discoverSeconds > maxListen {
+		return target{}, errors.New("--discover-seconds is 1 to 60")
 	}
 	if o.timeout <= 0 {
 		return target{}, errors.New("--timeout must be above zero")
@@ -95,6 +104,9 @@ func runIn(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "capture" {
 		return runCapture(ctx, args[1:], stdout, stderr)
 	}
+	if len(args) > 0 && args[0] == "discover" {
+		return runDiscover(ctx, args[1:], stdout, stderr)
+	}
 	fs := flag.NewFlagSet("bambu-spike", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	o := addCommon(fs)
@@ -118,12 +130,18 @@ func runIn(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	t.File, t.Clients = *file, *clients
+	var extra []check
+	if c, ok := findPrinter(ctx, o, &t, "bambu-spike", stderr); !ok {
+		return 1
+	} else if c != nil {
+		extra = append(extra, *c)
+	}
 	path := *out
 	if path == "" {
 		path = "bambu-spike-" + time.Now().Format("20060102-150405") + ".json"
 	}
 
-	rep, err := writeReport(path, spike(ctx, t), t)
+	rep, err := writeReport(path, spike(ctx, t, extra...), t)
 	if err != nil {
 		fmt.Fprintf(stderr, "bambu-spike: writing the report: %v\n", err)
 		return 1

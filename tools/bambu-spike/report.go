@@ -35,10 +35,11 @@ type report struct {
 
 // spike runs every check once, MQTT first: a printer that refuses MQTT has
 // nothing more to tell.
-func spike(ctx context.Context, t target) report {
+// extra checks (the discovery note) come first.
+func spike(ctx context.Context, t target, extra ...check) report {
 	rec := &recorder{}
 	m := runMQTT(ctx, t, rec)
-	checks := append([]check{}, m.checks...)
+	checks := append(append([]check{}, extra...), m.checks...)
 	checks = append(checks, probeTLS13(ctx, t))
 	checks = append(checks, runFTPS(ctx, t, rec)...)
 	checks = append(checks, certCheck(rec))

@@ -43,7 +43,7 @@ func TestTheCaptureFileIsRedactedLikePythons(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "loads.json")
 
 	args := []string{"capture", "--host", p.Host, "--serial", p.Serial, "--mqtt-port", p.MQTTPort,
-		"--timeout", "5s", "--seconds", "1", "--out", out}
+		"--timeout", "5s", "--seconds", "1", "--out", out, "--no-discover"}
 	if code := run(args, io.Discard, io.Discard); code != 0 {
 		t.Fatalf("exit %d", code)
 	}
@@ -76,7 +76,7 @@ func TestACaptureEndsWithAnErrorWhenTheConnectionDrops(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "loads.json")
 
 	args := []string{"capture", "--host", p.Host, "--serial", p.Serial, "--mqtt-port", p.MQTTPort,
-		"--timeout", "5s", "--seconds", "60", "--out", out}
+		"--timeout", "5s", "--seconds", "60", "--out", out, "--no-discover"}
 	var stderr bytes.Buffer
 	done := make(chan int, 1)
 	go func() { done <- run(args, io.Discard, &stderr) }()
