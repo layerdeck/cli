@@ -137,3 +137,44 @@ func TestExitCodes(t *testing.T) {
 		}
 	}
 }
+
+func TestAnExistingReportKeepsNoLooseMode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("file modes are not enforced on Windows")
+	}
+	p := bambutest.New(t)
+	p.SetSnapshot([]byte(statusReport))
+	answerVersion(t, p)
+	t.Setenv("LAYERDECK_ACCESS_CODE", p.AccessCode)
+	dir := t.TempDir()
+	target := filepath.Join(dir, "elsewhere.json")
+	if err := os.WriteFile(target, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(target, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "report.json")
+	if err := os.Symlink(target, out); err != nil {
+		t.Fatal(err)
+	}
+	run(spikeArgs(p, out), io.Discard, io.Discard)
+	fi, err := os.Lstat(out)
+	if err != nil || fi.Mode()&os.ModeSymlink != 0 || fi.Mode().Perm() != 0o600 {
+		t.Errorf("report = %v, %v; want a regular 0600 file in place of the symlink", fi.Mode(), err)
+	}
+	if b, _ := os.ReadFile(target); string(b) != "old" {
+		t.Errorf("the symlink's target was written: %q", b)
+	}
+	plain := filepath.Join(dir, "plain.json")
+	if err := os.WriteFile(plain, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(plain, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run(spikeArgs(p, plain), io.Discard, io.Discard)
+	if fi, err := os.Stat(plain); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("existing file mode = %v, %v; want 0600", fi.Mode().Perm(), err)
+	}
+}

@@ -60,7 +60,8 @@ func record(ctx context.Context, t target, seconds, wait time.Duration) (capture
 		msgs []timed
 		full bool
 	)
-	started := time.Now()
+	var started time.Time // set under mu once the topic is subscribed, as Python starts its clock after connecting
+	lost := make(chan error, 1)
 	// Connect returns before the report topic is subscribed; a get_version
 	// sent in that gap loses its reply (see runMQTT), so wait for OnConnect.
 	ready := make(chan error, 1)
@@ -76,6 +77,12 @@ func record(ctx context.Context, t target, seconds, wait time.Duration) (capture
 			default:
 			}
 		},
+		OnConnectionLost: func(err error) {
+			select {
+			case lost <- err:
+			default:
+			}
+		},
 		OnReport: func(p []byte) {
 			var msg map[string]any
 			if json.Unmarshal(p, &msg) != nil {
@@ -83,7 +90,11 @@ func record(ctx context.Context, t target, seconds, wait time.Duration) (capture
 			}
 			mu.Lock()
 			defer mu.Unlock()
-			msgs = append(msgs, timed{time.Since(started), append([]byte(nil), p...), msg})
+			var at time.Duration
+			if !started.IsZero() { // a report that beats the ready signal counts as time 0
+				at = time.Since(started)
+			}
+			msgs = append(msgs, timed{at, append([]byte(nil), p...), msg})
 			if isFullReport(msg) {
 				full = true
 			}
@@ -108,6 +119,9 @@ func record(ctx context.Context, t target, seconds, wait time.Duration) (capture
 		client.Close()
 		return captureDoc{}, ctx.Err()
 	}
+	mu.Lock()
+	started = time.Now()
+	mu.Unlock()
 	if err := client.Publish(ctx, []byte(getVersion)); err != nil {
 		client.Close()
 		return captureDoc{}, err
@@ -118,6 +132,12 @@ func record(ctx context.Context, t target, seconds, wait time.Duration) (capture
 	var end time.Time
 	for {
 		now := time.Now()
+		select {
+		case err := <-lost:
+			client.Close()
+			return captureDoc{}, fmt.Errorf("the connection to the printer was lost, so nothing was written: %w", err)
+		default:
+		}
 		mu.Lock()
 		gotFull := full
 		mu.Unlock()
@@ -131,6 +151,9 @@ func record(ctx context.Context, t target, seconds, wait time.Duration) (capture
 		case <-ctx.Done():
 			client.Close()
 			return captureDoc{}, ctx.Err()
+		case err := <-lost:
+			client.Close()
+			return captureDoc{}, fmt.Errorf("the connection to the printer was lost, so nothing was written: %w", err)
 		case <-ticker.C:
 		}
 	}
@@ -195,7 +218,7 @@ func runCapture(args []string, _, stderr io.Writer) int {
 	}
 	if err == nil {
 		pretty.WriteByte('\n')
-		err = os.WriteFile(*out, pretty.Bytes(), 0o600)
+		err = writePrivate(*out, pretty.Bytes())
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "bambu-spike capture: %v\n", err)

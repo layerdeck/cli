@@ -67,3 +67,34 @@ func TestTheCaptureFileIsRedactedLikePythons(t *testing.T) {
 		t.Fatalf("capture header = %+v", doc)
 	}
 }
+
+func TestACaptureEndsWithAnErrorWhenTheConnectionDrops(t *testing.T) {
+	p := bambutest.New(t)
+	p.SetSnapshot([]byte(statusReport))
+	answerVersion(t, p)
+	t.Setenv("LAYERDECK_ACCESS_CODE", p.AccessCode)
+	out := filepath.Join(t.TempDir(), "loads.json")
+
+	args := []string{"capture", "--host", p.Host, "--serial", p.Serial, "--mqtt-port", p.MQTTPort,
+		"--timeout", "5s", "--seconds", "60", "--out", out}
+	var stderr bytes.Buffer
+	done := make(chan int, 1)
+	go func() { done <- run(args, io.Discard, &stderr) }()
+
+	time.Sleep(500 * time.Millisecond) // connected and recording
+	p.Close()
+	select {
+	case code := <-done:
+		if code != 1 {
+			t.Fatalf("exit %d, want 1\n%s", code, stderr.String())
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("the capture kept running after the printer dropped the connection")
+	}
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Errorf("a truncated capture was written: %v", err)
+	}
+	if !bytes.Contains(stderr.Bytes(), []byte("lost")) {
+		t.Errorf("stderr does not say the connection was lost:\n%s", stderr.String())
+	}
+}

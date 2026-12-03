@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -66,7 +67,7 @@ func writeReport(path string, r report, t target) (report, error) {
 		return report{}, err
 	}
 	pretty.WriteByte('\n')
-	if err := os.WriteFile(path, pretty.Bytes(), 0o600); err != nil {
+	if err := writePrivate(path, pretty.Bytes()); err != nil {
 		return report{}, err
 	}
 	var out report
@@ -74,6 +75,36 @@ func writeReport(path string, r report, t target) (report, error) {
 		return report{}, err
 	}
 	return out, nil
+}
+
+// writePrivate writes data to path with mode 0600, whatever the file held
+// before: it writes a temporary file next to path and renames it over path,
+// so an existing file does not keep its looser mode and a symlink is replaced
+// rather than followed.
+func writePrivate(path string, data []byte) (err error) {
+	f, err := os.CreateTemp(filepath.Dir(path), ".bambu-spike-*")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = f.Close()
+			_ = os.Remove(f.Name())
+		}
+	}()
+	if err = f.Chmod(0o600); err != nil && runtime.GOOS != "windows" {
+		return err
+	}
+	if _, err = f.Write(data); err != nil {
+		return err
+	}
+	if err = f.Sync(); err != nil {
+		return err
+	}
+	if err = f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
 }
 
 // exitCode: 1 if a gate check failed, 3 if one was skipped, 0 otherwise.
