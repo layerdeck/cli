@@ -42,6 +42,8 @@ func TestAnythingElseIsIgnored(t *testing.T) {
 		announcement("01P00A391800123", "127.0.0.1", ""),
 		announcement("SN; rm -rf ~", "192.168.1.50", ""),
 		announcement("01P00A391800123", "printer.local", ""),
+		announcement("01P00A391800123", "fe80::1%\x1b[2J\x07", ""),
+		announcement("01P00A391800123", "fe80::1%eth0", ""),
 		[]byte("\xff\xfe not text"),
 	} {
 		if f, ok := parseAnnouncement(data); ok {
@@ -192,8 +194,10 @@ func TestWithoutAHostASilentPrinterStopsTheRunBeforeAnyConnection(t *testing.T) 
 	if _, err := os.Stat(out); err == nil {
 		t.Error("a report was written")
 	}
+	useAnnouncements(t) // the first run closed its listener: give the capture its own
 	args = []string{"capture", "--serial", "SN1", "--discover-seconds", "1", "--out", out}
-	if code := run(args, io.Discard, &stderr); code != 1 {
+	stderr.Reset()
+	if code := run(args, io.Discard, &stderr); code != 1 || !strings.Contains(stderr.String(), "did not announce") {
 		t.Fatalf("capture: exit %d, stderr %q", code, stderr.String())
 	}
 }
@@ -265,4 +269,46 @@ func withoutNoDiscover(args []string) []string {
 		}
 	}
 	return out
+}
+
+func TestLocateFindsAPrinterWhateverTheCaseOfItsSerial(t *testing.T) {
+	l := openTestListener(t)
+	send(t, l.Port(), announcement("01P00A391800123", "192.168.1.77", ""))
+	start := time.Now()
+	host, _, err := locate(t.Context(), l, "", "01p00a391800123", 5*time.Second)
+	if err != nil || host != "192.168.1.77" || time.Since(start) > 3*time.Second {
+		t.Fatalf("locate = %q, %v after %s", host, err, time.Since(start))
+	}
+}
+
+// An address that came from an announcement is not authenticated: without a
+// --pin or a --host the person is told before the access code is sent.
+func TestAnUnauthenticatedAddressIsWarnedAboutUnlessPinnedOrTyped(t *testing.T) {
+	pin := strings.Repeat("ab", 32)
+	for _, c := range []struct {
+		name, host, pin string
+		warns           bool
+	}{
+		{"discovered, no pin", "", "", true},
+		{"discovered, pinned", "", pin, false},
+		{"typed host", "192.168.1.50", "", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			port := useAnnouncements(t)
+			send(t, port, announcement("SN1", "192.168.1.77", ""))
+			tg := target{Host: c.host, Serial: "SN1", Pin: c.pin}
+			var stderr bytes.Buffer
+			chk, ok := findPrinter(t.Context(), &options{discoverSeconds: 2}, &tg, "bambu-spike", &stderr)
+			if !ok || chk == nil {
+				t.Fatalf("findPrinter = %v, %v; stderr %q", chk, ok, stderr.String())
+			}
+			warned := strings.Contains(stderr.String(), "unauthenticated announcement")
+			if warned != c.warns {
+				t.Errorf("warned = %v, want %v; stderr %q", warned, c.warns, stderr.String())
+			}
+			if c.warns && !strings.Contains(stderr.String(), "warning: 192.168.1.77 comes from") {
+				t.Errorf("the warning does not name the address: %q", stderr.String())
+			}
+		})
+	}
 }

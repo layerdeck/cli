@@ -23,7 +23,7 @@ build/bambu-spike --host 192.168.1.50 --serial 01P00A000000000 # or give the add
 
 Many printers: run the spike once per printer, each with its own `--serial` and `--out`.
 
-Without `--host` the spike listens for the printer's announcement (SSDP on UDP 2021, as Bambu Studio does) for up to `--discover-seconds` (default 8, at most 60), and connects to the address it announced. It stops listening as soon as that printer is heard. With `--host` it still listens, and the report says whether the printer announced itself and whether at that address; the typed address is used either way. `--no-discover` skips the listening, and then `--host` is required. The listener binds UDP 2021, which Bambu Studio on the same computer may hold: close it, or pass `--host`. Only a private network address is believed, and the printer's certificate still decides whether to trust it.
+Without `--host` the spike listens for the printer's announcement (SSDP on UDP 2021, as Bambu Studio does) for up to `--discover-seconds` (default 8, at most 60), and connects to the address it announced. It stops listening as soon as that printer is heard. With `--host` it still listens, and the report says whether the printer announced itself and whether at that address; the typed address is used either way. `--no-discover` skips the listening, and then `--host` is required. The listener binds UDP 2021, which Bambu Studio on the same computer may hold: close it, or pass `--host`. Only a private network address is believed, but an announcement is not authenticated: anything on the network can send one, and the access code goes to the address it names. The certificate decides only with `--pin`; without `--host` and `--pin` the spike warns before it connects. Pass `--pin` (the `cert_sha256` from the Python config) or `--host` to be sure.
 
 `discover` prints one line per printer, sorted by serial: serial, address, model and the name its owner gave it. This goes to the terminal only; the name is never written to a report or a capture.
 
@@ -43,7 +43,7 @@ FTPS file checks need a file on the printer's storage. If the spike finds none, 
 | Exit of `discover` | Meaning |
 | --- | --- |
 | 0 | At least one printer was heard. |
-| 1 | None was heard, or the listener could not start (the output says which). |
+| 1 | None was heard, the listener could not start (the output says which), or you pressed Ctrl-C (nothing is listed). |
 | 2 | Usage error. |
 
 ## Record a filament load

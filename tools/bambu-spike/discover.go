@@ -37,7 +37,8 @@ type found struct {
 
 // parseAnnouncement reads a Bambu printer's announcement. The address must
 // be a private one: anything on the network can send this, and it only says
-// where to try; the pinned certificate decides.
+// where to try. Only a --pin makes the certificate decide whether to trust
+// it; without one, anything on the network could have sent it.
 func parseAnnouncement(data []byte) (found, bool) {
 	text := strings.ToValidUTF8(string(data[:min(len(data), announcementMax)]), "�")
 	headers := map[string]string{}
@@ -55,7 +56,8 @@ func parseAnnouncement(data []byte) (found, bool) {
 	if err != nil || !serialShape.MatchString(serial) {
 		return found{}, false
 	}
-	if (!addr.IsPrivate() && !addr.IsLinkLocalUnicast()) || addr.IsLoopback() || addr.IsMulticast() {
+	// A zone is any bytes after %, and the address goes to the terminal.
+	if addr.Zone() != "" || (!addr.IsPrivate() && !addr.IsLinkLocalUnicast()) || addr.IsLoopback() || addr.IsMulticast() {
 		return found{}, false
 	}
 	return found{
@@ -101,8 +103,9 @@ func (l *listener) Port() string {
 
 func (l *listener) Close() error { return l.pc.Close() }
 
-// collect gathers announcements for d, the newest address per serial, and
-// returns early once want (if not empty) is heard.
+// collect gathers announcements for d, one per serial, and returns early:
+// the first announcement of want (if not empty, compared without regard to
+// case) ends the wait.
 func (l *listener) collect(ctx context.Context, d time.Duration, want string) map[string]found {
 	seen := map[string]found{}
 	deadline := time.Now().Add(d)
@@ -119,7 +122,7 @@ func (l *listener) collect(ctx context.Context, d time.Duration, want string) ma
 		}
 		if f, ok := parseAnnouncement(buf[:n]); ok {
 			seen[f.Serial] = f
-			if want != "" && f.Serial == want {
+			if want != "" && strings.EqualFold(f.Serial, want) {
 				break
 			}
 		}
@@ -139,7 +142,13 @@ func minTime(a, b time.Time) time.Time {
 func locate(ctx context.Context, l *listener, host, serial string, d time.Duration) (string, check, error) {
 	c := check{ID: "net.discovery", Status: info}
 	seen := l.collect(ctx, d, serial)
-	f, heard := seen[serial]
+	var f found
+	heard := false
+	for _, s := range seen {
+		if strings.EqualFold(s.Serial, serial) {
+			f, heard = s, true
+		}
+	}
 	others := len(seen)
 	if heard {
 		others--
@@ -197,6 +206,11 @@ func findPrinter(ctx context.Context, o *options, t *target, prog string, stderr
 	t.Host = host
 	if typed == "" {
 		fmt.Fprintf(stderr, "found %s at %s\n", t.Serial, host)
+		if t.Pin == "" {
+			fmt.Fprintf(stderr, "warning: %s comes from an unauthenticated announcement and no --pin was given; "+
+				"anything on this network could have sent it. Pass --pin (the cert_sha256 from the Python config) "+
+				"or --host to be sure.\n", host)
+		}
 	}
 	return &c, true
 }
