@@ -100,7 +100,6 @@ func (r *recorder) first(label string) (handshake, bool) {
 	return handshake{}, false
 }
 
-//nolint:unused // read by the FTPS checks in the next task
 func (r *recorder) resumed(label string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
