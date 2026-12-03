@@ -3,12 +3,14 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"flag"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/layerdeck/bambu-mqtt/bambutest"
 )
@@ -176,5 +178,46 @@ func TestAnExistingReportKeepsNoLooseMode(t *testing.T) {
 	run(spikeArgs(p, plain), io.Discard, io.Discard)
 	if fi, err := os.Stat(plain); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Errorf("existing file mode = %v, %v; want 0600", fi.Mode().Perm(), err)
+	}
+}
+
+func TestTheDefaultTimeoutCoversAWholeDownload(t *testing.T) {
+	fs := flag.NewFlagSet("x", flag.ContinueOnError)
+	o := addCommon(fs)
+	if err := fs.Parse(nil); err != nil {
+		t.Fatal(err)
+	}
+	if o.timeout != 60*time.Second {
+		t.Errorf("default --timeout = %s, want 60s", o.timeout)
+	}
+	if u := fs.Lookup("timeout").Usage; !strings.Contains(u, "each whole download") {
+		t.Errorf("--timeout help = %q", u)
+	}
+}
+
+// The serial is typed by hand, in any case; the certificate and the replies
+// carry it in the printer's.
+func TestALowercaseSerialIsRedactedFromTheReport(t *testing.T) {
+	p := bambutest.New(t)
+	t.Setenv("LAYERDECK_ACCESS_CODE", p.AccessCode)
+	out := filepath.Join(t.TempDir(), "report.json")
+	args := spikeArgs(p, out)
+	args[3] = strings.ToLower(p.Serial) // --serial's value
+	args = append(args, "--timeout", "1s")
+	if strings.ToLower(p.Serial) == p.Serial {
+		t.Fatal("the test serial has no uppercase letter")
+	}
+	run(args, io.Discard, io.Discard)
+	body, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(body, []byte(`"subject_cn"`)) {
+		t.Fatalf("the report has no certificate subject to test:\n%s", body)
+	}
+	for _, s := range []string{p.Serial, strings.ToLower(p.Serial)} {
+		if bytes.Contains(body, []byte(s)) {
+			t.Errorf("%q is in the report", s)
+		}
 	}
 }

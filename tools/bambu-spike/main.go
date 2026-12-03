@@ -31,7 +31,7 @@ func addCommon(fs *flag.FlagSet) *options {
 	fs.StringVar(&o.pin, "pin", "", "require this SHA-256 (hex) for the MQTT certificate (default: report what is presented)")
 	fs.StringVar(&o.mqttPort, "mqtt-port", "", "the MQTT port, for a forwarded printer or a test (default 8883)")
 	fs.StringVar(&o.ftpsPort, "ftps-port", "", "the FTPS port, for a forwarded printer or a test (default 990)")
-	fs.DurationVar(&o.timeout, "timeout", 20*time.Second, "time allowed for each connection and each answer")
+	fs.DurationVar(&o.timeout, "timeout", 60*time.Second, "time allowed for each connection, each answer and each whole download")
 	fs.BoolVar(&o.legacy, "legacy-ciphers", false, "also offer the TLS cipher suites Go leaves out by default")
 	return o
 }
@@ -69,11 +69,31 @@ func (o *options) target() (target, error) {
 	}, nil
 }
 
-// run: 0 the gate passed, 1 it failed (or the report could not be
-// written), 2 a usage error, 3 the gate is incomplete.
+// interruptContext is cancelled by the first Ctrl-C. It then gives the
+// signal back to the system, so a second Ctrl-C ends the process even while
+// a check is stuck.
+func interruptContext() (context.Context, context.CancelFunc) {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	go stopWhenDone(ctx, stop)
+	return ctx, stop
+}
+
+func stopWhenDone(ctx context.Context, stop func()) {
+	<-ctx.Done()
+	stop()
+}
+
+// run: 0 the gate passed, 1 it failed, was interrupted, or the report could
+// not be written, 2 a usage error, 3 the gate is incomplete.
 func run(args []string, stdout, stderr io.Writer) int {
+	ctx, stop := interruptContext()
+	defer stop()
+	return runIn(ctx, args, stdout, stderr)
+}
+
+func runIn(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "capture" {
-		return runCapture(args[1:], stdout, stderr)
+		return runCapture(ctx, args[1:], stdout, stderr)
 	}
 	fs := flag.NewFlagSet("bambu-spike", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -102,15 +122,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if path == "" {
 		path = "bambu-spike-" + time.Now().Format("20060102-150405") + ".json"
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
 
 	rep, err := writeReport(path, spike(ctx, t), t)
 	if err != nil {
 		fmt.Fprintf(stderr, "bambu-spike: writing the report: %v\n", err)
 		return 1
 	}
-	printSummary(stdout, rep)
+	interrupted := ctx.Err() != nil
+	printSummary(stdout, rep, interrupted)
 	fmt.Fprintf(stdout, "\nThe redacted report is in %s.\n", path)
+	if interrupted {
+		return 1
+	}
 	return exitCode(rep.Checks)
 }

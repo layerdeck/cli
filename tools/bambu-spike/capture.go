@@ -9,8 +9,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"os"
-	"os/signal"
 	"sync"
 	"time"
 
@@ -122,7 +120,7 @@ func record(ctx context.Context, t target, seconds, wait time.Duration) (capture
 	mu.Lock()
 	started = time.Now()
 	mu.Unlock()
-	if err := client.Publish(ctx, []byte(getVersion)); err != nil {
+	if err := publishWithin(ctx, client, []byte(getVersion), t.Timeout); err != nil {
 		client.Close()
 		return captureDoc{}, err
 	}
@@ -181,7 +179,7 @@ func record(ctx context.Context, t target, seconds, wait time.Duration) (capture
 	return doc, nil
 }
 
-func runCapture(args []string, _, stderr io.Writer) int {
+func runCapture(ctx context.Context, args []string, _, stderr io.Writer) int {
 	fs := flag.NewFlagSet("bambu-spike capture", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	o := addCommon(fs)
@@ -199,12 +197,14 @@ func runCapture(args []string, _, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "bambu-spike capture: %v\n", err)
 		return 2
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
 
 	fmt.Fprintf(stderr, "recording printer %s for %d s after its full report…\n", t.Serial, *seconds)
 	doc, err := record(ctx, t, time.Duration(*seconds)*time.Second, connectWait)
 	if err != nil {
+		if ctx.Err() != nil {
+			fmt.Fprintln(stderr, "bambu-spike capture: interrupted: nothing was written")
+			return 1
+		}
 		fmt.Fprintf(stderr, "bambu-spike capture: %v\n", err)
 		return 1
 	}

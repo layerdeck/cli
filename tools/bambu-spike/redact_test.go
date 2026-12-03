@@ -190,3 +190,15 @@ func TestConfiguredIPInsideAnotherAddressIsRedactedWhole(t *testing.T) {
 		}
 	}
 }
+
+func TestSerialIsRedactedWhateverItsCase(t *testing.T) {
+	r := newRedactor("01p00a000000001", nil, "")
+	got := r.text("CN=01P00A000000001, topic device/01p00a000000001/report, again 01P00a000000001")
+	want := "CN=SERIAL, topic device/SERIAL/report, again SERIAL"
+	if got != want {
+		t.Errorf("text = %q, want %q", got, want)
+	}
+	if got := newRedactor("", nil, "").text("abc"); got != "abc" {
+		t.Errorf("no serial: %q", got)
+	}
+}

@@ -114,7 +114,7 @@ func runMQTT(ctx context.Context, t target, rec *recorder) mqttResult {
 	}
 
 	sent := true
-	if err := client.Publish(ctx, []byte(getVersion)); err != nil {
+	if err := publishWithin(ctx, client, []byte(getVersion), t.Timeout); err != nil {
 		sent = false
 		res.add("mqtt.get_version", true, fail, "sending get_version: "+err.Error())
 	}

@@ -24,7 +24,8 @@ type target struct {
 	File string
 	// Clients is how many extra MQTT connections to try at once; 0 skips.
 	Clients int
-	// Timeout bounds each connection and each wait for an answer.
+	// Timeout bounds each connection, each wait for an answer and each whole
+	// download: bambu-mqtt sets one deadline per transfer.
 	Timeout time.Duration
 	// LegacyCiphers also offers the TLS suites Go leaves out by default.
 	LegacyCiphers bool
@@ -55,6 +56,19 @@ type netDialer struct{}
 
 func (netDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
 	return netx.Dial()(ctx, network, address)
+}
+
+// publisher is the part of an MQTT client that sends a request.
+type publisher interface {
+	Publish(ctx context.Context, payload []byte) error
+}
+
+// publishWithin sends payload and gives up after d: Publish waits for the
+// broker with no deadline of its own.
+func publishWithin(ctx context.Context, p publisher, payload []byte, d time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	return p.Publish(ctx, payload)
 }
 
 func errText(err error, fallback string) string {

@@ -111,6 +111,19 @@ func (r *recorder) resumed(label string) bool {
 	return false
 }
 
+// count is how many handshakes were recorded under label.
+func (r *recorder) count(label string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	for _, h := range r.seen {
+		if h.Label == label {
+			n++
+		}
+	}
+	return n
+}
+
 func (r *recorder) all() []handshake {
 	r.mu.Lock()
 	defer r.mu.Unlock()

@@ -1,3 +1,5 @@
 /build/
 /.devbox/
 __pycache__/
+/bambu-spike-*.json
+.bambu-spike-*

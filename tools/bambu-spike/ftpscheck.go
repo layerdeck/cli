@@ -7,11 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"os"
 	"path"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/layerdeck/bambu-mqtt/ftps"
 )
@@ -24,11 +27,18 @@ const (
 	tailBytes     = 1024
 	minFile       = 3 // the range checks read at offset 1 and must stop before the end
 	missingFile   = "/layerdeck-spike-no-such-file"
+	maxSubfolders = 16 // folders listed below the top-level ones, in all
 )
+
+// retryLoginAfter is how long range_early waits before it logs in a second
+// time: a 421 right after an early stop usually means the printer is still
+// closing the previous session. A variable so a test can shorten it.
+var retryLoginAfter = 2 * time.Second
 
 // storageDirs are listed: the top, where Bambu Studio's Send puts a job;
 // /cache, where Python looks for a job's .gcode.3mf; /data, where a P2S was
-// seen to print from; /sdcard, which some models report in gcode_file.
+// seen to print from; /sdcard, which some models report in gcode_file. Each
+// folder these show is listed too, one level down (maxSubfolders).
 var storageDirs = []string{"/", "/cache", "/data", "/sdcard"}
 
 const noFile = "no file of 3 bytes or more on the printer's storage. In Bambu Studio use Send (not Print) " +
@@ -62,6 +72,23 @@ func (s *session) get() (*ftps.Client, error) {
 	return c, nil
 }
 
+// loginError is a failure to get a connection at all, as opposed to a
+// refusal of one command on a connection.
+type loginError struct{ err error }
+
+func (e *loginError) Error() string { return "no new login: " + e.err.Error() }
+func (e *loginError) Unwrap() error { return e.err }
+
+// list is a lister over the session: it dials again when the last LIST (or
+// anything before it) ended the connection.
+func (s *session) list(ctx context.Context, dir string) ([]string, error) {
+	c, err := s.get()
+	if err != nil {
+		return nil, &loginError{err}
+	}
+	return c.List(ctx, dir)
+}
+
 func (s *session) drop() {
 	if s.c != nil {
 		_ = s.c.Close()
@@ -69,16 +96,19 @@ func (s *session) drop() {
 	}
 }
 
-func runFTPS(ctx context.Context, t target, rec *recorder) []check {
-	var out []check
+func runFTPS(ctx context.Context, t target, rec *recorder) (out []check) {
 	add := func(id string, gate bool, s status, detail string) {
 		out = append(out, check{ID: id, Gate: gate, Status: s, Detail: detail})
 	}
+	controls := 0 // the handshakes that were control connections: the rest are data
 	s := &session{dial: func() (*ftps.Client, error) {
-		return ftps.Dial(ctx, t.Host, t.AccessCode, ftps.Options{
+		before := rec.count("ftps")
+		c, err := ftps.Dial(ctx, t.Host, t.AccessCode, ftps.Options{
 			Port: t.FTPSPort, Timeout: t.Timeout, Dialer: t.Dialer,
 			TLSConfig: rec.config("ftps", "", t.LegacyCiphers),
 		})
+		controls += rec.count("ftps") - before
+		return c, err
 	}}
 	defer s.drop()
 
@@ -94,17 +124,14 @@ func runFTPS(ctx context.Context, t target, rec *recorder) []check {
 	}
 	add("ftps.login", true, pass, "USER, PASS, PBSZ 0, PROT P and TYPE I were accepted")
 
-	entries, listing, listErr := listStorage(ctx, s)
-	if rec.resumed("ftps") {
-		add("ftps.resume", true, pass, "the data connection resumed the control connection's TLS session")
-	} else {
-		add("ftps.resume", true, fail, errText(listErr, "no data connection resumed the session"))
-	}
-	if listErr != nil {
-		add("ftps.list", false, info, "LIST failed: "+listErr.Error())
-	} else {
-		add("ftps.list", false, info, listing)
-	}
+	l := listStorage(ctx, s.list)
+	entries := l.entries
+	// Resumption is judged last: a refused LIST makes no data connection, and
+	// a download later may be the first one.
+	resumeAt := len(out)
+	out = append(out, check{})
+	defer func() { out[resumeAt] = resumeCheck(rec, controls, l) }()
+	add("ftps.list", false, info, l.detail())
 	out = append(out, nlstCheck(ctx, s, entries), missingCheck(ctx, s))
 	restC, restOK := restCheck(ctx, s)
 	restAt := len(out)
@@ -120,6 +147,7 @@ func runFTPS(ctx context.Context, t target, rec *recorder) []check {
 	}
 	sizeC, size := sizeCheck(ctx, s, f)
 	out = append(out, sizeC)
+	candidates := withChosen3MF(t.File, f, size, entries)
 	retrC, full := retrCheck(ctx, s, f, size)
 	out = append(out, retrC)
 	switch {
@@ -145,26 +173,154 @@ func runFTPS(ctx context.Context, t target, rec *recorder) []check {
 			out = append(out, endC, rangeEarlyCheck(ctx, s, f, full))
 		}
 	}
-	return append(out, plateCheck(ctx, s, entries))
+	return append(out, plateCheck(ctx, s, candidates))
 }
 
-func listStorage(ctx context.Context, s *session) ([]entry, string, error) {
-	var all []entry
-	var parts []string
-	for _, dir := range storageDirs {
-		c, err := s.get()
-		if err != nil {
-			return all, "", err
-		}
-		lines, err := c.List(ctx, dir)
-		if err != nil {
-			return all, "", fmt.Errorf("LIST %s: %w", dir, err)
-		}
-		es := parseList(dir, lines)
-		all = append(all, es...)
-		parts = append(parts, dir+": "+summarise(es))
+// lister returns the raw LIST lines of one folder.
+type lister func(ctx context.Context, dir string) ([]string, error)
+
+// listing is what the folder listings found, folder by folder.
+type listing struct {
+	entries []entry
+	parts   []string // one result per folder, in the order listed
+	// tried is how many LISTs ran; refused is how many of those the printer
+	// answered with a 4xx or 5xx reply (no data connection was made for it).
+	tried, refused int
+	firstErr       string // the first failure that was not a reply
+}
+
+func (l *listing) detail() string { return strings.Join(l.parts, "; ") }
+
+// refusal is the 4xx or 5xx code in a LIST error that came from a reply.
+var refusal = regexp.MustCompile(`ftps LIST [^\n]*?: ([45]\d\d)(?:[ \r\n]|$)`)
+
+// visit lists one folder and records the result; a failed folder is not the
+// end of the run. stop is true when no connection can be had.
+func (l *listing) visit(ctx context.Context, list lister, dir string) (es []entry, stop bool) {
+	lines, err := list(ctx, dir)
+	l.tried++
+	var login *loginError
+	switch m := refusal.FindStringSubmatch(errText(err, "")); {
+	case err == nil:
+		es = parseList(dir, lines)
+		l.parts = append(l.parts, dir+": "+summarise(es))
+	case errors.As(err, &login):
+		l.parts = append(l.parts, fmt.Sprintf("%s: not listed, %s", dir, login))
+		l.firstErr = firstOf(l.firstErr, login.Error())
+		return nil, true
+	case m != nil:
+		l.refused++
+		l.parts = append(l.parts, fmt.Sprintf("%s: refused (%s)", dir, m[1]))
+	default:
+		msg := err.Error() + timeoutHint(err)
+		l.parts = append(l.parts, fmt.Sprintf("%s: failed (%s)", dir, msg))
+		l.firstErr = firstOf(l.firstErr, "LIST "+dir+": "+msg)
 	}
-	return all, strings.Join(parts, "; "), nil
+	return es, false
+}
+
+func firstOf(first, next string) string {
+	if first != "" {
+		return first
+	}
+	return next
+}
+
+// listStorage lists the storage folders, then each folder they show, one
+// level down (at most maxSubfolders in all). A folder that fails is recorded
+// and the rest are still listed.
+func listStorage(ctx context.Context, list lister) listing {
+	var l listing
+	listed := map[string]bool{}
+	var found []entry
+	for _, dir := range storageDirs {
+		listed[dir] = true
+		es, stop := l.visit(ctx, list, dir)
+		l.entries = append(l.entries, es...)
+		for _, e := range es {
+			if e.Dir {
+				found = append(found, e)
+			}
+		}
+		if stop {
+			return l
+		}
+	}
+	n := 0
+	for _, e := range found {
+		if listed[e.Path] {
+			continue
+		}
+		listed[e.Path] = true
+		if n == maxSubfolders {
+			l.parts = append(l.parts, fmt.Sprintf("more than %d folders below the top ones: the rest were not listed", maxSubfolders))
+			break
+		}
+		n++
+		es, stop := l.visit(ctx, list, e.Path)
+		l.entries = append(l.entries, es...)
+		if stop {
+			break
+		}
+	}
+	return l
+}
+
+// resumeCheck judges TLS session resumption once every transfer has run. A
+// printer that refused every LIST before a data handshake never showed
+// whether it resumes: that is a skipped gate check, not a failed one. A data
+// handshake that did not resume is a failure.
+func resumeCheck(rec *recorder, controls int, l listing) check {
+	c := check{ID: "ftps.resume", Gate: true}
+	switch dataHandshakes := rec.count("ftps") - controls; {
+	case rec.resumed("ftps"):
+		c.Status = pass
+		c.Detail = "the data connection resumed the control connection's TLS session"
+	case dataHandshakes > 0:
+		c.Status = fail
+		c.Detail = "a data connection was made, but none resumed the control connection's TLS session"
+	case l.tried > 0 && l.refused == l.tried:
+		c.Status = skip
+		c.Detail = "the printer refused every LIST before any data connection was set up, so resumption was not tested " +
+			"(see ftps.list); a download tests it: put a file where the printer can list it, or pass --file"
+	default:
+		c.Status = fail
+		c.Detail = firstOf(l.firstErr, "no data connection resumed the session")
+	}
+	return c
+}
+
+// withChosen3MF puts a 3MF given with --file first among the plate
+// candidates, with the size SIZE or LIST gave: the listings may not show it
+// (a subfolder, a name the printer lists oddly). Without a known size it is
+// left out, as hasPlateImage needs one.
+func withChosen3MF(want string, f entry, size int64, entries []entry) []entry {
+	if want == "" || size < 0 || !strings.HasSuffix(strings.ToLower(f.Path), ".3mf") {
+		return entries
+	}
+	out := []entry{{Path: f.Path, Size: size}}
+	for _, e := range entries {
+		if e.Path != f.Path {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// timeoutHint is added to a transfer's failure when the failure was the
+// deadline: bambu-mqtt sets one deadline per transfer, so a whole download
+// has --timeout to finish.
+func timeoutHint(err error) string {
+	var ne net.Error
+	if errors.Is(err, os.ErrDeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout()) {
+		return " (the transfer ran out of time: raise --timeout)"
+	}
+	return ""
+}
+
+// failDetail is prefix, err without the file it names, and the timeout hint.
+func failDetail(prefix string, err error, file string) string {
+	return prefix + scrub(err, file) + timeoutHint(err)
 }
 
 // parseList reads vsFTPd's ls -l lines, keeping files and folders only: a
@@ -380,7 +536,7 @@ func retrCheck(ctx context.Context, s *session, f entry, size int64) (check, []b
 	n, err := client.RetrieveTo(ctx, f.Path, &buf, downloadCap)
 	switch {
 	case err != nil:
-		c.Detail = "RETR failed: " + scrub(err, f.Path)
+		c.Detail = failDetail("RETR failed: ", err, f.Path)
 		return c, nil
 	case size >= 0 && n != size:
 		c.Detail = fmt.Sprintf("RETR gave %d bytes; SIZE said %d", n, size)
@@ -413,7 +569,7 @@ func rangeEndCheck(ctx context.Context, s *session, f entry, full []byte) (c che
 	data, complete, err := client.RetrieveRange(ctx, f.Path, off, size-off+1)
 	switch {
 	case err != nil:
-		c.Detail = fmt.Sprintf("REST %d + RETR failed: %s", off, scrub(err, f.Path))
+		c.Detail = failDetail(fmt.Sprintf("REST %d + RETR failed: ", off), err, f.Path)
 		return c, errors.Is(err, ftps.ErrUnsupported)
 	case !complete:
 		c.Detail = "a read to the end of the file did not complete"
@@ -443,7 +599,7 @@ func rangeEarlyCheck(ctx context.Context, s *session, f entry, full []byte) chec
 	data, complete, err := client.RetrieveRange(ctx, f.Path, 1, 1)
 	switch {
 	case err != nil:
-		c.Detail = "REST 1 + RETR failed: " + scrub(err, f.Path)
+		c.Detail = failDetail("REST 1 + RETR failed: ", err, f.Path)
 		return c
 	case complete || !client.Closed():
 		c.Detail = "a one-byte read from offset 1 should stop early and end the connection"
@@ -452,17 +608,29 @@ func rangeEarlyCheck(ctx context.Context, s *session, f entry, full []byte) chec
 		c.Detail = "the byte at offset 1 differs from the whole download"
 		return c
 	}
+	retried := ""
 	again, err := s.get()
 	if err != nil {
-		c.Detail = "logging in again after a read stopped early failed: " + err.Error()
-		return c
+		// A 421 straight after an early stop usually means the printer is still
+		// closing the old session: wait, then log in once more.
+		first := err
+		select {
+		case <-time.After(retryLoginAfter):
+		case <-ctx.Done():
+		}
+		if again, err = s.get(); err != nil {
+			c.Detail = fmt.Sprintf("logging in again after a read stopped early failed: %v; once more after %s: %v",
+				first, retryLoginAfter, err)
+			return c
+		}
+		retried = fmt.Sprintf(" (the first login was refused: %v; the second, after %s, was accepted)", first, retryLoginAfter)
 	}
 	if _, err := again.List(ctx, "/"); err != nil {
-		c.Detail = "after a read stopped early, the new connection could not list: " + err.Error()
+		c.Detail = "after a read stopped early, the new connection could not list: " + err.Error() + retried
 		return c
 	}
 	c.Status = pass
-	c.Detail = "a read stopped early ended the connection, and a new one logged in and listed"
+	c.Detail = "a read stopped early ended the connection, and a new one logged in and listed" + retried
 	return c
 }
 
@@ -488,7 +656,7 @@ func plateCheck(ctx context.Context, s *session, entries []entry) check {
 		switch {
 		case err != nil:
 			failed++
-			lastErr = scrub(err, a.Path)
+			lastErr = scrub(err, a.Path) + timeoutHint(err)
 		case ok:
 			withPlate++
 		}

@@ -251,3 +251,51 @@ func TestParseListSkipsLinks(t *testing.T) {
 		t.Errorf("a symlink was chosen: %+v", f)
 	}
 }
+
+// A printer that refuses LIST for every folder (the fake answers per verb,
+// not per path) never made a data connection, so session resumption was not
+// tested: the gate check is skipped with the reason, not failed, and the
+// listing says what each folder answered.
+func TestARefusedListSkipsResumeAndNamesEachFolder(t *testing.T) {
+	p := bambutest.New(t)
+	p.Answer("LIST", "550 Permission denied.")
+	p.Refuse("NLST")
+	got := byID(runFTPS(t.Context(), fakeTarget(p), &recorder{}))
+
+	wantStatus(t, got, "ftps.resume", skip)
+	if !got["ftps.resume"].Gate || !strings.Contains(got["ftps.resume"].Detail, "refused every LIST") {
+		t.Errorf("ftps.resume = %+v", got["ftps.resume"])
+	}
+	wantStatus(t, got, "ftps.list", info)
+	for _, dir := range storageDirs {
+		if want := dir + ": refused (550)"; !strings.Contains(got["ftps.list"].Detail, want) {
+			t.Errorf("ftps.list = %q, want %q in it", got["ftps.list"].Detail, want)
+		}
+	}
+}
+
+// A printer whose data connection does not resume still fails the check.
+func TestAFileDownloadStillProvesResumptionWhenListIsRefused(t *testing.T) {
+	p := bambutest.New(t)
+	p.PutFile("/data/job.3mf", []byte("hello world"))
+	p.Answer("LIST", "550 Permission denied.")
+	tg := fakeTarget(p)
+	tg.File = "/data/job.3mf"
+	got := byID(runFTPS(t.Context(), tg, &recorder{}))
+	wantStatus(t, got, "ftps.resume", pass)
+}
+
+// --file names a .3mf the listings do not show (the fake lists no folders,
+// so a file below /cache/sub is invisible to them): it is still read for a
+// plate image.
+func TestAFile3MFGivenWithFileIsCheckedForAPlateImage(t *testing.T) {
+	p := bambutest.New(t)
+	p.PutFile("/cache/sub/Job.GCODE.3MF", plate3MF(t))
+	tg := fakeTarget(p)
+	tg.File = "/cache/sub/Job.GCODE.3MF"
+	got := byID(runFTPS(t.Context(), tg, &recorder{}))
+	wantStatus(t, got, "ftps.retr", pass)
+	if d := got["ftps.plate"].Detail; !strings.Contains(d, "1 .3mf files read: 1 hold") {
+		t.Errorf("ftps.plate = %q", d)
+	}
+}

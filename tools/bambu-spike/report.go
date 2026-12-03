@@ -124,13 +124,19 @@ func exitCode(checks []check) int {
 	return code
 }
 
-func printSummary(w io.Writer, r report) {
+// printSummary lists the checks and gives the verdict. After an interrupt the
+// checks that ran are not a verdict, so it says the report is incomplete.
+func printSummary(w io.Writer, r report, interrupted bool) {
 	for _, c := range r.Checks {
 		gate := ""
 		if c.Gate {
 			gate = " (gate)"
 		}
 		fmt.Fprintf(w, "%-4s  %-17s%-7s  %s\n", strings.ToUpper(string(c.Status)), c.ID, gate, c.Detail)
+	}
+	if interrupted {
+		fmt.Fprintln(w, "\nInterrupted: the report is incomplete.")
+		return
 	}
 	switch exitCode(r.Checks) {
 	case 0:

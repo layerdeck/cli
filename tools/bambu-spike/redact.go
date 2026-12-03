@@ -91,7 +91,7 @@ func (r *redactor) text(s string) string {
 		s = strings.ReplaceAll(s, r.accessCode, "ACCESS-CODE")
 	}
 	if r.serial != "" {
-		s = strings.ReplaceAll(s, r.serial, "SERIAL")
+		s = replaceFold(s, r.serial, "SERIAL")
 	}
 	// This one rule is stricter than Python. Python's IPv4 pattern ends in
 	// (?![\d.]), so an address followed by a full stop ("connect to
@@ -103,6 +103,30 @@ func (r *redactor) text(s string) string {
 		s = replaceAtBoundary(s, ip, r.placeholder("IP", ip))
 	}
 	return replaceIPv4(s, func(ip string) string { return r.placeholder("IP", ip) })
+}
+
+// replaceFold replaces sub in s whatever the case: a serial typed in
+// lowercase must still match the uppercase one in a certificate or a reply.
+// It compares windows of equal length, which is exact for a serial's ASCII.
+func replaceFold(s, sub, repl string) string {
+	n := len(sub)
+	if n == 0 {
+		return s
+	}
+	var b strings.Builder
+	copied := 0
+	for i := 0; i+n <= len(s); {
+		if strings.EqualFold(s[i:i+n], sub) {
+			b.WriteString(s[copied:i])
+			b.WriteString(repl)
+			i += n
+			copied = i
+			continue
+		}
+		i++
+	}
+	b.WriteString(s[copied:])
+	return b.String()
 }
 
 // replaceAtBoundary replaces ip with repl where it is a whole address: no
