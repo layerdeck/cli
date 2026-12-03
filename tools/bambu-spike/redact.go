@@ -97,12 +97,42 @@ func (r *redactor) text(s string) string {
 	// (?![\d.]), so an address followed by a full stop ("connect to
 	// 10.0.0.9.") passes through. The spike writes error strings into files
 	// meant to be shared, and those end in a full stop, so the configured
-	// addresses are also replaced literally. Any other address keeps
-	// Python's gap.
+	// addresses are also replaced literally, at an address boundary only (see
+	// replaceAtBoundary). Any other address keeps Python's gap.
 	for _, ip := range r.ips {
-		s = strings.ReplaceAll(s, ip, r.placeholder("IP", ip))
+		s = replaceAtBoundary(s, ip, r.placeholder("IP", ip))
 	}
 	return replaceIPv4(s, func(ip string) string { return r.placeholder("IP", ip) })
+}
+
+// replaceAtBoundary replaces ip with repl where it is a whole address: no
+// digit before it, and after it neither a digit nor a dot followed by a digit.
+// A dot followed by anything else, or by the end, still matches, which is the
+// sentence case ("connect to 10.0.0.9."). A match that fails the boundary is
+// left for replaceIPv4, which redacts 10.0.0.91 or 110.0.0.9 whole, as Python
+// does, instead of leaving a digit of a neighbouring address behind.
+func replaceAtBoundary(s, ip, repl string) string {
+	var b strings.Builder
+	copied := 0 // s[:copied] is already in b
+	for search := 0; search < len(s); {
+		i := strings.Index(s[search:], ip)
+		if i < 0 {
+			break
+		}
+		i += search
+		end := i + len(ip)
+		before := i == 0 || !isDigit(s[i-1])
+		after := end == len(s) || (!isDigit(s[end]) && (s[end] != '.' || end+1 == len(s) || !isDigit(s[end+1])))
+		if !before || !after {
+			search = i + 1
+			continue
+		}
+		b.WriteString(s[copied:i])
+		b.WriteString(repl)
+		copied, search = end, end
+	}
+	b.WriteString(s[copied:])
+	return b.String()
 }
 
 func (r *redactor) str(key, s string) string {

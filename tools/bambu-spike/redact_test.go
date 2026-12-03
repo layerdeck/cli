@@ -164,3 +164,29 @@ func TestExistingRedactedKeyIsReplaced(t *testing.T) {
 		}
 	}
 }
+
+// The literal replace works only at an address boundary. Anything else is left
+// to the Python scan, which redacts a neighbouring address whole, to its own
+// placeholder, and does not leave a digit of it behind.
+func TestConfiguredIPInsideAnotherAddressIsRedactedWhole(t *testing.T) {
+	for in, want := range map[string]string{
+		"10.0.0.91 up":        "IP-2 up",     // not "IP-11 up"
+		"110.0.0.9 up":        "IP-2 up",     // not "1IP-1 up"
+		"10.0.0.9.5":          "10.0.0.9.5",  // not an address: Python leaves it, and not "IP-1.5"
+		"at 10.0.0.9.":        "at IP-1.",    // the sentence case
+		"at 10.0.0.9":         "at IP-1",     // the end of the string
+		"10.0.0.9.x 10.0.0.9": "IP-1.x IP-1", // a dot and a non-digit
+	} {
+		doc, err := json.Marshal(map[string]string{"m": in})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := redactDocument(doc, "", []string{"10.0.0.9"}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m := decode(t, got).(map[string]any)["m"]; m != want {
+			t.Errorf("%q -> %q, want %q", in, m, want)
+		}
+	}
+}
