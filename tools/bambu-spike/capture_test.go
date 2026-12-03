@@ -2,11 +2,13 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -96,5 +98,27 @@ func TestACaptureEndsWithAnErrorWhenTheConnectionDrops(t *testing.T) {
 	}
 	if !bytes.Contains(stderr.Bytes(), []byte("lost")) {
 		t.Errorf("stderr does not say the connection was lost:\n%s", stderr.String())
+	}
+}
+
+// Ctrl-C can land after record has its recording but before the file is
+// written: that is an interrupt, and nothing is written.
+func TestACaptureInterruptedAfterItsRecordingWritesNothing(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	prev := recordCapture
+	recordCapture = func(context.Context, target, time.Duration, time.Duration) (captureDoc, error) {
+		cancel()
+		return captureDoc{Format: captureFormat, Version: 1, Deltas: []delta{}}, nil
+	}
+	t.Cleanup(func() { recordCapture = prev })
+	t.Setenv("LAYERDECK_ACCESS_CODE", "12345678")
+	out := filepath.Join(t.TempDir(), "loads.json")
+	var stderr strings.Builder
+	args := []string{"capture", "--host", "10.0.0.5", "--serial", "X", "--out", out, "--no-discover"}
+	if code := runIn(ctx, args, io.Discard, &stderr); code != 1 || !strings.Contains(stderr.String(), "interrupted") {
+		t.Errorf("exit %d, stderr %q", code, stderr.String())
+	}
+	if _, err := os.Stat(out); err == nil {
+		t.Error("a capture was written")
 	}
 }

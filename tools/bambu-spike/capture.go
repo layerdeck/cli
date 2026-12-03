@@ -179,6 +179,9 @@ func record(ctx context.Context, t target, seconds, wait time.Duration) (capture
 	return doc, nil
 }
 
+// recordCapture is record; a test replaces it to place a Ctrl-C exactly.
+var recordCapture = record
+
 func runCapture(ctx context.Context, args []string, _, stderr io.Writer) int {
 	fs := flag.NewFlagSet("bambu-spike capture", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -203,12 +206,14 @@ func runCapture(ctx context.Context, args []string, _, stderr io.Writer) int {
 	}
 
 	fmt.Fprintf(stderr, "recording printer %s for %d s after its full report…\n", t.Serial, *seconds)
-	doc, err := record(ctx, t, time.Duration(*seconds)*time.Second, connectWait)
+	doc, err := recordCapture(ctx, t, time.Duration(*seconds)*time.Second, connectWait)
+	// record can return a finished recording when Ctrl-C lands in its last
+	// tick: that is still an interrupt, and nothing is written.
+	if ctx.Err() != nil {
+		fmt.Fprintln(stderr, "bambu-spike capture: interrupted: nothing was written")
+		return 1
+	}
 	if err != nil {
-		if ctx.Err() != nil {
-			fmt.Fprintln(stderr, "bambu-spike capture: interrupted: nothing was written")
-			return 1
-		}
 		fmt.Fprintf(stderr, "bambu-spike capture: %v\n", err)
 		return 1
 	}
