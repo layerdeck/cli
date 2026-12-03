@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -39,6 +40,7 @@ var redactedList = []string{
 
 type redactor struct {
 	serial, accessCode string
+	ips                []string // the configured addresses, longest first
 	keep               map[string]bool
 	seen               map[[2]string]string
 	counts             map[string]int
@@ -55,8 +57,11 @@ func newRedactor(serial string, ips []string, accessCode string, keep ...string)
 	for _, ip := range ips {
 		if ip != "" {
 			r.placeholder("IP", ip)
+			r.ips = append(r.ips, ip)
 		}
 	}
+	// A longer address first, so 10.0.0.10 is not cut short by 10.0.0.1.
+	sort.SliceStable(r.ips, func(i, j int) bool { return len(r.ips[i]) > len(r.ips[j]) })
 	return r
 }
 
@@ -87,6 +92,15 @@ func (r *redactor) text(s string) string {
 	}
 	if r.serial != "" {
 		s = strings.ReplaceAll(s, r.serial, "SERIAL")
+	}
+	// This one rule is stricter than Python. Python's IPv4 pattern ends in
+	// (?![\d.]), so an address followed by a full stop ("connect to
+	// 10.0.0.9.") passes through. The spike writes error strings into files
+	// meant to be shared, and those end in a full stop, so the configured
+	// addresses are also replaced literally. Any other address keeps
+	// Python's gap.
+	for _, ip := range r.ips {
+		s = strings.ReplaceAll(s, ip, r.placeholder("IP", ip))
 	}
 	return replaceIPv4(s, func(ip string) string { return r.placeholder("IP", ip) })
 }
@@ -165,7 +179,7 @@ func (r *redactor) redactJSON(doc []byte) ([]byte, error) {
 	dec := json.NewDecoder(bytes.NewReader(doc))
 	dec.UseNumber()
 	var out bytes.Buffer
-	if err := r.value(dec, &out, ""); err != nil {
+	if err := r.value(dec, &out, "", 0); err != nil {
 		return nil, err
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
@@ -176,7 +190,7 @@ func (r *redactor) redactJSON(doc []byte) ([]byte, error) {
 
 // value copies one value. key is the key it sits under; an array passes its
 // own key to its elements, as Python's Redactor does.
-func (r *redactor) value(dec *json.Decoder, out *bytes.Buffer, key string) error {
+func (r *redactor) value(dec *json.Decoder, out *bytes.Buffer, key string, depth int) error {
 	tok, err := dec.Token()
 	if err != nil {
 		return err
@@ -188,10 +202,8 @@ func (r *redactor) value(dec *json.Decoder, out *bytes.Buffer, key string) error
 			closing = ']'
 		}
 		out.WriteByte(byte(t))
-		for i := 0; dec.More(); i++ {
-			if i > 0 {
-				out.WriteByte(',')
-			}
+		wrote := 0
+		for dec.More() {
 			child := key
 			if t == '{' {
 				k, err := dec.Token()
@@ -199,10 +211,25 @@ func (r *redactor) value(dec *json.Decoder, out *bytes.Buffer, key string) error
 					return err
 				}
 				child, _ = k.(string)
+				if depth == 0 && child == "redacted" {
+					// Python's out["redacted"] = ... replaces an existing
+					// member. Walk it into a scratch buffer so the numbering
+					// of later placeholders stays Python's, then drop it.
+					if err := r.value(dec, &bytes.Buffer{}, child, depth+1); err != nil {
+						return err
+					}
+					continue
+				}
+				if wrote > 0 {
+					out.WriteByte(',')
+				}
 				writeString(out, child)
 				out.WriteByte(':')
+			} else if wrote > 0 {
+				out.WriteByte(',')
 			}
-			if err := r.value(dec, out, child); err != nil {
+			wrote++
+			if err := r.value(dec, out, child, depth+1); err != nil {
 				return err
 			}
 		}

@@ -97,3 +97,70 @@ func TestNoIdentifierSurvives(t *testing.T) {
 		t.Errorf("an all-zero tag (no tag) must be kept: %s", got)
 	}
 }
+
+// This one rule is stricter than Python, whose pattern misses an address
+// followed by a full stop.
+func TestConfiguredIPBeforeFullStopIsRedacted(t *testing.T) {
+	doc := []byte(`{"error":"connect to 10.0.0.9. Then 10.0.0.9: refused."}`)
+	got, err := redactDocument(doc, "", []string{"10.0.0.9"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := decode(t, got).(map[string]any)
+	if want := "connect to IP-1. Then IP-1: refused."; v["error"] != want {
+		t.Fatalf("error = %q, want %q", v["error"], want)
+	}
+}
+
+func TestLongerConfiguredIPWinsOverItsPrefix(t *testing.T) {
+	doc := []byte(`{"error":"10.0.0.10. and 10.0.0.1."}`)
+	got, err := redactDocument(doc, "", []string{"10.0.0.1", "10.0.0.10"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "IP-2. and IP-1."; decode(t, got).(map[string]any)["error"] != want {
+		t.Fatalf("got %s, want error %q", got, want)
+	}
+}
+
+// The gap that stays, as Python has it: only the configured addresses are
+// found before a full stop.
+func TestUnconfiguredIPBeforeFullStopIsLeftAsPythonLeavesIt(t *testing.T) {
+	doc := []byte(`{"error":"connect to 10.0.0.77."}`)
+	got, err := redactDocument(doc, "", []string{"10.0.0.9"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "connect to 10.0.0.77."; decode(t, got).(map[string]any)["error"] != want {
+		t.Fatalf("got %s, want error %q", got, want)
+	}
+}
+
+func TestExistingRedactedKeyIsReplaced(t *testing.T) {
+	doc := []byte(`{"a":"1","redacted":["old 10.0.0.5"],"b":{"redacted":"inner"},"ip":"10.0.0.6"}`)
+	got, err := redactDocument(doc, "", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(got), `"redacted":`); n != 2 { // top level, and the nested one under "b"
+		t.Fatalf("%d redacted keys, want 2 (top level and nested): %s", n, got)
+	}
+	v := decode(t, got).(map[string]any)
+	var want []any
+	for _, s := range redactedList {
+		want = append(want, s)
+	}
+	if !reflect.DeepEqual(v["redacted"], want) {
+		t.Fatalf("redacted = %v, want redactedList", v["redacted"])
+	}
+	if v["b"].(map[string]any)["redacted"] != "inner" || v["ip"] != "IP-2" || v["a"] != "1" {
+		t.Fatalf("other members changed (numbering follows Python, which walks the old list first): %s", got)
+	}
+	// As the only member and as the last.
+	for _, in := range []string{`{"redacted":[]}`, `{"x":1,"redacted":null}`} {
+		out, err := redactDocument([]byte(in), "", nil, "")
+		if err != nil || strings.Count(string(out), `"redacted":`) != 1 {
+			t.Fatalf("%s -> %s, %v", in, out, err)
+		}
+	}
+}
