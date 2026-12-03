@@ -107,6 +107,7 @@ func runFTPS(ctx context.Context, t target, rec *recorder) []check {
 	}
 	out = append(out, nlstCheck(ctx, s, entries), missingCheck(ctx, s))
 	restC, restOK := restCheck(ctx, s)
+	restAt := len(out)
 	out = append(out, restC)
 
 	f, ok := chooseFile(t.File, entries)
@@ -126,16 +127,23 @@ func runFTPS(ctx context.Context, t target, rec *recorder) []check {
 		for _, id := range []string{"ftps.range_end", "ftps.range_early"} {
 			add(id, true, skip, "needs the whole download above")
 		}
-	case !restOK:
-		for _, id := range []string{"ftps.range_end", "ftps.range_early"} {
-			add(id, false, skip, "the printer takes no REST: the driver downloads whole files up to 50 MB, as Python does")
-		}
 	case len(full) < minFile:
 		for _, id := range []string{"ftps.range_end", "ftps.range_early"} {
 			add(id, true, skip, "the file is under 3 bytes; pass --file with a larger one")
 		}
 	default:
-		out = append(out, rangeEndCheck(ctx, s, f, full), rangeEarlyCheck(ctx, s, f, full))
+		// The ranged reads run unless the printer refuses REST for good: a
+		// REST 0 that failed or got a 4xx proves nothing, so they stay gate
+		// checks and answer on their own evidence.
+		endC, refused := rangeEndCheck(ctx, s, f, full)
+		if refused && !restOK {
+			out[restAt].Detail = "REST is refused: the driver reads whole files up to 50 MB, as Python does without it"
+			for _, id := range []string{"ftps.range_end", "ftps.range_early"} {
+				add(id, false, skip, "the printer takes no REST: the driver downloads whole files up to 50 MB, as Python does")
+			}
+		} else {
+			out = append(out, endC, rangeEarlyCheck(ctx, s, f, full))
+		}
 	}
 	return append(out, plateCheck(ctx, s, entries))
 }
@@ -159,7 +167,8 @@ func listStorage(ctx context.Context, s *session) ([]entry, string, error) {
 	return all, strings.Join(parts, "; "), nil
 }
 
-// parseList reads vsFTPd's ls -l lines. The name is everything after the
+// parseList reads vsFTPd's ls -l lines, keeping files and folders only: a
+// symlink's name reads "name -> target" and its size is the link's. The name is everything after the
 // eighth field, so a name with spaces survives.
 func parseList(dir string, lines []string) []entry {
 	var out []entry
@@ -176,7 +185,11 @@ func parseList(dir string, lines []string) []entry {
 		if name == "" {
 			continue
 		}
-		out = append(out, entry{Path: path.Join(dir, name), Size: size, Dir: f[0][0] == 'd'})
+		kind := f[0][0]
+		if kind != '-' && kind != 'd' {
+			continue // a link or a device: not a file to read
+		}
+		out = append(out, entry{Path: path.Join(dir, name), Size: size, Dir: kind == 'd'})
 	}
 	return out
 }
@@ -320,9 +333,9 @@ func restCheck(ctx context.Context, s *session) (check, bool) {
 	ok, err := client.SupportsRest(ctx)
 	switch {
 	case err != nil:
-		c.Detail = "REST 0 failed: " + err.Error()
+		c.Detail = "REST 0 failed: " + err.Error() + "; the ranged reads below still run"
 	case !ok:
-		c.Detail = "REST is refused: the driver reads whole files up to 50 MB, as Python does without it"
+		c.Detail = "REST 0 was not answered with 350; the ranged reads below tell whether the printer refuses REST"
 	default:
 		c.Detail = "REST is accepted: ranged reads work"
 	}
@@ -385,34 +398,37 @@ func retrCheck(ctx context.Context, s *session, f entry, size int64) (check, []b
 // rangeEndCheck reads the end of the file from an offset, asking for one
 // byte more than remains, so the transfer ends by itself and the connection
 // stays usable: how the driver reads a 3MF's central directory.
-func rangeEndCheck(ctx context.Context, s *session, f entry, full []byte) check {
-	c := check{ID: "ftps.range_end", Gate: true, Status: fail}
+//
+// refused is true when the printer answered REST with a 5xx reply (the client's
+// ErrUnsupported): it takes no ranges, which is not a failure.
+func rangeEndCheck(ctx context.Context, s *session, f entry, full []byte) (c check, refused bool) {
+	c = check{ID: "ftps.range_end", Gate: true, Status: fail}
 	size := int64(len(full))
 	off := size - min(tailBytes, size-1) // at least 1, so REST is sent
 	client, err := s.get()
 	if err != nil {
 		c.Detail = err.Error()
-		return c
+		return c, false
 	}
 	data, complete, err := client.RetrieveRange(ctx, f.Path, off, size-off+1)
 	switch {
 	case err != nil:
 		c.Detail = fmt.Sprintf("REST %d + RETR failed: %s", off, scrub(err, f.Path))
-		return c
+		return c, errors.Is(err, ftps.ErrUnsupported)
 	case !complete:
 		c.Detail = "a read to the end of the file did not complete"
-		return c
+		return c, false
 	case !bytes.Equal(data, full[off:]):
 		c.Detail = fmt.Sprintf("the bytes from offset %d differ from the whole download", off)
-		return c
+		return c, false
 	}
 	if _, err := client.List(ctx, "/"); err != nil {
 		c.Detail = "the connection did not survive a ranged read to the end: " + err.Error()
-		return c
+		return c, false
 	}
 	c.Status = pass
 	c.Detail = fmt.Sprintf("REST %d + RETR read the last %d bytes, they match, and the connection stayed usable", off, size-off)
-	return c
+	return c, false
 }
 
 // rangeEarlyCheck stops a read before the end, as reading a 3MF's member
