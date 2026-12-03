@@ -32,7 +32,7 @@ The access code is never accepted as a flag value, so it stays out of `ps` and y
 | Exit | Meaning |
 | --- | --- |
 | 0 | The gate passed: every gate check passed. |
-| 1 | A gate check failed, you pressed Ctrl-C (the report is written, and the output says it is incomplete), or the report could not be written. |
+| 1 | A gate check failed, you pressed Ctrl-C, the printer was not found (no address), or the report could not be written. A Ctrl-C while the spike is still looking for the printer writes nothing. A Ctrl-C after that writes the report, and the output says it is incomplete. |
 | 2 | Usage error. |
 | 3 | The gate is incomplete: a gate check was skipped, and its line says what it needs. |
 
@@ -57,7 +57,7 @@ It finds the printer the same way as the spike (`--host`, `--no-discover` and `-
 | Exit | Meaning |
 | --- | --- |
 | 0 | The capture was written. |
-| 1 | The connection failed or dropped, you pressed Ctrl-C, or the file could not be written. |
+| 1 | The printer was not found, the connection failed or dropped, you pressed Ctrl-C (at any point; nothing is written), or the file could not be written. |
 | 2 | Usage error. |
 
 ## What the files hold
