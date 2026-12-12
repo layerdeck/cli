@@ -40,6 +40,9 @@ const (
 	rejectedDelay = 5 * time.Minute
 	// defaultRetryAfter is the wait after a 429 with no Retry-After.
 	defaultRetryAfter = 60 * time.Second
+	// codePoll is how often a watcher stuck on its access code reads the
+	// code again: access_code_file may be fixed without a settings change.
+	codePoll = 5 * time.Second
 )
 
 // States a watcher reports to the daemon. Connected is the healthy one;
@@ -102,6 +105,11 @@ type Watcher struct {
 	sendHold  time.Time
 	lastJob   driver.Job
 	tick      time.Duration // how often the timers are read; tests shorten it
+
+	// codeSum is a digest of the access code last read, or of why it could
+	// not be read. The code itself is never kept.
+	codeSum  [sha256.Size]byte
+	codePoll time.Duration // how often a stuck code is read again; tests shorten it
 }
 
 // New makes the watcher of one printer.
@@ -109,7 +117,7 @@ func New(drv driver.Driver, p config.Printer, d Deps) *Watcher {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
-	return &Watcher{drv: drv, printer: p, deps: d, emptied: map[int]bool{}, tick: tick}
+	return &Watcher{drv: drv, printer: p, deps: d, emptied: map[int]bool{}, tick: tick, codePoll: codePoll}
 }
 
 // Name is "printer/<serial>", unique among the daemon's workers.
@@ -127,7 +135,9 @@ func (w *Watcher) Fingerprint() string {
 // its error, and the daemon starts Run again after a backoff. A problem only
 // a person can fix (no address, an untrusted or changed certificate, a
 // refused access code, an archived printer) is reported and Run waits for
-// ctx: a settings change restarts it.
+// ctx: a settings change restarts it. A missing or refused access code also
+// ends the wait when the code read from the config changes, as the fix may
+// be a new access_code_file, which the settings only name.
 func (w *Watcher) Run(ctx context.Context, report func(state, detail string)) error {
 	for {
 		p, err := w.driverPrinter()
@@ -150,6 +160,10 @@ func (w *Watcher) Run(ctx context.Context, report func(state, detail string)) er
 		if state, detail, stuck := w.stuck(err); stuck {
 			logx.Warnf("%s: %s", w.printer.Serial, detail)
 			report(state, detail)
+			if (state == StateNoAccessCode || state == StateAccessRefused) && w.codeChanges(ctx) {
+				logx.Infof("%s: the access code changed; connecting again", w.printer.Serial)
+				continue
+			}
 			<-ctx.Done()
 			return nil
 		}
@@ -159,6 +173,7 @@ func (w *Watcher) Run(ctx context.Context, report func(state, detail string)) er
 
 func (w *Watcher) driverPrinter() (driver.Printer, error) {
 	code, err := w.printer.AccessCodeValue()
+	w.codeSum = codeDigest(code, err)
 	if err != nil {
 		return driver.Printer{}, fmt.Errorf("%w: %w", driver.ErrNoAccessCode, err)
 	}
@@ -167,6 +182,32 @@ func (w *Watcher) driverPrinter() (driver.Printer, error) {
 		CertSHA256: w.printer.CertSHA256, FTPSCertSHA256: w.printer.FTPSCertSHA256,
 		CAFile: w.printer.CAFile, AMSModel: w.printer.AMSModel,
 	}, nil
+}
+
+// codeChanges reads the access code every codePoll until it is not the one
+// that got stuck, then is true. It is false when ctx ends first.
+func (w *Watcher) codeChanges(ctx context.Context) bool {
+	poll := time.NewTicker(w.codePoll)
+	defer poll.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-poll.C:
+			if codeDigest(w.printer.AccessCodeValue()) != w.codeSum {
+				return true
+			}
+		}
+	}
+}
+
+// codeDigest is a SHA-256 of an access code as read, or of the reason it
+// could not be read, so that a change shows without keeping the code.
+func codeDigest(code string, err error) [sha256.Size]byte {
+	if err != nil {
+		return sha256.Sum256([]byte("error\n" + err.Error()))
+	}
+	return sha256.Sum256([]byte("code\n" + code))
 }
 
 // stuck says whether err needs a person, and what to tell them. The fixes

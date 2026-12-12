@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -26,6 +27,7 @@ type fakeDriver struct {
 	mu       sync.Mutex
 	connects int
 	errs     []error // returned by the next Connects, in order
+	refuse   string  // an access code the printer refuses
 	sessions chan *fakeSession
 }
 
@@ -46,9 +48,16 @@ func (d *fakeDriver) Connect(_ context.Context, p driver.Printer) (driver.Sessio
 		d.mu.Unlock()
 		return nil, err
 	}
+	refuse := d.refuse
 	d.mu.Unlock()
 	if p.Address == "" {
 		return nil, driver.ErrNoAddress
+	}
+	if p.AccessCode == "" {
+		return nil, driver.ErrNoAccessCode
+	}
+	if p.AccessCode == refuse {
+		return nil, driver.ErrAccessRefused
 	}
 	s := &fakeSession{events: make(chan driver.Event, 16)}
 	d.sessions <- s
@@ -105,12 +114,14 @@ func (c *clock) add(d time.Duration) {
 	c.mu.Unlock()
 }
 
-// api is a fake Layerdeck server that records each request.
+// server is a fake Layerdeck server that records each request. An answer
+// with a negative status drops the connection, as a network failure.
 type server struct {
 	*httptest.Server
-	mu       sync.Mutex
-	requests []request
-	answer   func(r request) (int, string)
+	mu         sync.Mutex
+	requests   []request
+	answer     func(r request) (int, string)
+	retryAfter string // a 429's Retry-After; "" sends none
 }
 
 type request struct {
@@ -119,18 +130,24 @@ type request struct {
 }
 
 func newServer(t *testing.T) *server {
-	s := &server{answer: func(request) (int, string) { return http.StatusOK, `{}` }}
+	s := &server{answer: func(request) (int, string) { return http.StatusOK, `{}` }, retryAfter: "120"}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		req := request{Method: r.Method, Path: r.URL.EscapedPath(), Token: r.Header.Get("Authorization")}
 		_ = json.Unmarshal(raw, &req.Body)
 		s.mu.Lock()
 		s.requests = append(s.requests, req)
-		answer := s.answer
+		answer, retryAfter := s.answer, s.retryAfter
 		s.mu.Unlock()
 		status, body := answer(req)
-		if status == http.StatusTooManyRequests {
-			w.Header().Set("Retry-After", "120")
+		if status < 0 {
+			if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
+				_ = conn.Close()
+			}
+			return
+		}
+		if status == http.StatusTooManyRequests && retryAfter != "" {
+			w.Header().Set("Retry-After", retryAfter)
 		}
 		w.WriteHeader(status)
 		_, _ = io.WriteString(w, body)
@@ -157,6 +174,19 @@ func (s *server) setAnswer(f func(r request) (int, string)) {
 	s.mu.Unlock()
 }
 
+func (s *server) setRetryAfter(v string) {
+	s.mu.Lock()
+	s.retryAfter = v
+	s.mu.Unlock()
+}
+
+// all is every request seen, in order.
+func (s *server) all() []request {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]request(nil), s.requests...)
+}
+
 const printerID = "9a6cc51e-737d-40df-b80c-cf984240512e"
 
 type rig struct {
@@ -170,6 +200,9 @@ type rig struct {
 	states chan [2]string
 	cancel context.CancelFunc
 	done   chan error
+
+	mu       sync.Mutex
+	reported []string // every state and detail, as "state: detail"
 }
 
 func newRig(t *testing.T, p config.Printer) *rig {
@@ -188,6 +221,7 @@ func newRig(t *testing.T, p config.Printer) *rig {
 		Now:      r.clock.Now, Host: "bench", Instance: "run1",
 	})
 	r.w.tick = 10 * time.Millisecond
+	r.w.codePoll = 10 * time.Millisecond
 	return r
 }
 
@@ -200,9 +234,31 @@ func (r *rig) run() {
 	ctx, cancel := context.WithCancel(context.Background())
 	r.cancel, r.done = cancel, make(chan error, 1)
 	go func() {
-		r.done <- r.w.Run(ctx, func(state, detail string) { r.states <- [2]string{state, detail} })
+		r.done <- r.w.Run(ctx, func(state, detail string) {
+			r.mu.Lock()
+			r.reported = append(r.reported, state+": "+detail)
+			r.mu.Unlock()
+			r.states <- [2]string{state, detail}
+		})
 	}()
 	r.t.Cleanup(func() { _ = r.stop() })
+}
+
+// details is every state and detail reported so far.
+func (r *rig) details() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return strings.Join(r.reported, "\n")
+}
+
+// breakStore points the outbox at a folder inside a file, so Put fails.
+func (r *rig) breakStore() {
+	r.t.Helper()
+	blocker := filepath.Join(r.t.TempDir(), "file")
+	if err := writeFile(blocker); err != nil {
+		r.t.Fatal(err)
+	}
+	r.store.Dir = filepath.Join(blocker, "outbox")
 }
 
 func (r *rig) stop() error {
@@ -360,11 +416,7 @@ func TestAJobStartIsSavedInTheOutboxFirst(t *testing.T) {
 
 func TestAnEventTheOutboxCannotTakeIsSentDirectly(t *testing.T) {
 	r := newRig(t, printerConfig())
-	blocker := filepath.Join(t.TempDir(), "file")
-	if err := writeFile(blocker); err != nil {
-		t.Fatal(err)
-	}
-	r.store.Dir = filepath.Join(blocker, "outbox") // a folder inside a file: Put fails
+	r.breakStore()
 	r.run()
 	s := r.session()
 	job := driver.Job{Phase: driver.PhaseRunning, Key: "7", StartedAt: r.clock.Now(), Percent: intp(1)}
@@ -496,6 +548,19 @@ func TestAProblemOnlyAPersonCanFixWaitsForASettingsChange(t *testing.T) {
 			t.Fatalf("detail = %q", detail)
 		}
 	})
+	t.Run(StateNoAccessCode, func(t *testing.T) {
+		p := printerConfig()
+		p.AccessCode = ""
+		r := newRig(t, p)
+		r.run()
+		if detail := r.state(StateNoAccessCode); !strings.Contains(detail, `"access_code_file": "FILE"`) {
+			t.Fatalf("detail = %q", detail)
+		}
+		time.Sleep(50 * time.Millisecond)
+		if n := r.drv.connected(); n != 1 {
+			t.Fatalf("%d connects: the code did not change, so it must wait", n)
+		}
+	})
 }
 
 func TestAFailedConnectionReturnsItsError(t *testing.T) {
@@ -565,5 +630,251 @@ func TestEachRunHasItsOwnInstance(t *testing.T) {
 	a, b := NewInstance(), NewInstance()
 	if len(a) != 12 || a == b || strings.Trim(a, "0123456789abcdef") != "" {
 		t.Fatalf("instances %q and %q", a, b)
+	}
+}
+
+// writeCode replaces an access code file at once, as an editor saves it.
+func writeCode(t *testing.T, path, code string) {
+	t.Helper()
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(code+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAFixedAccessCodeFileWakesAStuckWatcher(t *testing.T) {
+	codeFile := func(t *testing.T) (config.Printer, string) {
+		p := printerConfig()
+		p.AccessCode = ""
+		p.AccessCodeFile = filepath.Join(t.TempDir(), "access-code")
+		return p, p.AccessCodeFile
+	}
+	t.Run(StateAccessRefused, func(t *testing.T) {
+		p, file := codeFile(t)
+		writeCode(t, file, "11111111")
+		r := newRig(t, p)
+		r.drv.refuse = "11111111"
+		r.run()
+		r.state(StateAccessRefused)
+		time.Sleep(50 * time.Millisecond)
+		if n := r.drv.connected(); n != 1 {
+			t.Fatalf("%d connects before the code changed", n)
+		}
+		writeCode(t, file, "22222222")
+		r.state(StateConnected)
+		r.session()
+		if n := r.drv.connected(); n != 2 {
+			t.Fatalf("%d connects", n)
+		}
+		if d := r.details(); strings.Contains(d, "11111111") || strings.Contains(d, "22222222") {
+			t.Fatalf("a detail shows the access code:\n%s", d)
+		}
+		if err := r.stop(); err != nil {
+			t.Fatalf("Run = %v", err)
+		}
+	})
+	t.Run(StateNoAccessCode, func(t *testing.T) {
+		p, file := codeFile(t)
+		r := newRig(t, p)
+		r.run()
+		if detail := r.state(StateNoAccessCode); !strings.Contains(detail, `"access_code_file": "FILE"`) {
+			t.Fatalf("detail = %q", detail)
+		}
+		time.Sleep(50 * time.Millisecond)
+		if n := r.drv.connected(); n != 0 {
+			t.Fatalf("%d connects with no code", n)
+		}
+		writeCode(t, file, "22222222")
+		r.state(StateConnected)
+		r.session()
+		if d := r.details(); strings.Contains(d, "22222222") {
+			t.Fatalf("a detail shows the access code:\n%s", d)
+		}
+		if err := r.stop(); err != nil {
+			t.Fatalf("Run = %v", err)
+		}
+	})
+}
+
+// failure is an answer that holds the next send, and for how long.
+type failure struct {
+	name       string
+	status     int
+	retryAfter string
+	hold       time.Duration
+}
+
+// failures hold a tray report and a print event alike.
+var failures = []failure{
+	{"429 with Retry-After", http.StatusTooManyRequests, "120", 120 * time.Second},
+	{"429 without Retry-After", http.StatusTooManyRequests, "", time.Minute},
+	{"500", http.StatusInternalServerError, "", 30 * time.Second},
+	{"network failure", -1, "", 30 * time.Second},
+}
+
+func TestAFailedSyncHoldsTheNext(t *testing.T) {
+	cases := append(slices.Clone(failures),
+		failure{"401", http.StatusUnauthorized, "", 5 * time.Minute},
+		failure{"422 counts as a sync", http.StatusUnprocessableEntity, "", 5 * time.Minute},
+	)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t, printerConfig())
+			r.srv.setRetryAfter(c.retryAfter)
+			r.srv.setAnswer(func(q request) (int, string) {
+				if strings.HasSuffix(q.Path, "/ams") {
+					return c.status, `{}`
+				}
+				return http.StatusOK, `{}`
+			})
+			r.run()
+			s := r.session()
+			s.events <- driver.Event{At: r.clock.Now(), Snapshot: true, TraysChanged: true, Trays: trays(driver.TrayLoaded)}
+			eventually(t, "the first sync", func() bool { return len(r.srv.seen("POST", "/ams")) == 1 })
+			r.clock.add(c.hold - time.Second)
+			time.Sleep(50 * time.Millisecond)
+			if n := len(r.srv.seen("POST", "/ams")); n != 1 {
+				t.Fatalf("%d syncs within %s", n, c.hold)
+			}
+			r.clock.add(time.Second)
+			eventually(t, "the sync after the hold", func() bool { return len(r.srv.seen("POST", "/ams")) == 2 })
+		})
+	}
+}
+
+func TestARefusedSyncWaitsForTheNextChangeToSettle(t *testing.T) {
+	r := newRig(t, printerConfig())
+	r.srv.setAnswer(func(q request) (int, string) {
+		if strings.HasSuffix(q.Path, "/ams") {
+			return http.StatusUnprocessableEntity, `{}`
+		}
+		return http.StatusOK, `{}`
+	})
+	r.run()
+	s := r.session()
+	s.events <- driver.Event{At: r.clock.Now(), Snapshot: true, TraysChanged: true, Trays: trays(driver.TrayLoaded)}
+	eventually(t, "the first sync", func() bool { return len(r.srv.seen("POST", "/ams")) == 1 })
+	r.clock.add(time.Second)
+	s.events <- driver.Event{At: r.clock.Now(), TraysChanged: true, Trays: trays(driver.TrayEmpty)}
+	r.clock.add(19 * time.Second)
+	time.Sleep(50 * time.Millisecond)
+	if n := len(r.srv.seen("POST", "/ams")); n != 1 {
+		t.Fatalf("%d syncs before the change settled; a refused sync counts as one", n)
+	}
+	r.clock.add(time.Second)
+	eventually(t, "the settled sync", func() bool { return len(r.srv.seen("POST", "/ams")) == 2 })
+}
+
+// runningJob is a snapshot with job key printing.
+func runningJob(r *rig, key string) driver.Event {
+	return driver.Event{At: r.clock.Now(), Snapshot: true, Trays: trays(driver.TrayLoaded), Job: driver.Job{
+		Phase: driver.PhaseRunning, Key: key, StartedAt: r.clock.Now(), Percent: intp(10),
+	}}
+}
+
+func TestAnEventSentFromMemoryIsRetriedAfterAPassingFailure(t *testing.T) {
+	cases := append(slices.Clone(failures), failure{"401", http.StatusUnauthorized, "", 30 * time.Second})
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t, printerConfig())
+			r.breakStore()
+			r.srv.setRetryAfter(c.retryAfter)
+			r.srv.setAnswer(func(q request) (int, string) {
+				if strings.HasSuffix(q.Path, "/print-events") {
+					return c.status, `{}`
+				}
+				return http.StatusOK, `{}`
+			})
+			r.run()
+			r.session().events <- runningJob(r, "7")
+			eventually(t, "the first send", func() bool { return len(r.srv.seen("POST", "/print-events")) == 1 })
+			r.clock.add(c.hold - time.Second)
+			time.Sleep(50 * time.Millisecond)
+			if n := len(r.srv.seen("POST", "/print-events")); n != 1 {
+				t.Fatalf("%d sends within %s", n, c.hold)
+			}
+			r.srv.setAnswer(func(request) (int, string) { return http.StatusOK, `{}` })
+			r.clock.add(time.Second)
+			eventually(t, "the retry", func() bool { return len(r.srv.seen("POST", "/print-events")) == 2 })
+			r.clock.add(time.Hour)
+			time.Sleep(50 * time.Millisecond)
+			if n := len(r.srv.seen("POST", "/print-events")); n != 2 {
+				t.Fatalf("%d sends of a delivered event", n)
+			}
+		})
+	}
+}
+
+func TestARefusedEventIsDroppedAndTheNextIsSent(t *testing.T) {
+	r := newRig(t, printerConfig())
+	r.breakStore()
+	r.srv.setAnswer(func(q request) (int, string) {
+		if strings.HasSuffix(q.Path, "/print-events") {
+			return http.StatusInternalServerError, `{}`
+		}
+		return http.StatusOK, `{}`
+	})
+	r.run()
+	s := r.session()
+	start := runningJob(r, "7")
+	s.events <- start
+	eventually(t, "the start event", func() bool { return len(r.srv.seen("POST", "/print-events")) == 1 })
+	end := start
+	end.Snapshot = false
+	end.Job.Phase = driver.PhaseFinished
+	s.events <- end
+	time.Sleep(50 * time.Millisecond)
+	if n := len(r.srv.seen("POST", "/print-events")); n != 1 {
+		t.Fatalf("%d sends: the end event waits behind the start event", n)
+	}
+	r.srv.setAnswer(func(q request) (int, string) {
+		if strings.HasSuffix(q.Path, "/print-events") && q.Body["state"] == "started" {
+			return http.StatusUnprocessableEntity, `{}`
+		}
+		return http.StatusOK, `{}`
+	})
+	r.clock.add(30 * time.Second)
+	eventually(t, "the end event", func() bool { return len(r.srv.seen("POST", "/print-events")) == 3 })
+	sent := r.srv.seen("POST", "/print-events")
+	if sent[1].Body["state"] != "started" || sent[2].Body["state"] != "completed" {
+		t.Fatalf("sent %v then %v", sent[1].Body["state"], sent[2].Body["state"])
+	}
+	r.clock.add(time.Hour)
+	time.Sleep(50 * time.Millisecond)
+	if n := len(r.srv.seen("POST", "/print-events")); n != 3 {
+		t.Fatalf("%d sends: the refused event was sent again", n)
+	}
+}
+
+func TestProgressWaitsUntilTheStartEventIsDelivered(t *testing.T) {
+	r := newRig(t, printerConfig())
+	r.breakStore()
+	r.srv.setAnswer(func(q request) (int, string) {
+		if strings.HasSuffix(q.Path, "/print-events") {
+			return http.StatusInternalServerError, `{}`
+		}
+		return http.StatusOK, `{}`
+	})
+	r.run()
+	r.session().events <- runningJob(r, "g")
+	eventually(t, "the start event", func() bool { return len(r.srv.seen("POST", "/print-events")) == 1 })
+	time.Sleep(50 * time.Millisecond)
+	if n := len(r.srv.seen("PUT", "/progress")); n != 0 {
+		t.Fatalf("%d progress reports before the start event was delivered", n)
+	}
+	r.srv.setAnswer(func(request) (int, string) { return http.StatusOK, `{}` })
+	r.clock.add(30 * time.Second)
+	eventually(t, "the progress", func() bool { return len(r.srv.seen("PUT", "/jobs/g/progress")) == 1 })
+	events := 0
+	for _, q := range r.srv.all() {
+		switch {
+		case strings.HasSuffix(q.Path, "/print-events"):
+			events++
+		case strings.HasSuffix(q.Path, "/progress") && events < 2:
+			t.Fatal("progress was sent before the start event was delivered")
+		}
 	}
 }
