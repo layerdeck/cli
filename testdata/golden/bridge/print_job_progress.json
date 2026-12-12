@@ -1,0 +1,108 @@
+{
+ "steps": [
+  {
+   "complete": false,
+   "events": [],
+   "progress": {
+    "layer": 0,
+    "percent": 0,
+    "remaining_min": 0
+   },
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [
+    {
+     "gcode_file": "/data/Metadata/plate_1.gcode",
+     "started_at": "2025-11-28T12:00:00Z",
+     "state": "started",
+     "subtask_name": "Vase_plate_1",
+     "task_id": "623456789"
+    }
+   ],
+   "progress": {
+    "layer": 0,
+    "percent": 0,
+    "remaining_min": 95,
+    "total_layers": 310
+   },
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [],
+   "progress": {
+    "layer": 1,
+    "percent": 1,
+    "remaining_min": 94,
+    "total_layers": 310
+   },
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [],
+   "progress": {
+    "layer": 4,
+    "percent": 2,
+    "remaining_min": 94,
+    "total_layers": 310
+   },
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [],
+   "progress": {
+    "layer": 120,
+    "percent": 42,
+    "remaining_min": 65,
+    "total_layers": 310
+   },
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [],
+   "progress": {
+    "layer": 120,
+    "percent": 42,
+    "remaining_min": 65,
+    "total_layers": 310
+   },
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [],
+   "progress": {
+    "layer": 123,
+    "percent": 43,
+    "remaining_min": 63,
+    "total_layers": 310
+   },
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [
+    {
+     "ended_at": "2025-11-30T10:56:50Z",
+     "gcode_file": "/data/Metadata/plate_1.gcode",
+     "started_at": "2025-11-28T12:00:00Z",
+     "state": "completed",
+     "subtask_name": "Vase_plate_1",
+     "task_id": "623456789"
+    }
+   ],
+   "progress": {
+    "layer": 310,
+    "percent": 100,
+    "remaining_min": 0,
+    "total_layers": 310
+   },
+   "trays": []
+  }
+ ]
+}

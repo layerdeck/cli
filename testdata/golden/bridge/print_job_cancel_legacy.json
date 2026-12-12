@@ -1,0 +1,80 @@
+{
+ "steps": [
+  {
+   "complete": false,
+   "events": [],
+   "progress": null,
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [],
+   "progress": null,
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [
+    {
+     "gcode_file": "Hase & Igel.gcode.3mf",
+     "mapping": [
+      2,
+      17,
+      null
+     ],
+     "started_at": "2025-11-28T11:00:00Z",
+     "state": "started",
+     "subtask_name": "Hase &amp; Igel",
+     "task_id": "700000001"
+    }
+   ],
+   "progress": null,
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [],
+   "progress": null,
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [],
+   "progress": null,
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [],
+   "progress": null,
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [
+    {
+     "ended_at": "2025-11-30T10:56:20Z",
+     "failure_layer": 14,
+     "gcode_file": "Hase & Igel.gcode.3mf",
+     "mapping": [
+      2,
+      17,
+      null
+     ],
+     "started_at": "2025-11-28T11:00:00Z",
+     "state": "cancelled",
+     "subtask_name": "Hase &amp; Igel",
+     "task_id": "700000001"
+    }
+   ],
+   "progress": null,
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [],
+   "progress": null,
+   "trays": []
+  }
+ ]
+}

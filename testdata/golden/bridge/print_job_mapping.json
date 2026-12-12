@@ -1,0 +1,102 @@
+{
+ "steps": [
+  {
+   "complete": false,
+   "events": [],
+   "progress": {
+    "layer": 0,
+    "percent": 0
+   },
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [
+    {
+     "gcode_file": "/data/Metadata/plate_1.gcode",
+     "mapping": [
+      2,
+      null,
+      16,
+      254
+     ],
+     "started_at": "2025-11-28T10:00:00Z",
+     "state": "started",
+     "subtask_name": "Cube_plate_1",
+     "task_id": "612345678"
+    }
+   ],
+   "progress": {
+    "layer": 0,
+    "percent": 0,
+    "total_layers": 120
+   },
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [],
+   "progress": {
+    "layer": 1,
+    "percent": 1,
+    "total_layers": 120
+   },
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [],
+   "progress": {
+    "layer": 48,
+    "percent": 40,
+    "total_layers": 120
+   },
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [],
+   "progress": {
+    "layer": 60,
+    "percent": 40,
+    "total_layers": 120
+   },
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [],
+   "progress": {
+    "layer": 61,
+    "percent": 40,
+    "total_layers": 120
+   },
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [
+    {
+     "ended_at": "2025-11-30T10:56:20Z",
+     "gcode_file": "/data/Metadata/plate_1.gcode",
+     "mapping": [
+      2,
+      null,
+      16,
+      254
+     ],
+     "started_at": "2025-11-28T10:00:00Z",
+     "state": "completed",
+     "subtask_name": "Cube_plate_1",
+     "task_id": "612345678"
+    }
+   ],
+   "progress": {
+    "layer": 120,
+    "percent": 100,
+    "total_layers": 120
+   },
+   "trays": []
+  }
+ ]
+}

@@ -1,0 +1,5 @@
+layerdeck_ams.py and layerdeck_print.py from the Layerdeck Python client scripts
+commit 94ad47cc1653c9aa766728a7b9568478bd30aa7b
+version 1.6.13, plus the K values and plate grams of that commit
+sha256 c759630b8eafa25be5c164bf72bba5ca3f2dd9c05005ee7dd94fbcc175ed81e1 layerdeck_ams.py
+sha256 db3b25c3be8bc02908471abdcc14d93aa81ee06718e522e1fb62501471e36d7d layerdeck_print.py

@@ -33,7 +33,7 @@ tasks:
       - sh parity/golden.sh
       - git diff --exit-code -- testdata/parity testdata/names testdata/python testdata/golden
       - test -z "$(git status --porcelain -- testdata/parity testdata/names testdata/python testdata/golden)"
-      - go test ./internal/printhook/ -run Golden -v
+      - go test ./internal/printhook/ ./internal/watcher/ -run Golden -v
 
   fmt:
     cmds:

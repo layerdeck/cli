@@ -122,7 +122,7 @@ jobs:
           git diff --exit-code -- testdata/parity testdata/names testdata/python testdata/golden
           test -z "$(git status --porcelain -- testdata/parity testdata/names testdata/python testdata/golden)"
       - name: Go matches the goldens
-        run: go test ./internal/printhook/ -run Golden -v
+        run: go test ./internal/printhook/ ./internal/watcher/ -run Golden -v
       - name: Python's check_signature accepts a manifest the Go tool signs
         run: |
           go run ./tools/release-manifest selftest --out "$RUNNER_TEMP/selftest.json"

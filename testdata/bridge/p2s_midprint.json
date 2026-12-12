@@ -1,0 +1,192 @@
+[
+ {
+  "print": {
+   "command": "push_status",
+   "gcode_state": "RUNNING",
+   "task_id": "6604",
+   "subtask_name": "Bracket",
+   "gcode_file": "/data/Metadata/plate_1.gcode",
+   "mc_percent": 40,
+   "mc_remaining_time": 30,
+   "layer_num": 50,
+   "total_layer_num": 120,
+   "print_error": 0,
+   "mapping": [
+    2,
+    65535
+   ],
+   "ams": {
+    "tray_exist_bits": "f",
+    "tray_now": "2",
+    "ams": [
+     {
+      "id": "0",
+      "tray": [
+       {
+        "id": "0",
+        "tray_type": "PLA",
+        "tray_sub_brands": "PLA Basic",
+        "tray_color": "000000FF",
+        "tray_info_idx": "GFA00",
+        "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90",
+        "tag_uid": "1A2B3C4D5E6F7081",
+        "remain": 83,
+        "k": 0.02
+       },
+       {
+        "id": "1",
+        "tray_type": "PETG",
+        "tray_sub_brands": "PETG HF",
+        "tray_color": "00AE42FF",
+        "tray_info_idx": "GFG02",
+        "tray_uuid": "00000000000000000000000000000000",
+        "tag_uid": "0000000000000000",
+        "remain": -1,
+        "k": "0.035"
+       },
+       {
+        "id": "2",
+        "tray_type": "PLA",
+        "tray_sub_brands": "",
+        "tray_color": "FFFFFFFF",
+        "tray_info_idx": "GFL99",
+        "k": 0.5
+       },
+       {
+        "id": "3",
+        "tray_type": "",
+        "tray_color": "00000000",
+        "tray_info_idx": ""
+       }
+      ]
+     }
+    ]
+   },
+   "vir_slot": [
+    {
+     "id": "255",
+     "tray_type": "",
+     "tray_color": "00000000",
+     "tray_info_idx": ""
+    }
+   ]
+  }
+ },
+ {
+  "info": {
+   "command": "get_version",
+   "module": [
+    {
+     "name": "ota",
+     "sw_ver": "01.03.00.00"
+    },
+    {
+     "name": "n3f/0",
+     "sw_ver": "05.00.22.22"
+    }
+   ]
+  }
+ },
+ {
+  "print": {
+   "command": "push_status",
+   "mc_percent": 41,
+   "layer_num": 52
+  }
+ },
+ {
+  "print": {
+   "command": "push_status",
+   "ams": {
+    "ams": [
+     {
+      "id": "0",
+      "tray": [
+       {
+        "id": "1",
+        "tray_color": "FF0000FF"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "print": {
+   "command": "push_status",
+   "vir_slot": [
+    {
+     "id": "255",
+     "tray_type": "PLA",
+     "tray_color": "FFFFFFFF",
+     "tray_info_idx": "GFL99"
+    }
+   ]
+  }
+ },
+ {
+  "print": {
+   "command": "push_status",
+   "ams": {
+    "tray_exist_bits": "7",
+    "ams": [
+     {
+      "id": "0",
+      "tray": [
+       {
+        "id": "3",
+        "state": 11
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "print": {
+   "command": "push_status",
+   "ams": {
+    "tray_exist_bits": "f",
+    "ams": [
+     {
+      "id": "0",
+      "tray": [
+       {
+        "id": "3",
+        "tray_type": "PETG",
+        "tray_color": "00AE42FF",
+        "tray_info_idx": "GFG99"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "print": {
+   "command": "push_status",
+   "gcode_state": "FINISH",
+   "mc_percent": 100,
+   "layer_num": 120,
+   "mc_remaining_time": 0
+  }
+ },
+ {
+  "print": {
+   "command": "push_status",
+   "gcode_state": "PREPARE",
+   "task_id": "0",
+   "subtask_name": "Untitled",
+   "mc_percent": 0
+  }
+ },
+ {
+  "print": {
+   "command": "push_status",
+   "gcode_state": "IDLE"
+  }
+ }
+]
