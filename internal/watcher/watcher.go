@@ -12,8 +12,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
+	"os"
 	"strconv"
 	"sync"
 	"time"
@@ -41,9 +43,10 @@ const (
 	rejectedDelay = 5 * time.Minute
 	// defaultRetryAfter is the wait after a 429 with no Retry-After.
 	defaultRetryAfter = 60 * time.Second
-	// codePoll is how often a watcher stuck on its access code reads the
-	// code again: access_code_file may be fixed without a settings change.
-	codePoll = 5 * time.Second
+	// filePoll is how often a watcher stuck on its access code or its CA
+	// file reads them again: access_code_file and ca_file may be fixed in
+	// place, without a settings change.
+	filePoll = 5 * time.Second
 )
 
 // States a watcher reports to the daemon. Connected is the healthy one;
@@ -109,10 +112,10 @@ type Watcher struct {
 	lastJob   driver.Job
 	tick      time.Duration // how often the timers are read; tests shorten it
 
-	// codeSum is a digest of the access code last read, or of why it could
-	// not be read. The code itself is never kept.
-	codeSum  [sha256.Size]byte
-	codePoll time.Duration // how often a stuck code is read again; tests shorten it
+	// filesSum is a digest of the access code and the CA file as last read,
+	// or of why they could not be read. The code itself is never kept.
+	filesSum [sha256.Size]byte
+	filePoll time.Duration // how often stuck files are read again; tests shorten it
 }
 
 // New makes the watcher of one printer.
@@ -120,7 +123,7 @@ func New(drv driver.Driver, p config.Printer, d Deps) *Watcher {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
-	return &Watcher{drv: drv, printer: p, deps: d, emptied: map[int]bool{}, tick: tick, codePoll: codePoll}
+	return &Watcher{drv: drv, printer: p, deps: d, emptied: map[int]bool{}, tick: tick, filePoll: filePoll}
 }
 
 // Name is "printer/<serial>", unique among the daemon's workers.
@@ -139,9 +142,9 @@ func (w *Watcher) Fingerprint() string {
 // a person can fix (no address, an untrusted or changed certificate, a CA
 // file that cannot be used, a refused access code, an archived printer) is
 // reported and Run waits for ctx: a settings change restarts it. A missing
-// or refused access code also ends the wait when the code read from the
-// config changes, as the fix may be a new access_code_file, which the
-// settings only name.
+// or refused access code, or a CA file that cannot be used, also ends the
+// wait when what access_code_file or ca_file holds changes, as the fix may
+// be made in that file, which the settings only name.
 func (w *Watcher) Run(ctx context.Context, report func(state, detail string)) error {
 	for {
 		p, err := w.driverPrinter()
@@ -164,8 +167,8 @@ func (w *Watcher) Run(ctx context.Context, report func(state, detail string)) er
 		if state, detail, stuck := w.stuck(err); stuck {
 			logx.Warnf("%s", detail)
 			report(state, detail)
-			if (state == StateNoAccessCode || state == StateAccessRefused) && w.codeChanges(ctx) {
-				logx.Infof("%s: the access code changed; connecting again", w.printer.Serial)
+			if wakesOnFiles(state) && w.filesChange(ctx) {
+				logx.Infof("%s: the access code or the CA file changed; connecting again", w.printer.Serial)
 				continue
 			}
 			<-ctx.Done()
@@ -175,9 +178,14 @@ func (w *Watcher) Run(ctx context.Context, report func(state, detail string)) er
 	}
 }
 
+// wakesOnFiles: a state whose fix may be made in a file the settings name.
+func wakesOnFiles(state string) bool {
+	return state == StateNoAccessCode || state == StateAccessRefused || state == StateCAFile
+}
+
 func (w *Watcher) driverPrinter() (driver.Printer, error) {
 	code, err := w.printer.AccessCodeValue()
-	w.codeSum = codeDigest(code, err)
+	w.filesSum = w.filesDigest(code, err)
 	if err != nil {
 		return driver.Printer{}, fmt.Errorf("%w: %w", driver.ErrNoAccessCode, err)
 	}
@@ -188,30 +196,48 @@ func (w *Watcher) driverPrinter() (driver.Printer, error) {
 	}, nil
 }
 
-// codeChanges reads the access code every codePoll until it is not the one
-// that got stuck, then is true. It is false when ctx ends first.
-func (w *Watcher) codeChanges(ctx context.Context) bool {
-	poll := time.NewTicker(w.codePoll)
+// filesChange reads the access code and the CA file every filePoll until
+// they are not what got stuck, then is true. It is false when ctx ends
+// first.
+func (w *Watcher) filesChange(ctx context.Context) bool {
+	poll := time.NewTicker(w.filePoll)
 	defer poll.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return false
 		case <-poll.C:
-			if codeDigest(w.printer.AccessCodeValue()) != w.codeSum {
+			code, err := w.printer.AccessCodeValue()
+			if w.filesDigest(code, err) != w.filesSum {
 				return true
 			}
 		}
 	}
 }
 
-// codeDigest is a SHA-256 of an access code as read, or of the reason it
-// could not be read, so that a change shows without keeping the code.
-func codeDigest(code string, err error) [sha256.Size]byte {
-	if err != nil {
-		return sha256.Sum256([]byte("error\n" + err.Error()))
+// filesDigest is a SHA-256 of an access code as read (or the reason it
+// could not be read) and of the CA file's bytes (or the reason they could
+// not be read), so that a change shows without keeping the code.
+func (w *Watcher) filesDigest(code string, codeErr error) [sha256.Size]byte {
+	h := sha256.New()
+	if codeErr != nil {
+		_, _ = io.WriteString(h, "error\n"+codeErr.Error())
+	} else {
+		_, _ = io.WriteString(h, "code\n"+code)
 	}
-	return sha256.Sum256([]byte("code\n" + code))
+	if file := w.printer.CAFile; file != "" {
+		h.Write([]byte{0})
+		data, err := os.ReadFile(config.SecretPath(file))
+		if err != nil {
+			_, _ = io.WriteString(h, "error\n"+err.Error())
+		} else {
+			_, _ = io.WriteString(h, "ca\n")
+			h.Write(data)
+		}
+	}
+	var sum [sha256.Size]byte
+	copy(sum[:], h.Sum(nil))
+	return sum
 }
 
 // stuck says whether err needs a person, and what to tell them. The fixes

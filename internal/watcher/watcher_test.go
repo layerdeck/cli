@@ -62,6 +62,11 @@ func (d *fakeDriver) Connect(_ context.Context, p driver.Printer) (driver.Sessio
 	if p.AccessCode == refuse {
 		return nil, driver.ErrAccessRefused
 	}
+	if p.CAFile != "" {
+		if data, err := os.ReadFile(p.CAFile); err != nil || string(data) != goodCA {
+			return nil, fmt.Errorf("%w for printer %s: %s is not the CA", driver.ErrCAFile, p.Serial, p.CAFile)
+		}
+	}
 	s := &fakeSession{events: make(chan driver.Event, 16)}
 	d.sessions <- s
 	return s, nil
@@ -224,7 +229,7 @@ func newRig(t *testing.T, p config.Printer) *rig {
 		Now:      r.clock.Now, Host: "bench", Instance: "run1",
 	})
 	r.w.tick = 10 * time.Millisecond
-	r.w.codePoll = 10 * time.Millisecond
+	r.w.filePoll = 10 * time.Millisecond
 	return r
 }
 
@@ -767,6 +772,39 @@ func TestAStuckWatcherLogsItsDetailOnce(t *testing.T) {
 	}
 	if strings.Contains(logs.String(), "12345678") {
 		t.Fatal("the log shows the access code")
+	}
+}
+
+// goodCA is what fakeDriver takes as the printer's CA file.
+const goodCA = "the printer's CA"
+
+// A CA file fixed in place, or one that was missing for a while (a mount
+// not ready yet), wakes a stuck watcher: the settings, and so the
+// fingerprint, did not change.
+func TestAFixedCAFileWakesAStuckWatcher(t *testing.T) {
+	for _, c := range []struct{ name, first string }{{"wrong", "not the CA"}, {"missing", ""}} {
+		t.Run(c.name, func(t *testing.T) {
+			p := printerConfig()
+			p.CertSHA256, p.CAFile = "", filepath.Join(t.TempDir(), "ca.pem")
+			if c.first != "" {
+				writeCode(t, p.CAFile, c.first)
+			}
+			r := newRig(t, p)
+			r.run()
+			r.state(StateCAFile)
+			time.Sleep(50 * time.Millisecond)
+			if n := r.drv.connected(); n != 1 {
+				t.Fatalf("%d connects before the CA file changed", n)
+			}
+			if err := os.WriteFile(p.CAFile, []byte(goodCA), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			r.state(StateConnected)
+			r.session()
+			if err := r.stop(); err != nil {
+				t.Fatalf("Run = %v", err)
+			}
+		})
 	}
 }
 
