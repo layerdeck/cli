@@ -134,3 +134,22 @@ func TestParseFloatAcceptsWhatPythonFloatAccepts(t *testing.T) {
 		}
 	}
 }
+
+func TestCutCountsCodePointsLikePythonSlicing(t *testing.T) {
+	for _, c := range []struct {
+		in   string
+		n    int
+		want string
+	}{
+		{"Cube_plate_1", 4, "Cube"},
+		{"Hase & Igel", 64, "Hase & Igel"},
+		{"Ärger über Öl", 5, "Ärger"},
+		{"🙂🙂🙂", 2, "🙂🙂"},
+		{"", 3, ""},
+		{"abc", 0, ""},
+	} {
+		if got := Cut(c.in, c.n); got != c.want {
+			t.Errorf("Cut(%q, %d) = %q, want %q", c.in, c.n, got, c.want)
+		}
+	}
+}
