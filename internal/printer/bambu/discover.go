@@ -85,11 +85,13 @@ func parseAnnouncement(data []byte) (driver.Found, bool) {
 	}, true
 }
 
-// printable drops the control characters a terminal would act on, and
-// shortens what is left: the model and the name come from the network.
+// printable drops the control characters a terminal would act on and the
+// format characters that change how text reads (a right-to-left override,
+// a zero-width space), and shortens what is left: the model and the name
+// come from the network.
 func printable(s string) string {
 	s = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
 			return -1
 		}
 		return r

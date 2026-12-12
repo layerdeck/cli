@@ -44,9 +44,12 @@ func TestAnythingElseIsIgnored(t *testing.T) {
 	}
 }
 
+// Nor format characters: a right-to-left override (U+202E) or a zero-width
+// space would make a shown name read as another.
 func TestAnAnnouncedNameCannotCarryTerminalControls(t *testing.T) {
-	data := bytes.Replace(announcement("SN1", "192.168.1.50", ""), []byte("Bench"), []byte("\x1b[2Jevil\x07"), 1)
-	if f, ok := parseAnnouncement(data); !ok || f.Name != "[2Jevil" {
+	data := bytes.Replace(announcement("SN1", "192.168.1.50", ""), []byte("Bench"), []byte("\x1b[2Jevil\x07\u202egnp.exe\u200b"), 1)
+	data = bytes.Replace(data, []byte("C12"), []byte("C\u200e1\ufeff2"), 1)
+	if f, ok := parseAnnouncement(data); !ok || f.Name != "[2Jevilgnp.exe" || f.Model != "C12" {
 		t.Fatalf("parseAnnouncement = %+v, %v", f, ok)
 	}
 }
