@@ -183,6 +183,10 @@ var (
 	// presented (see TrustError). The access code was not sent.
 	ErrCertificateChanged = errors.New("the printer presented a different certificate than the pinned one")
 	ErrAccessRefused      = errors.New("the printer refused the LAN access code")
+	// ErrCAFile: the CA file that replaces the pin cannot be read or holds
+	// no PEM certificate, or the certificate presented is not signed by it
+	// or does not name the printer's serial. The access code was not sent.
+	ErrCAFile = errors.New("the CA file check failed")
 	// ErrResnapshot ends a session on purpose, for a fresh full report: a
 	// change report never says that a unit was unplugged.
 	ErrResnapshot = errors.New("time for a fresh full report")
@@ -200,7 +204,7 @@ func (e *TrustError) Unwrap() error { return e.Err }
 
 // NeedsPerson is true for an error only a settings change fixes.
 func NeedsPerson(err error) bool {
-	for _, e := range []error{ErrNoAddress, ErrNoAccessCode, ErrNotTrusted, ErrCertificateChanged, ErrAccessRefused} {
+	for _, e := range []error{ErrNoAddress, ErrNoAccessCode, ErrNotTrusted, ErrCertificateChanged, ErrAccessRefused, ErrCAFile} {
 		if errors.Is(err, e) {
 			return true
 		}

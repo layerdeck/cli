@@ -41,6 +41,10 @@ type Driver struct {
 
 var _ driver.Driver = (*Driver)(nil)
 
+// CheckCertificate is the check of the printer's certificate: against the
+// pin, or against the CA file that replaces it. The other IDs are probe's.
+const CheckCertificate = "certificate"
+
 // Family is "bambu".
 func (d *Driver) Family() string { return "bambu" }
 
@@ -54,7 +58,7 @@ func (d *Driver) Checks(ctx context.Context, p driver.Printer) []driver.Check {
 	t := &trust{}
 	tlsCfg, err := t.config(p, p.CertSHA256)
 	if err != nil {
-		return []driver.Check{{ID: probe.CheckAccess, Level: driver.LevelFail, Detail: err.Error()}}
+		return []driver.Check{{ID: CheckCertificate, Level: driver.LevelFail, Detail: err.Error()}}
 	}
 	opts := probe.Options{Dialer: d.dialer(), TLSConfig: tlsCfg, MQTTPort: d.MQTTPort, ConnectTimeout: d.connectTimeout()}
 	reach := probe.Reachable(ctx, p.Address, opts)
@@ -72,7 +76,7 @@ func (d *Driver) Checks(ctx context.Context, p driver.Printer) []driver.Check {
 		if errors.Is(refused, driver.ErrNotTrusted) {
 			level = driver.LevelWarn
 		}
-		out = append(out, driver.Check{ID: "certificate", Level: level, Detail: refused.Error()})
+		out = append(out, driver.Check{ID: CheckCertificate, Level: level, Detail: refused.Error()})
 	case access.OK:
 		out = append(out, driver.Check{ID: access.Name, Level: driver.LevelOK, Detail: access.Detail})
 	default:

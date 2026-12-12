@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -549,6 +550,8 @@ func TestAProblemOnlyAPersonCanFixWaitsForASettingsChange(t *testing.T) {
 		{&driver.TrustError{Err: driver.ErrNotTrusted, Presented: "abc123"}, StateNotTrusted, "ams --serial 01P00A000000001 --trust-new-cert abc123"},
 		{&driver.TrustError{Err: driver.ErrCertificateChanged, Presented: "abc123"}, StateCertificateChanged, "ams --serial 01P00A000000001 --repin"},
 		{driver.ErrAccessRefused, StateAccessRefused, `"access_code_file": "FILE"`},
+		{fmt.Errorf("%w for printer 01P00A000000001: its certificate names \"X\", not serial 01P00A000000001", driver.ErrCAFile),
+			StateCAFile, `not serial 01P00A000000001; check that the file holds the CA certificate (PEM) that signed the certificate of printer 01P00A000000001, or name another with "ca_file": "FILE" in the entry of printer 01P00A000000001 in `},
 	} {
 		t.Run(c.state, func(t *testing.T) {
 			r := newRig(t, printerConfig())

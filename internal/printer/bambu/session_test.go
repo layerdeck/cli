@@ -184,11 +184,7 @@ func TestAnUnpinnedCertificateIsRefusedBeforeTheAccessCode(t *testing.T) {
 	if !driver.NeedsPerson(err) {
 		t.Fatal("an untrusted certificate needs a person")
 	}
-	select {
-	case r := <-printer.Requests():
-		t.Fatalf("the printer heard %q: the session went past the handshake", r)
-	default:
-	}
+	heardNothing(t, printer)
 }
 
 func TestAChangedCertificateIsRefused(t *testing.T) {
@@ -216,8 +212,68 @@ func TestACAFileReplacesThePin(t *testing.T) {
 	next(t, connect(t, d, p))
 
 	p.Serial = "OTHER0000000001"
-	if _, err := d.Connect(t.Context(), p); err == nil || !strings.Contains(err.Error(), "not serial OTHER0000000001") {
-		t.Fatalf("Connect with another serial = %v", err)
+	_, err := d.Connect(t.Context(), p)
+	if !errors.Is(err, driver.ErrCAFile) || !driver.NeedsPerson(err) || !strings.Contains(err.Error(), "not serial OTHER0000000001") {
+		t.Fatalf("Connect with another serial = %v, want ErrCAFile", err)
+	}
+	if strings.Contains(err.Error(), p.AccessCode) {
+		t.Fatalf("the error shows the access code: %v", err)
+	}
+}
+
+// heardNothing fails when the printer got a request: the session went past
+// the handshake.
+func heardNothing(t *testing.T, printer *bambutest.Printer) {
+	t.Helper()
+	select {
+	case r := <-printer.Requests():
+		t.Fatalf("the printer heard %q: the session went past the handshake", r)
+	default:
+	}
+}
+
+// writePEM writes a certificate as a PEM file and returns its path.
+func writePEM(t *testing.T, der []byte) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// A CA file that cannot be used needs a person, as a pin does: retrying
+// cannot fix it.
+func TestABadCAFileNeedsAPerson(t *testing.T) {
+	printer, d, p := fake(t)
+	notPEM := filepath.Join(t.TempDir(), "ca.txt")
+	if err := os.WriteFile(notPEM, []byte("not a certificate"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	other := bambutest.New(t) // a printer whose certificate did not sign this one's
+	for _, c := range []struct{ name, file, want string }{
+		{"missing", filepath.Join(t.TempDir(), "none.pem"), "cannot read"},
+		{"not PEM", notPEM, "holds no PEM certificate"},
+		{"another CA", writePEM(t, other.Certificate().Raw), "is not signed by"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			q := p
+			q.CertSHA256, q.CAFile = "", c.file
+			_, err := d.Connect(t.Context(), q)
+			if !errors.Is(err, driver.ErrCAFile) || !driver.NeedsPerson(err) {
+				t.Fatalf("Connect = %v, want ErrCAFile", err)
+			}
+			if !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "printer "+p.Serial) ||
+				strings.Contains(err.Error(), p.AccessCode) {
+				t.Fatalf("Connect = %v, want %q and the printer, never the access code", err, c.want)
+			}
+			heardNothing(t, printer)
+			checks := d.Checks(t.Context(), q)
+			last := checks[len(checks)-1]
+			if last.ID != CheckCertificate || last.Level != driver.LevelFail || !strings.Contains(last.Detail, c.want) {
+				t.Fatalf("Checks = %+v, want a failed %s check", checks, CheckCertificate)
+			}
+		})
 	}
 }
 
@@ -336,6 +392,11 @@ func TestChecks(t *testing.T) {
 	unpinned.CertSHA256 = ""
 	if got := levels(d.Checks(t.Context(), unpinned)); got != "printer=ok certificate=warn" {
 		t.Errorf("unpinned printer: %s", got)
+	}
+	missingCA := unpinned
+	missingCA.CAFile = filepath.Join(t.TempDir(), "none.pem")
+	if got := levels(d.Checks(t.Context(), missingCA)); got != "certificate=fail" {
+		t.Errorf("missing CA file: %s", got)
 	}
 	wrong := p
 	wrong.AccessCode = "00000000"

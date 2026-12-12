@@ -56,11 +56,11 @@ func (t *trust) config(p driver.Printer, pin string) (*tls.Config, error) {
 	if p.CAFile != "" {
 		pem, err := os.ReadFile(p.CAFile)
 		if err != nil {
-			return nil, fmt.Errorf("the CA file for printer %s: %w", p.Serial, err)
+			return nil, fmt.Errorf("%w for printer %s: cannot read %s: %w", driver.ErrCAFile, p.Serial, p.CAFile, err)
 		}
 		roots = x509.NewCertPool()
 		if !roots.AppendCertsFromPEM(pem) {
-			return nil, fmt.Errorf("the CA file %s for printer %s holds no PEM certificate", p.CAFile, p.Serial)
+			return nil, fmt.Errorf("%w for printer %s: %s holds no PEM certificate", driver.ErrCAFile, p.Serial, p.CAFile)
 		}
 	}
 	cfg.VerifyConnection = func(cs tls.ConnectionState) error {
@@ -77,10 +77,12 @@ func (t *trust) config(p driver.Printer, pin string) (*tls.Config, error) {
 			if _, err := leaf.Verify(x509.VerifyOptions{
 				Roots: roots, Intermediates: inter, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny},
 			}); err != nil {
-				return t.refuse(fmt.Errorf("the printer's certificate is not signed by %s: %w", p.CAFile, err))
+				return t.refuse(fmt.Errorf("%w for printer %s: its certificate is not signed by %s: %w",
+					driver.ErrCAFile, p.Serial, p.CAFile, err))
 			}
 			if leaf.Subject.CommonName != p.Serial {
-				return t.refuse(fmt.Errorf("the printer's certificate names %q, not serial %s", leaf.Subject.CommonName, p.Serial))
+				return t.refuse(fmt.Errorf("%w for printer %s: its certificate names %q, not serial %s",
+					driver.ErrCAFile, p.Serial, leaf.Subject.CommonName, p.Serial))
 			}
 			return nil
 		}
