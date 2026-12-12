@@ -3,6 +3,7 @@ package bambu
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"os"
@@ -86,6 +87,56 @@ func TestTheFirstEventIsTheFullReport(t *testing.T) {
 		if got[slot] != w {
 			t.Errorf("slot %d = %q, want %q", slot, got[slot], w)
 		}
+	}
+}
+
+// withoutVersion is the full report without the get_version answer folded
+// into it, as a printer that never answers get_version sends it.
+func withoutVersion(t *testing.T) []byte {
+	t.Helper()
+	var msg map[string]json.RawMessage
+	if err := json.Unmarshal(pushall(t), &msg); err != nil {
+		t.Fatal(err)
+	}
+	delete(msg, "info")
+	data, err := json.Marshal(msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+// models is each slot's AMS model in an event.
+func models(ev driver.Event) map[int]string {
+	out := map[int]string{}
+	for _, tr := range ev.Trays.Trays {
+		out[tr.Slot] = tr.AMSModel
+	}
+	return out
+}
+
+func TestAFullReportWithoutModelsArrivesAfterTheGrace(t *testing.T) {
+	printer, d, p := fake(t)
+	printer.SetSnapshot(withoutVersion(t))
+	d.ConnectTimeout = 0 // the default
+	ev := next(t, connect(t, d, p))
+	if !ev.Snapshot || !ev.Trays.Complete {
+		t.Fatalf("first event = snapshot %v, complete %v", ev.Snapshot, ev.Trays.Complete)
+	}
+}
+
+// Python's wait_for_snapshot fails only when the state is not complete: a
+// full report waiting for get_version outlasts the connect deadline.
+func TestAFullReportWaitingForTheModelsOutlastsTheConnectDeadline(t *testing.T) {
+	printer, d, p := fake(t)
+	printer.SetSnapshot(withoutVersion(t))
+	d.ConnectTimeout, d.VersionGrace = 400*time.Millisecond, 1500*time.Millisecond
+	ev := next(t, connect(t, d, p))
+	if !ev.Snapshot || !ev.Trays.Complete {
+		t.Fatalf("first event = snapshot %v, complete %v", ev.Snapshot, ev.Trays.Complete)
+	}
+	if got := models(ev); got[0] != DefaultAMSModel || got[16] != "AMS HT" {
+		t.Fatalf("models = %v, want the defaults", got)
 	}
 }
 
@@ -215,6 +266,26 @@ func TestASessionEndsForAFreshFullReport(t *testing.T) {
 	}
 	if !errors.Is(s.Err(), driver.ErrResnapshot) {
 		t.Fatalf("Err = %v, want ErrResnapshot", s.Err())
+	}
+}
+
+// A session that ends itself closes its client: left connected, the client
+// would block delivering reports nobody reads.
+func TestASessionThatEndsItselfClosesItsClient(t *testing.T) {
+	_, d, p := fake(t)
+	d.Resnapshot = 200 * time.Millisecond
+	s := connect(t, d, p)
+	next(t, s)
+	select {
+	case _, ok := <-s.Events():
+		if ok {
+			t.Fatal("an event after the snapshot, with nothing reported")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the session did not end")
+	}
+	if s.(*session).client.Connected() {
+		t.Fatal("the client is still connected after the session ended")
 	}
 }
 

@@ -43,12 +43,18 @@ func (s *session) Err() error {
 }
 
 func (s *session) Close() error {
+	s.shutdown()
+	<-s.done
+	return nil
+}
+
+// shutdown stops the session and closes the client, once. It does not wait
+// for run, which may call it, or may not have started.
+func (s *session) shutdown() {
 	s.closeOnce.Do(func() {
 		close(s.stop)
 		s.client.Close()
 	})
-	<-s.done
-	return nil
 }
 
 func (s *session) end(err error) {
@@ -106,7 +112,7 @@ func (d *Driver) Connect(ctx context.Context, p driver.Printer) (driver.Session,
 		},
 	})
 	fail := func(err error) (driver.Session, error) {
-		s.client.Close()
+		s.shutdown()
 		return nil, err
 	}
 	if err := s.client.Connect(ctx); err != nil {
@@ -152,9 +158,11 @@ func (d *Driver) Connect(ctx context.Context, p driver.Printer) (driver.Session,
 // run merges reports into a State and sends an Event for each, the first
 // once the report is full (and get_version answered, or versionGrace
 // passed). It ends the session after Resnapshot, for a fresh full report.
+// A session that ends itself closes its client, so no report waits on in.
 func (s *session) run(d *Driver, model string) {
 	defer close(s.done)
 	defer close(s.events)
+	defer s.shutdown()
 	state := NewState()
 	now := d.now()
 	deadline := time.NewTimer(d.connectTimeout())
@@ -186,7 +194,8 @@ func (s *session) run(d *Driver, model string) {
 			s.end(fmt.Errorf("the printer connection was lost: %w", err))
 			return
 		case <-deadline.C:
-			if snapshot {
+			// A full report waiting for get_version is left to the grace.
+			if snapshot && !state.Complete() {
 				s.end(errors.New("the printer sent no full AMS status; is an AMS connected and LAN access on?"))
 				return
 			}
