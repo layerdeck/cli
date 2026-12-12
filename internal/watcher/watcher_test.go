@@ -304,6 +304,15 @@ func (r *rig) state(want string) string {
 	}
 }
 
+// deliver hands the watcher an event and returns once it was handled: a
+// copy that changes nothing follows it, and is taken only after it.
+func (r *rig) deliver(s *fakeSession, ev driver.Event) {
+	r.t.Helper()
+	s.events <- ev
+	s.events <- driver.Event{At: ev.At, Job: ev.Job, Trays: ev.Trays}
+	eventually(r.t, "the event handled", func() bool { return len(s.events) == 0 })
+}
+
 // eventually waits for cond, which reads what the watcher did.
 func eventually(t *testing.T, what string, cond func() bool) {
 	t.Helper()
@@ -357,9 +366,9 @@ func TestATrayChangeIsSyncedAfterItSettles(t *testing.T) {
 	s.events <- driver.Event{At: r.clock.Now(), Snapshot: true, TraysChanged: true, Trays: trays(driver.TrayLoaded, driver.TrayLoaded)}
 	eventually(t, "the first sync", func() bool { return len(r.srv.seen("POST", "/ams")) == 1 })
 
-	s.events <- driver.Event{At: r.clock.Now(), TraysChanged: true, Trays: trays(driver.TrayLoaded, driver.TrayEmpty)}
+	r.deliver(s, driver.Event{At: r.clock.Now(), TraysChanged: true, Trays: trays(driver.TrayLoaded, driver.TrayEmpty)})
 	r.clock.add(10 * time.Second)
-	s.events <- driver.Event{At: r.clock.Now(), TraysChanged: true, Trays: trays(driver.TrayLoaded, driver.TrayLoaded)}
+	r.deliver(s, driver.Event{At: r.clock.Now(), TraysChanged: true, Trays: trays(driver.TrayLoaded, driver.TrayLoaded)})
 	r.clock.add(19 * time.Second)
 	time.Sleep(50 * time.Millisecond)
 	if n := len(r.srv.seen("POST", "/ams")); n != 1 {
@@ -382,6 +391,23 @@ func TestTraysAreSyncedEveryFiveMinutes(t *testing.T) {
 	eventually(t, "the first sync", func() bool { return len(r.srv.seen("POST", "/ams")) == 1 })
 	r.clock.add(5 * time.Minute)
 	eventually(t, "the heartbeat sync", func() bool { return len(r.srv.seen("POST", "/ams")) == 2 })
+}
+
+// A tray event the driver stamped before a tick's sync, but handled after
+// it, is still a change: it is synced once it settles, not at the next
+// heartbeat.
+func TestATrayChangeStampedBeforeASyncIsStillSynced(t *testing.T) {
+	r := newRig(t, printerConfig())
+	r.run()
+	s := r.session()
+	s.events <- driver.Event{At: r.clock.Now(), Snapshot: true, TraysChanged: true, Trays: trays(driver.TrayLoaded, driver.TrayLoaded)}
+	eventually(t, "the first sync", func() bool { return len(r.srv.seen("POST", "/ams")) == 1 })
+	r.clock.add(5 * time.Minute)
+	eventually(t, "the heartbeat sync", func() bool { return len(r.srv.seen("POST", "/ams")) == 2 })
+
+	r.deliver(s, driver.Event{At: r.clock.Now().Add(-time.Second), TraysChanged: true, Trays: trays(driver.TrayLoaded, driver.TrayEmpty)})
+	r.clock.add(debounce)
+	eventually(t, "the settled sync", func() bool { return len(r.srv.seen("POST", "/ams")) == 3 })
 }
 
 func TestAJobStartIsSavedInTheOutboxFirst(t *testing.T) {
@@ -800,7 +826,7 @@ func TestARefusedSyncWaitsForTheNextChangeToSettle(t *testing.T) {
 	s.events <- driver.Event{At: r.clock.Now(), Snapshot: true, TraysChanged: true, Trays: trays(driver.TrayLoaded)}
 	eventually(t, "the first sync", func() bool { return len(r.srv.seen("POST", "/ams")) == 1 })
 	r.clock.add(time.Second)
-	s.events <- driver.Event{At: r.clock.Now(), TraysChanged: true, Trays: trays(driver.TrayEmpty)}
+	r.deliver(s, driver.Event{At: r.clock.Now(), TraysChanged: true, Trays: trays(driver.TrayEmpty)})
 	r.clock.add(19 * time.Second)
 	time.Sleep(50 * time.Millisecond)
 	if n := len(r.srv.seen("POST", "/ams")); n != 1 {

@@ -100,7 +100,8 @@ type Watcher struct {
 
 	emptied   map[int]bool
 	trays     driver.TrayReport
-	changedAt time.Time
+	changed   bool      // a tray changed since the last sync
+	changedAt time.Time // when the watcher saw the last tray change
 	lastSync  time.Time
 	syncHold  time.Time
 	sendHold  time.Time
@@ -297,7 +298,9 @@ func (w *Watcher) handle(ctx context.Context, ev driver.Event, progress chan pro
 				w.emptied[t.Slot] = true
 			}
 		}
-		w.changedAt = ev.At
+		// The watcher's clock, not the driver's stamp: an event buffered
+		// while a tick synced is still a change that sync did not carry.
+		w.changed, w.changedAt = true, w.deps.Now()
 	}
 	for _, e := range w.tracker.Observe(ev.Job, ev.At) {
 		logx.Infof("%s: print %s %s", w.printer.Serial, e.TaskID, e.State)
@@ -317,8 +320,7 @@ func (w *Watcher) timers(ctx context.Context, progress chan progressItem) error 
 	w.savePending(ctx)
 	w.offerProgress(progress)
 	now := w.deps.Now()
-	settled := !w.changedAt.IsZero() && w.changedAt.After(w.lastSync)
-	if (settled && now.Sub(w.changedAt) >= debounce) || now.Sub(w.lastSync) >= heartbeat {
+	if (w.changed && now.Sub(w.changedAt) >= debounce) || now.Sub(w.lastSync) >= heartbeat {
 		return w.sync(ctx)
 	}
 	return nil
@@ -408,7 +410,7 @@ func (w *Watcher) sync(ctx context.Context) error {
 	var he *api.HTTPError
 	switch {
 	case err == nil:
-		w.lastSync = now
+		w.lastSync, w.changed = now, false
 		clear(w.emptied)
 		w.noteSlots(answer)
 	case errors.As(err, &he) && he.Status == http.StatusGone:
@@ -420,7 +422,7 @@ func (w *Watcher) sync(ctx context.Context) error {
 	case errors.As(err, &he) && he.Status < 500:
 		// Refused: trying again at once would be refused again.
 		logx.Warnf("%s: the server refused the tray report (%d)", w.printer.Serial, he.Status)
-		w.lastSync = now
+		w.lastSync, w.changed = now, false
 	default:
 		logx.Warnf("%s: tray report not delivered (%v); retrying in %s", w.printer.Serial, err, retryDelay)
 		w.syncHold = now.Add(retryDelay)
