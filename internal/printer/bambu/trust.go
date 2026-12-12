@@ -1,0 +1,96 @@
+package bambu
+
+import (
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"sync"
+
+	"github.com/layerdeck/bambu-mqtt"
+	"github.com/layerdeck/cli/internal/printer/driver"
+)
+
+// trust checks the printer's certificate during the handshake, before the
+// access code is sent: against the pin, or against a CA file and the
+// serial as its common name (Python 1.6.13's open_tls and
+// trust_certificate). It keeps the first refusal, which paho wraps beyond
+// recognition.
+type trust struct {
+	mu  sync.Mutex
+	err error
+}
+
+func (t *trust) refused() error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.err
+}
+
+func (t *trust) refuse(err error) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.err == nil {
+		t.err = err
+	}
+	return err
+}
+
+// fingerprint is the SHA-256 of a certificate's DER, in lower-case hex.
+func fingerprint(cert *x509.Certificate) string {
+	sum := sha256.Sum256(cert.Raw)
+	return hex.EncodeToString(sum[:])
+}
+
+// config is the TLS config for one printer: TLS 1.2 or later (the spike
+// found 1.3 on MQTT and 1.2 on FTPS), the serial as the server name, as
+// Bambu Studio sends it, and pin is the fingerprint to require.
+func (t *trust) config(p driver.Printer, pin string) (*tls.Config, error) {
+	cfg := bambu.DefaultTLSConfig()
+	cfg.ServerName = p.Serial
+	var roots *x509.CertPool
+	if p.CAFile != "" {
+		pem, err := os.ReadFile(p.CAFile)
+		if err != nil {
+			return nil, fmt.Errorf("the CA file for printer %s: %w", p.Serial, err)
+		}
+		roots = x509.NewCertPool()
+		if !roots.AppendCertsFromPEM(pem) {
+			return nil, fmt.Errorf("the CA file %s for printer %s holds no PEM certificate", p.CAFile, p.Serial)
+		}
+	}
+	cfg.VerifyConnection = func(cs tls.ConnectionState) error {
+		if len(cs.PeerCertificates) == 0 {
+			return t.refuse(errors.New("the printer presented no certificate"))
+		}
+		leaf := cs.PeerCertificates[0]
+		got := fingerprint(leaf)
+		if roots != nil {
+			inter := x509.NewCertPool()
+			for _, c := range cs.PeerCertificates[1:] {
+				inter.AddCert(c)
+			}
+			if _, err := leaf.Verify(x509.VerifyOptions{
+				Roots: roots, Intermediates: inter, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny},
+			}); err != nil {
+				return t.refuse(fmt.Errorf("the printer's certificate is not signed by %s: %w", p.CAFile, err))
+			}
+			if leaf.Subject.CommonName != p.Serial {
+				return t.refuse(fmt.Errorf("the printer's certificate names %q, not serial %s", leaf.Subject.CommonName, p.Serial))
+			}
+			return nil
+		}
+		switch {
+		case pin == "":
+			return t.refuse(&driver.TrustError{Err: driver.ErrNotTrusted, Presented: got})
+		case !strings.EqualFold(pin, got):
+			return t.refuse(&driver.TrustError{Err: driver.ErrCertificateChanged, Presented: got})
+		}
+		return nil
+	}
+	return cfg, nil
+}

@@ -1,0 +1,157 @@
+package bambu
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/netip"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/layerdeck/cli/internal/printer/driver"
+)
+
+// Bambu printers announce themselves with SSDP NOTIFY on UDP 2021, which is
+// how Bambu Studio finds them (Python 1.6.13's Discovery; ported from
+// tools/bambu-spike, which tried it on a P2S).
+const (
+	discoveryPort   = "2021"
+	announcementMax = 4096
+	printerNT       = "urn:bambulab-com:device:3dprinter"
+	shownMax        = 64 // the longest name or model kept
+)
+
+// serialShape is a serial the bridge accepts (Python's SERIAL_SHAPE).
+var serialShape = regexp.MustCompile(`^[A-Za-z0-9]{1,40}$`)
+
+// Discover listens for announcements for up to wait and returns the
+// printers heard, by serial. A port it cannot bind is an error: Bambu Studio
+// on this computer may hold it.
+func (d *Driver) Discover(ctx context.Context, wait time.Duration) ([]driver.Found, error) {
+	port := d.DiscoveryPort
+	if port == "" {
+		port = discoveryPort
+	}
+	l, err := openListener(ctx, port)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = l.Close() }()
+	return l.discover(ctx, wait), nil
+}
+
+// discover is every printer heard for wait, by serial.
+func (l *listener) discover(ctx context.Context, wait time.Duration) []driver.Found {
+	seen := l.collect(ctx, wait, "")
+	out := make([]driver.Found, 0, len(seen))
+	for _, f := range seen {
+		out = append(out, f)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Serial < out[j].Serial })
+	return out
+}
+
+// parseAnnouncement reads a Bambu printer's announcement. The address must
+// be a private one: anything on the network can send this, and it only says
+// where to try; the pinned certificate decides.
+func parseAnnouncement(data []byte) (driver.Found, bool) {
+	text := strings.ToValidUTF8(string(data[:min(len(data), announcementMax)]), "�")
+	headers := map[string]string{}
+	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	for _, line := range lines[1:] {
+		if key, value, ok := strings.Cut(line, ":"); ok {
+			headers[strings.ToLower(strings.TrimSpace(key))] = strings.TrimSpace(value)
+		}
+	}
+	if !strings.HasPrefix(strings.ToLower(headers["nt"]), printerNT) {
+		return driver.Found{}, false
+	}
+	serial := headers["usn"]
+	addr, err := netip.ParseAddr(headers["location"])
+	if err != nil || !serialShape.MatchString(serial) {
+		return driver.Found{}, false
+	}
+	// A zone is any bytes after %, and the address goes to the terminal.
+	if addr.Zone() != "" || (!addr.IsPrivate() && !addr.IsLinkLocalUnicast()) || addr.IsLoopback() || addr.IsMulticast() {
+		return driver.Found{}, false
+	}
+	return driver.Found{
+		Serial: serial, Address: addr.String(),
+		Model: printable(headers["devmodel.bambu.com"]), Name: printable(headers["devname.bambu.com"]),
+	}, true
+}
+
+// printable drops the control characters a terminal would act on, and
+// shortens what is left: the model and the name come from the network.
+func printable(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s)
+	if r := []rune(s); len(r) > shownMax {
+		s = string(r[:shownMax])
+	}
+	return s
+}
+
+// listener hears announcements on one UDP port.
+type listener struct{ pc net.PacketConn }
+
+// openListener binds the port with address reuse, as Python does, so it can
+// share it with Bambu Studio where the OS allows.
+func openListener(ctx context.Context, port string) (*listener, error) {
+	lc := net.ListenConfig{Control: reuseAddress}
+	pc, err := lc.ListenPacket(ctx, "udp4", net.JoinHostPort("", port))
+	if err != nil {
+		return nil, fmt.Errorf("could not listen for printer announcements on UDP %s "+
+			"(Bambu Studio on this computer may hold it; close it and try again): %w", port, err)
+	}
+	return &listener{pc: pc}, nil
+}
+
+func (l *listener) Port() string {
+	_, port, _ := net.SplitHostPort(l.pc.LocalAddr().String())
+	return port
+}
+
+func (l *listener) Close() error { return l.pc.Close() }
+
+// collect gathers announcements for d, one per serial, and returns early:
+// the first announcement of want (if not empty, compared without regard to
+// case) ends the wait.
+func (l *listener) collect(ctx context.Context, d time.Duration, want string) map[string]driver.Found {
+	seen := map[string]driver.Found{}
+	deadline := time.Now().Add(d)
+	buf := make([]byte, announcementMax)
+	for ctx.Err() == nil && time.Now().Before(deadline) {
+		_ = l.pc.SetReadDeadline(minTime(deadline, time.Now().Add(250*time.Millisecond)))
+		n, _, err := l.pc.ReadFrom(buf)
+		var ne net.Error
+		if errors.As(err, &ne) && ne.Timeout() {
+			continue
+		}
+		if err != nil {
+			break
+		}
+		if f, ok := parseAnnouncement(buf[:n]); ok {
+			seen[f.Serial] = f
+			if want != "" && strings.EqualFold(f.Serial, want) {
+				break
+			}
+		}
+	}
+	return seen
+}
+
+func minTime(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+	return b
+}
