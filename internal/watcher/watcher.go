@@ -1,0 +1,452 @@
+// Package watcher follows one printer through its driver and tells the
+// server: each job's start and end (through the outbox, so nothing is lost),
+// its live progress, and what its slots hold. One Watcher runs per printer
+// in the daemon; it is the daemon's Worker for that printer.
+package watcher
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/layerdeck/cli/internal/api"
+	"github.com/layerdeck/cli/internal/config"
+	"github.com/layerdeck/cli/internal/hint"
+	"github.com/layerdeck/cli/internal/logx"
+	"github.com/layerdeck/cli/internal/outbox"
+	"github.com/layerdeck/cli/internal/printer/driver"
+)
+
+const (
+	// debounce is the quiet after a tray change before a sync: loading a
+	// spool flaps for 5-15 s.
+	debounce = 20 * time.Second
+	// heartbeat is the longest time between syncs, so a choice made on the
+	// website reaches the printer's messages.
+	heartbeat = 5 * time.Minute
+	// tick is how often the watcher looks at its timers.
+	tick = time.Second
+	// retryDelay is the wait after a send that failed for a passing reason.
+	retryDelay = 30 * time.Second
+	// rejectedDelay is the wait after the server refused the token.
+	rejectedDelay = 5 * time.Minute
+	// defaultRetryAfter is the wait after a 429 with no Retry-After.
+	defaultRetryAfter = 60 * time.Second
+)
+
+// States a watcher reports to the daemon. Connected is the healthy one;
+// doctor shows any other as a warning.
+const (
+	StateConnecting         = "connecting"
+	StateConnected          = "connected"
+	StateNoAddress          = "no_address"
+	StateNoAccessCode       = "no_access_code"
+	StateNotTrusted         = "not_trusted"
+	StateCertificateChanged = "certificate_changed"
+	StateAccessRefused      = "access_refused"
+	StateArchived           = "archived"
+)
+
+// errArchived: the server says the printer was archived on the website.
+var errArchived = errors.New("the printer was archived on the website")
+
+// Deps is what every watcher shares.
+type Deps struct {
+	Client *api.Client
+	Store  *outbox.Store
+	// Settings reads the server and token afresh, so a relink takes effect
+	// at once.
+	Settings func() (server, token string)
+	// Wake asks the outbox's loop to send now. Nil sends nothing early.
+	Wake func()
+	// Now is the clock; nil is time.Now.
+	Now func() time.Time
+	// Host and Instance go in every tray report's "bridge": this computer
+	// and this run, so the website can count who watches a printer.
+	Host, Instance string
+}
+
+// NewInstance is a fresh id for one run of the daemon, for Deps.Instance:
+// 12 hex digits, as Python's INSTANCE.
+func NewInstance() string {
+	b := make([]byte, 6)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// Watcher follows one printer. Run may be called again after it returns:
+// what the tracker remembers stays, so a job is never reported twice.
+type Watcher struct {
+	drv     driver.Driver
+	printer config.Printer
+	deps    Deps
+
+	tracker Tracker
+	pending []JobEvent // events not yet saved in the outbox
+	pacer   pacer
+	mu      sync.Mutex // pacer, between the loop and the progress sender
+
+	emptied   map[int]bool
+	trays     driver.TrayReport
+	changedAt time.Time
+	lastSync  time.Time
+	syncHold  time.Time
+	sendHold  time.Time
+	lastJob   driver.Job
+	tick      time.Duration // how often the timers are read; tests shorten it
+}
+
+// New makes the watcher of one printer.
+func New(drv driver.Driver, p config.Printer, d Deps) *Watcher {
+	if d.Now == nil {
+		d.Now = time.Now
+	}
+	return &Watcher{drv: drv, printer: p, deps: d, emptied: map[int]bool{}, tick: tick}
+}
+
+// Name is "printer/<serial>", unique among the daemon's workers.
+func (w *Watcher) Name() string { return "printer/" + w.printer.Serial }
+
+// Fingerprint changes when the printer's settings change, which restarts
+// the watcher. It is a hash: the settings hold the access code.
+func (w *Watcher) Fingerprint() string {
+	data, _ := json.Marshal(w.printer)
+	sum := sha256.Sum256(append([]byte(w.drv.Family()+"\n"), data...))
+	return hex.EncodeToString(sum[:])
+}
+
+// Run follows the printer until ctx ends. A connection that fails returns
+// its error, and the daemon starts Run again after a backoff. A problem only
+// a person can fix (no address, an untrusted or changed certificate, a
+// refused access code, an archived printer) is reported and Run waits for
+// ctx: a settings change restarts it.
+func (w *Watcher) Run(ctx context.Context, report func(state, detail string)) error {
+	for {
+		p, err := w.driverPrinter()
+		if err == nil {
+			report(StateConnecting, p.Address)
+			var sess driver.Session
+			sess, err = w.drv.Connect(ctx, p)
+			if err == nil {
+				report(StateConnected, "")
+				err = w.follow(ctx, sess)
+				_ = sess.Close()
+				if errors.Is(err, driver.ErrResnapshot) {
+					continue
+				}
+			}
+		}
+		if ctx.Err() != nil {
+			return nil
+		}
+		if state, detail, stuck := w.stuck(err); stuck {
+			logx.Warnf("%s: %s", w.printer.Serial, detail)
+			report(state, detail)
+			<-ctx.Done()
+			return nil
+		}
+		return err
+	}
+}
+
+func (w *Watcher) driverPrinter() (driver.Printer, error) {
+	code, err := w.printer.AccessCodeValue()
+	if err != nil {
+		return driver.Printer{}, fmt.Errorf("%w: %w", driver.ErrNoAccessCode, err)
+	}
+	return driver.Printer{
+		Serial: w.printer.Serial, Address: w.printer.IP, AccessCode: code,
+		CertSHA256: w.printer.CertSHA256, FTPSCertSHA256: w.printer.FTPSCertSHA256,
+		CAFile: w.printer.CAFile, AMSModel: w.printer.AMSModel,
+	}, nil
+}
+
+// stuck says whether err needs a person, and what to tell them. The fixes
+// for trust are `layerdeck ams` options (plan 2b-3); the others are lines to
+// put in the config, which init (phase 3) will also write.
+func (w *Watcher) stuck(err error) (state, detail string, ok bool) {
+	serial := w.printer.Serial
+	entry := fmt.Sprintf("in the entry of printer %s in %s", serial, config.Path())
+	var trust *driver.TrustError
+	switch {
+	case errors.Is(err, errArchived):
+		return StateArchived, "printer " + serial + " was archived on the website; restore it there to follow it again", true
+	case errors.Is(err, driver.ErrNoAddress):
+		return StateNoAddress, "no address for printer " + serial + "; put " + config.Line("ip", "ADDRESS") + " " + entry, true
+	case errors.Is(err, driver.ErrNoAccessCode):
+		return StateNoAccessCode, err.Error() + "; put " + config.Line("access_code_file", "FILE") + " " + entry +
+			" (the code is on the printer's screen)", true
+	case errors.As(err, &trust) && errors.Is(err, driver.ErrNotTrusted):
+		return StateNotTrusted, "the certificate of printer " + serial + " is not trusted yet (sha256 " + trust.Presented +
+			"); trust it with " + hint.Command("ams", "--serial", serial, "--trust-new-cert", trust.Presented), true
+	case errors.As(err, &trust) && errors.Is(err, driver.ErrCertificateChanged):
+		return StateCertificateChanged, "printer " + serial + " presented a different certificate than before (sha256 " +
+			trust.Presented + "), so the access code was not sent. If you replaced or reset the printer, run " +
+			hint.Command("ams", "--serial", serial, "--repin"), true
+	case errors.Is(err, driver.ErrAccessRefused):
+		return StateAccessRefused, "printer " + serial + " refused the LAN access code; check the code on the printer's screen and put " +
+			config.Line("access_code_file", "FILE") + " " + entry, true
+	}
+	return "", "", false
+}
+
+// follow handles one session's events until it ends.
+func (w *Watcher) follow(ctx context.Context, sess driver.Session) error {
+	progress := make(chan progressItem, 1)
+	sender := make(chan struct{})
+	senderCtx, stop := context.WithCancel(ctx)
+	go func() { defer close(sender); w.sendProgress(senderCtx, progress) }()
+	defer func() { stop(); <-sender }()
+
+	ticker := time.NewTicker(w.tick)
+	defer ticker.Stop()
+	events := sess.Events()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case ev, ok := <-events:
+			if !ok {
+				return sess.Err()
+			}
+			if err := w.handle(ctx, ev, progress); err != nil {
+				return err
+			}
+		case <-ticker.C:
+			if err := w.timers(ctx, progress); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+func (w *Watcher) handle(ctx context.Context, ev driver.Event, progress chan progressItem) error {
+	w.trays, w.lastJob = ev.Trays, ev.Job
+	if ev.TraysChanged {
+		for _, t := range ev.Trays.Trays {
+			if t.State == driver.TrayEmpty {
+				w.emptied[t.Slot] = true
+			}
+		}
+		w.changedAt = ev.At
+	}
+	for _, e := range w.tracker.Observe(ev.Job, ev.At) {
+		logx.Infof("%s: print %s %s", w.printer.Serial, e.TaskID, e.State)
+		w.pending = append(w.pending, e)
+	}
+	w.savePending(ctx)
+	if ev.Snapshot {
+		if err := w.sync(ctx); err != nil {
+			return err
+		}
+	}
+	w.offerProgress(progress)
+	return nil
+}
+
+func (w *Watcher) timers(ctx context.Context, progress chan progressItem) error {
+	w.savePending(ctx)
+	w.offerProgress(progress)
+	now := w.deps.Now()
+	settled := !w.changedAt.IsZero() && w.changedAt.After(w.lastSync)
+	if (settled && now.Sub(w.changedAt) >= debounce) || now.Sub(w.lastSync) >= heartbeat {
+		return w.sync(ctx)
+	}
+	return nil
+}
+
+// savePending puts each new print event in the outbox before it is first
+// sent, then asks the outbox to send. An event the outbox cannot take is
+// sent from memory: a passing failure keeps it for later, a refusal drops
+// it.
+func (w *Watcher) savePending(ctx context.Context) {
+	if len(w.pending) == 0 {
+		return
+	}
+	saved := false
+	server, token := w.deps.Settings()
+	for len(w.pending) > 0 {
+		e := w.pending[0]
+		_, err := w.deps.Store.Put("event", w.printer.PrinterID+"/"+e.TaskID+"/"+e.State, http.MethodPost,
+			w.eventsPath(), e, server, label(e), w.printer.PrinterID+"/"+e.TaskID)
+		if err != nil {
+			break
+		}
+		w.pending = w.pending[1:]
+		saved = true
+	}
+	if saved && w.deps.Wake != nil {
+		w.deps.Wake()
+	}
+	now := w.deps.Now()
+	for len(w.pending) > 0 && !now.Before(w.sendHold) && token != "" {
+		e := w.pending[0]
+		_, answer, err := w.deps.Client.Do(ctx, http.MethodPost, server, w.eventsPath(), e, token)
+		var he *api.HTTPError
+		switch {
+		case err == nil:
+			if note, _ := answer["note"].(string); note != "" {
+				logx.Infof("%s: print %s: %s", w.printer.Serial, e.State, note)
+			}
+		case errors.As(err, &he) && he.Status == http.StatusTooManyRequests:
+			w.sendHold = now.Add(retryAfter(he))
+			return
+		case errors.As(err, &he) && (he.Status >= 500 || he.Status == http.StatusUnauthorized):
+			w.sendHold = now.Add(retryDelay)
+			logx.Warnf("%s: print event %s not delivered (%d); retrying", w.printer.Serial, e.State, he.Status)
+			return
+		case errors.As(err, &he):
+			logx.Warnf("%s: the server refused print event %s (%d)", w.printer.Serial, e.State, he.Status)
+		default:
+			w.sendHold = now.Add(retryDelay)
+			logx.Warnf("%s: print event %s not delivered (%v); retrying", w.printer.Serial, e.State, err)
+			return
+		}
+		w.pending = w.pending[1:]
+	}
+}
+
+func (w *Watcher) eventsPath() string { return "/v1/printers/" + w.printer.PrinterID + "/print-events" }
+
+func label(e JobEvent) string {
+	name := e.SubtaskName
+	if name == "" {
+		name = e.TaskID
+	}
+	return name + " " + e.State
+}
+
+// sync sends what every slot holds (POST /v1/printers/{id}/ams). The
+// report is never kept in the outbox: the next one says all of it again.
+func (w *Watcher) sync(ctx context.Context) error {
+	now := w.deps.Now()
+	server, token := w.deps.Settings()
+	if now.Before(w.syncHold) || token == "" || !w.trays.Complete {
+		return nil
+	}
+	trays := make([]driver.Tray, len(w.trays.Trays))
+	for i, t := range w.trays.Trays {
+		t.Reloaded = w.emptied[t.Slot] && t.State != driver.TrayEmpty
+		trays[i] = t
+	}
+	body := map[string]any{
+		"complete":    w.trays.Complete,
+		"trays":       trays,
+		"bridge":      map[string]string{"instance": w.deps.Instance, "host": w.deps.Host},
+		"observed_at": utc(now),
+	}
+	_, answer, err := w.deps.Client.Do(ctx, http.MethodPost, server, "/v1/printers/"+w.printer.PrinterID+"/ams", body, token)
+	var he *api.HTTPError
+	switch {
+	case err == nil:
+		w.lastSync = now
+		clear(w.emptied)
+		w.noteSlots(answer)
+	case errors.As(err, &he) && he.Status == http.StatusGone:
+		return errArchived
+	case errors.As(err, &he) && he.Status == http.StatusTooManyRequests:
+		w.syncHold = now.Add(retryAfter(he))
+	case errors.As(err, &he) && he.Status == http.StatusUnauthorized:
+		w.syncHold = now.Add(rejectedDelay)
+	case errors.As(err, &he) && he.Status < 500:
+		// Refused: trying again at once would be refused again.
+		logx.Warnf("%s: the server refused the tray report (%d)", w.printer.Serial, he.Status)
+		w.lastSync = now
+	default:
+		logx.Warnf("%s: tray report not delivered (%v); retrying in %s", w.printer.Serial, err, retryDelay)
+		w.syncHold = now.Add(retryDelay)
+	}
+	return nil
+}
+
+// noteSlots logs what the server did with each slot.
+func (w *Watcher) noteSlots(answer map[string]any) {
+	slots, _ := answer["slots"].([]any)
+	for _, s := range slots {
+		slot, _ := s.(map[string]any)
+		index, _ := slot["slot_index"].(float64)
+		switch slot["status"] {
+		case "auto_assigned":
+			logx.Infof("%s: slot %d matched automatically; undo on the printer page if it is wrong", w.printer.Serial, int(index)+1)
+		case "needs_confirmation":
+			logx.Infof("%s: slot %d: pick its spool on the printer page", w.printer.Serial, int(index)+1)
+		}
+	}
+}
+
+type progressItem struct {
+	key  string
+	body *Progress
+}
+
+// offerProgress hands a due report to the sender; it replaces one not yet
+// sent.
+func (w *Watcher) offerProgress(progress chan progressItem) {
+	job := w.lastJob
+	ready := job.Key != "" && job.Key == w.tracker.Active()
+	for _, e := range w.pending {
+		if e.TaskID == job.Key {
+			ready = false
+		}
+	}
+	w.mu.Lock()
+	body := w.pacer.due(job, ready, w.deps.Now())
+	w.mu.Unlock()
+	if body == nil {
+		return
+	}
+	select {
+	case <-progress:
+	default:
+	}
+	progress <- progressItem{key: job.Key, body: body}
+}
+
+// sendProgress sends reports one at a time, apart from the event loop, so
+// a slow server never holds up the printer's reports. A report that fails
+// is dropped: the next one says more.
+func (w *Watcher) sendProgress(ctx context.Context, progress chan progressItem) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case item := <-progress:
+			server, token := w.deps.Settings()
+			if token == "" {
+				continue
+			}
+			path := "/v1/printers/" + w.printer.PrinterID + "/jobs/" + api.QuoteSegment(item.key) + "/progress"
+			_, _, err := w.deps.Client.Do(ctx, http.MethodPut, server, path, item.body, token)
+			var he *api.HTTPError
+			w.mu.Lock()
+			switch {
+			case err == nil:
+			case errors.As(err, &he) && he.Status == http.StatusTooManyRequests:
+				w.pacer.hold(w.deps.Now().Add(retryAfter(he)))
+			case errors.As(err, &he) && he.Status == http.StatusConflict:
+				w.pacer.end(item.key)
+			default:
+				logx.Infof("%s: progress of job %s not sent (%v); dropped", w.printer.Serial, item.key, err)
+			}
+			w.mu.Unlock()
+		}
+	}
+}
+
+// retryAfter is a 429's Retry-After in seconds, or a minute.
+func retryAfter(he *api.HTTPError) time.Duration {
+	if he.Header != nil {
+		if n, err := strconv.Atoi(he.Header.Get("Retry-After")); err == nil && n > 0 {
+			return time.Duration(n) * time.Second
+		}
+	}
+	return defaultRetryAfter
+}
