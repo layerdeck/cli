@@ -1,0 +1,234 @@
+{
+ "steps": [
+  {
+   "complete": false,
+   "events": [],
+   "progress": null,
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [],
+   "progress": null,
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [
+    {
+     "gcode_file": "",
+     "mapping": [
+      1,
+      null
+     ],
+     "started_at": "2025-11-29T07:06:40Z",
+     "state": "started",
+     "subtask_name": "Clip A",
+     "task_id": "800000011"
+    }
+   ],
+   "progress": null,
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [],
+   "progress": {
+    "layer": 3,
+    "percent": 10,
+    "total_layers": 40
+   },
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [],
+   "progress": {
+    "layer": 3,
+    "percent": 10,
+    "total_layers": 40
+   },
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [],
+   "progress": {
+    "layer": 3,
+    "percent": 10,
+    "total_layers": 40
+   },
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [
+    {
+     "ended_at": "2025-11-30T10:56:20Z",
+     "gcode_file": "",
+     "mapping": [
+      1,
+      null
+     ],
+     "started_at": "2025-11-29T07:06:40Z",
+     "state": "completed",
+     "subtask_name": "Clip A",
+     "task_id": "800000011",
+     "trays_used": [
+      1
+     ]
+    }
+   ],
+   "progress": {
+    "layer": 40,
+    "percent": 100,
+    "total_layers": 40
+   },
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [
+    {
+     "gcode_file": "",
+     "started_at": "2025-11-29T08:06:40Z",
+     "state": "started",
+     "subtask_name": "Clip B",
+     "task_id": "800000012"
+    }
+   ],
+   "progress": null,
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [],
+   "progress": {
+    "layer": 2,
+    "percent": 5
+   },
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [
+    {
+     "ended_at": "2025-11-30T10:57:50Z",
+     "gcode_file": "",
+     "started_at": "2025-11-29T08:06:40Z",
+     "state": "completed",
+     "subtask_name": "Clip B",
+     "task_id": "800000012",
+     "trays_used": [
+      0
+     ]
+    }
+   ],
+   "progress": {
+    "layer": 30,
+    "percent": 100
+   },
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [],
+   "progress": {
+    "layer": 30,
+    "percent": 100
+   },
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [
+    {
+     "gcode_file": "",
+     "mapping": [
+      0,
+      2
+     ],
+     "started_at": "2025-11-29T09:06:40Z",
+     "state": "started",
+     "subtask_name": "Clip C",
+     "task_id": "800000013"
+    }
+   ],
+   "progress": null,
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [],
+   "progress": {
+    "layer": 8,
+    "percent": 20
+   },
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [],
+   "progress": {
+    "layer": 0,
+    "percent": 0
+   },
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [
+    {
+     "gcode_file": "",
+     "mapping": [
+      0,
+      2
+     ],
+     "started_at": "2025-11-29T10:06:40Z",
+     "state": "started",
+     "subtask_name": "Clip D",
+     "task_id": "800000014"
+    }
+   ],
+   "progress": {
+    "layer": 0,
+    "percent": 0
+   },
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [],
+   "progress": {
+    "layer": 1,
+    "percent": 3
+   },
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [
+    {
+     "ended_at": "2025-11-30T11:01:20Z",
+     "gcode_file": "",
+     "mapping": [
+      0,
+      2
+     ],
+     "started_at": "2025-11-29T10:06:40Z",
+     "state": "completed",
+     "subtask_name": "Clip D",
+     "task_id": "800000014",
+     "trays_used": [
+      0
+     ]
+    }
+   ],
+   "progress": {
+    "layer": 50,
+    "percent": 100
+   },
+   "trays": []
+  }
+ ]
+}

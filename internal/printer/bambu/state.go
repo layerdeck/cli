@@ -48,10 +48,13 @@ type State struct {
 	models    map[int]string
 	job       map[string]any
 	complete  bool
-	// wasActive and dropLegacy drop ams_mapping, which older firmware sends
-	// once as a job starts, after the report that ended that job, so it is
-	// never read as the next job's.
-	wasActive, dropLegacy bool
+	// active is the key of the job last seen on the printer, as Python's
+	// PrintTracker keeps it: a report in a state it does not know leaves it,
+	// IDLE and the job's end clear it. dropLegacy drops ams_mapping, which
+	// older firmware sends once as a job starts, after the report that ended
+	// that job (its key, or no key), so it is never read as the next job's.
+	active     string
+	dropLegacy bool
 }
 
 // NewState is an empty State.
@@ -104,12 +107,23 @@ func (s *State) Apply(msg map[string]any) bool {
 		}
 		s.mergeAMS(ams)
 	}
-	phase := phaseOf(s.job)
-	if phase.Ended() && s.wasActive {
-		s.dropLegacy = true
-	}
-	s.wasActive = phase.Active() && jobKey(s.job) != ""
+	s.followActive()
 	return s.snapshotKey() != before
+}
+
+// followActive is PrintTracker.observe's view of the active job, which
+// decides when ams_mapping is dropped.
+func (s *State) followActive() {
+	phase, key := phaseOf(s.job), jobKey(s.job)
+	switch {
+	case phase.Active() && key != "":
+		s.active = key
+	case phase.Ended() && s.active != "" && (key == s.active || key == ""):
+		s.active = ""
+		s.dropLegacy = true
+	case phase == driver.PhaseIdle:
+		s.active = ""
+	}
 }
 
 func (s *State) mergeAMS(ams map[string]any) {
