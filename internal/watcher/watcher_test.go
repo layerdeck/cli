@@ -1,6 +1,7 @@
 package watcher
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/layerdeck/cli/internal/api"
 	"github.com/layerdeck/cli/internal/config"
+	"github.com/layerdeck/cli/internal/logx"
 	"github.com/layerdeck/cli/internal/netx"
 	"github.com/layerdeck/cli/internal/outbox"
 	"github.com/layerdeck/cli/internal/printer/driver"
@@ -658,7 +660,10 @@ func TestAFixedAccessCodeFileWakesAStuckWatcher(t *testing.T) {
 		r := newRig(t, p)
 		r.drv.refuse = "11111111"
 		r.run()
-		r.state(StateAccessRefused)
+		if detail := r.state(StateAccessRefused); !strings.Contains(detail, "write it to "+file) ||
+			strings.Contains(detail, `"access_code_file": "FILE"`) {
+			t.Fatalf("detail = %q", detail)
+		}
 		time.Sleep(50 * time.Millisecond)
 		if n := r.drv.connected(); n != 1 {
 			t.Fatalf("%d connects before the code changed", n)
@@ -680,7 +685,10 @@ func TestAFixedAccessCodeFileWakesAStuckWatcher(t *testing.T) {
 		p, file := codeFile(t)
 		r := newRig(t, p)
 		r.run()
-		if detail := r.state(StateNoAccessCode); !strings.Contains(detail, `"access_code_file": "FILE"`) {
+		// The entry names a file already: the fix is that file, not a new line.
+		if detail := r.state(StateNoAccessCode); !strings.Contains(detail, "write the code from the printer's screen to "+file) ||
+			!strings.Contains(detail, "create the file") || !strings.Contains(detail, "printer 01P00A000000001") ||
+			strings.Contains(detail, `"access_code_file": "FILE"`) {
 			t.Fatalf("detail = %q", detail)
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -697,6 +705,40 @@ func TestAFixedAccessCodeFileWakesAStuckWatcher(t *testing.T) {
 			t.Fatalf("Run = %v", err)
 		}
 	})
+}
+
+// An empty access_code_file is named too: it is the file to fix.
+func TestAnEmptyAccessCodeFileIsNamed(t *testing.T) {
+	p := printerConfig()
+	p.AccessCode = ""
+	p.AccessCodeFile = filepath.Join(t.TempDir(), "access-code")
+	writeCode(t, p.AccessCodeFile, "")
+	r := newRig(t, p)
+	r.run()
+	if detail := r.state(StateNoAccessCode); !strings.Contains(detail, "write the code from the printer's screen to "+p.AccessCodeFile) ||
+		!strings.Contains(detail, "printer 01P00A000000001") {
+		t.Fatalf("detail = %q", detail)
+	}
+}
+
+// The log says what a stuck watcher waits for once: every detail names the
+// printer already.
+func TestAStuckWatcherLogsItsDetailOnce(t *testing.T) {
+	var logs bytes.Buffer
+	t.Cleanup(logx.SetOutput(&logs))
+	r := newRig(t, printerConfig())
+	r.drv.errs = []error{driver.ErrAccessRefused}
+	r.run()
+	detail := r.state(StateAccessRefused)
+	if err := r.stop(); err != nil {
+		t.Fatalf("Run = %v", err)
+	}
+	if !strings.Contains(logs.String(), " WARNING "+detail+"\n") {
+		t.Fatalf("log:\n%s\nwant the line %q", logs.String(), detail)
+	}
+	if strings.Contains(logs.String(), "12345678") {
+		t.Fatal("the log shows the access code")
+	}
 }
 
 // failure is an answer that holds the next send, and for how long.

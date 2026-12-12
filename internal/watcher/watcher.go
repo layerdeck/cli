@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"strconv"
 	"sync"
@@ -158,7 +159,7 @@ func (w *Watcher) Run(ctx context.Context, report func(state, detail string)) er
 			return nil
 		}
 		if state, detail, stuck := w.stuck(err); stuck {
-			logx.Warnf("%s: %s", w.printer.Serial, detail)
+			logx.Warnf("%s", detail)
 			report(state, detail)
 			if (state == StateNoAccessCode || state == StateAccessRefused) && w.codeChanges(ctx) {
 				logx.Infof("%s: the access code changed; connecting again", w.printer.Serial)
@@ -223,8 +224,7 @@ func (w *Watcher) stuck(err error) (state, detail string, ok bool) {
 	case errors.Is(err, driver.ErrNoAddress):
 		return StateNoAddress, "no address for printer " + serial + "; put " + config.Line("ip", "ADDRESS") + " " + entry, true
 	case errors.Is(err, driver.ErrNoAccessCode):
-		return StateNoAccessCode, err.Error() + "; put " + config.Line("access_code_file", "FILE") + " " + entry +
-			" (the code is on the printer's screen)", true
+		return StateNoAccessCode, w.noAccessCode(err, entry), true
 	case errors.As(err, &trust) && errors.Is(err, driver.ErrNotTrusted):
 		return StateNotTrusted, "the certificate of printer " + serial + " is not trusted yet (sha256 " + trust.Presented +
 			"); trust it with " + hint.Command("ams", "--serial", serial, "--trust-new-cert", trust.Presented), true
@@ -233,10 +233,30 @@ func (w *Watcher) stuck(err error) (state, detail string, ok bool) {
 			trust.Presented + "), so the access code was not sent. If you replaced or reset the printer, run " +
 			hint.Command("ams", "--serial", serial, "--repin"), true
 	case errors.Is(err, driver.ErrAccessRefused):
-		return StateAccessRefused, "printer " + serial + " refused the LAN access code; check the code on the printer's screen and put " +
-			config.Line("access_code_file", "FILE") + " " + entry, true
+		fix := "put " + config.Line("access_code_file", "FILE") + " " + entry
+		if file := w.printer.AccessCodeFile; file != "" {
+			fix = "write it to " + config.SecretPath(file)
+		}
+		return StateAccessRefused, "printer " + serial + " refused the LAN access code; check the code on the printer's screen and " + fix, true
 	}
 	return "", "", false
+}
+
+// noAccessCode is the detail for a missing access code. An entry that names
+// an access_code_file is fixed in that file; one with neither is given the
+// line to add. The code is never in it.
+func (w *Watcher) noAccessCode(err error, entry string) string {
+	head := "no LAN access code for printer " + w.printer.Serial
+	file := w.printer.AccessCodeFile
+	if file == "" {
+		return head + "; put " + config.Line("access_code_file", "FILE") + " " + entry + " (the code is on the printer's screen)"
+	}
+	path := config.SecretPath(file)
+	if pe := (*fs.PathError)(nil); errors.As(err, &pe) {
+		return head + ": cannot read " + path + " (" + pe.Err.Error() + "); create the file or make it readable, " +
+			"and write the code from the printer's screen to " + path
+	}
+	return head + ": " + path + " is empty; write the code from the printer's screen to " + path
 }
 
 // follow handles one session's events until it ends.
