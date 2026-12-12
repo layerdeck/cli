@@ -65,7 +65,10 @@ func (t *Tracker) Observe(job driver.Job, now time.Time) []JobEvent {
 		if t.mark(job.Key, "started") {
 			events = append(events, t.event("started", job, now))
 		}
-	case job.Phase.Ended() && t.active != nil && (t.active.key == job.Key || job.Key == ""):
+	// An end ends the active job only under its key, as in Python (whose
+	// `active["key"] in (key, None)` cannot match None: an active key is
+	// never empty). An end with no key ends nothing.
+	case job.Phase.Ended() && t.active != nil && t.active.key == job.Key:
 		t.follow(job, false)
 		if job.PrintError == driver.CancelledError {
 			t.active.cancelled = true

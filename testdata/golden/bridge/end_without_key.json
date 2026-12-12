@@ -1,0 +1,122 @@
+{
+ "steps": [
+  {
+   "complete": false,
+   "events": [],
+   "progress": null,
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [],
+   "progress": null,
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [
+    {
+     "gcode_file": "",
+     "mapping": [
+      2,
+      0
+     ],
+     "started_at": "2025-11-30T10:54:20Z",
+     "state": "started",
+     "subtask_name": "Hook",
+     "task_id": "800000021"
+    }
+   ],
+   "progress": null,
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [],
+   "progress": {
+    "layer": 4,
+    "percent": 15
+   },
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [],
+   "progress": {
+    "layer": 60,
+    "percent": 100
+   },
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [],
+   "progress": {
+    "layer": 60,
+    "percent": 100
+   },
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [
+    {
+     "gcode_file": "",
+     "mapping": [
+      2,
+      0
+     ],
+     "started_at": "2025-11-30T10:56:20Z",
+     "state": "started",
+     "subtask_name": "Hook 2",
+     "task_id": "800000022"
+    }
+   ],
+   "progress": null,
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [],
+   "progress": {
+    "layer": 1,
+    "percent": 2
+   },
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [],
+   "progress": {
+    "layer": 0,
+    "percent": 0
+   },
+   "trays": []
+  },
+  {
+   "complete": false,
+   "events": [
+    {
+     "ended_at": "2025-11-30T10:57:50Z",
+     "failure_layer": 1,
+     "failure_percent": 2,
+     "gcode_file": "",
+     "mapping": [
+      2,
+      0
+     ],
+     "print_error": 117473,
+     "started_at": "2025-11-30T10:56:20Z",
+     "state": "failed",
+     "subtask_name": "Hook 2",
+     "task_id": "800000022",
+     "trays_used": [
+      0
+     ]
+    }
+   ],
+   "progress": null,
+   "trays": []
+  }
+ ]
+}

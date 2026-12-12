@@ -1,0 +1,89 @@
+[
+ {
+  "print": {
+   "command": "push_status",
+   "gcode_state": "IDLE",
+   "task_id": "0",
+   "print_error": 0
+  }
+ },
+ {
+  "print": {
+   "command": "project_file",
+   "ams_mapping": [
+    2,
+    0
+   ]
+  }
+ },
+ {
+  "print": {
+   "command": "push_status",
+   "gcode_state": "PREPARE",
+   "task_id": "800000021",
+   "subtask_name": "Hook"
+  }
+ },
+ {
+  "print": {
+   "command": "push_status",
+   "gcode_state": "RUNNING",
+   "layer_num": 4,
+   "mc_percent": 15,
+   "ams": {
+    "tray_now": "2"
+   }
+  }
+ },
+ {
+  "print": {
+   "command": "push_status",
+   "gcode_state": "FINISH",
+   "task_id": "0",
+   "layer_num": 60,
+   "mc_percent": 100
+  }
+ },
+ {
+  "print": {
+   "command": "push_status",
+   "gcode_state": "IDLE"
+  }
+ },
+ {
+  "print": {
+   "command": "push_status",
+   "gcode_state": "PREPARE",
+   "task_id": "800000022",
+   "subtask_name": "Hook 2"
+  }
+ },
+ {
+  "print": {
+   "command": "push_status",
+   "gcode_state": "RUNNING",
+   "layer_num": 1,
+   "mc_percent": 2,
+   "ams": {
+    "tray_now": "0"
+   }
+  }
+ },
+ {
+  "print": {
+   "command": "push_status",
+   "gcode_state": "FAILED",
+   "task_id": "",
+   "print_error": 117473,
+   "layer_num": 0,
+   "mc_percent": 0
+  }
+ },
+ {
+  "print": {
+   "command": "push_status",
+   "gcode_state": "FAILED",
+   "task_id": "800000022"
+  }
+ }
+]

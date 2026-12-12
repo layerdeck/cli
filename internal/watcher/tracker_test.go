@@ -28,6 +28,22 @@ func TestAJobIsReportedOnceAcrossReconnects(t *testing.T) {
 	}
 }
 
+// An end with no key is not the active job's end: Python ends a job only
+// under its own key.
+func TestAnEndWithoutAKeyEndsNothing(t *testing.T) {
+	var tr Tracker
+	now := time.Unix(1764500000, 0)
+	tr.Observe(driver.Job{Phase: driver.PhaseRunning, Key: "42", StartedAt: now}, now)
+	for _, phase := range []driver.Phase{driver.PhaseFinished, driver.PhaseFailed} {
+		if got := tr.Observe(driver.Job{Phase: phase}, now); len(got) != 0 || tr.Active() != "42" {
+			t.Fatalf("%s with no key = %+v, active %q", phase, got, tr.Active())
+		}
+	}
+	if got := tr.Observe(driver.Job{Phase: driver.PhaseFailed, Key: "42"}, now); len(got) != 1 || got[0].State != "failed" {
+		t.Fatalf("the keyed end = %+v", got)
+	}
+}
+
 func TestIdleWithoutAnEndReportsNothing(t *testing.T) {
 	var tr Tracker
 	now := time.Unix(1764500000, 0)

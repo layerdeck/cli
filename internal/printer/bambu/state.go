@@ -52,7 +52,8 @@ type State struct {
 	// PrintTracker keeps it: a report in a state it does not know leaves it,
 	// IDLE and the job's end clear it. dropLegacy drops ams_mapping, which
 	// older firmware sends once as a job starts, after the report that ended
-	// that job (its key, or no key), so it is never read as the next job's.
+	// that job (under its own key: an end with no key ends nothing), so it is
+	// never read as the next job's.
 	active     string
 	dropLegacy bool
 }
@@ -118,7 +119,7 @@ func (s *State) followActive() {
 	switch {
 	case phase.Active() && key != "":
 		s.active = key
-	case phase.Ended() && s.active != "" && (key == s.active || key == ""):
+	case phase.Ended() && s.active != "" && key == s.active:
 		s.active = ""
 		s.dropLegacy = true
 	case phase == driver.PhaseIdle:
