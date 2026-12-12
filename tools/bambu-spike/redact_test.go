@@ -202,3 +202,31 @@ func TestSerialIsRedactedWhateverItsCase(t *testing.T) {
 		t.Errorf("no serial: %q", got)
 	}
 }
+
+func TestAReportBlanksCloudIdsAndACaptureKeepsThem(t *testing.T) {
+	doc := []byte(`{"print":{"model_id":"US3e52a274cf0049","design_id":12345,"project_id":"0","profile_id":"77","task_id":"6604"}}`)
+	got, err := redactReport(doc, "", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := decode(t, got).(map[string]any)["print"].(map[string]any)
+	if p["model_id"] != "CLOUD-1" || p["design_id"] != "CLOUD-2" {
+		t.Fatalf("cloud ids survived: %s", got)
+	}
+	// None is not an id; the printer's own counters are not cloud ids.
+	if p["project_id"] != "0" || p["profile_id"] != "77" || p["task_id"] != "6604" {
+		t.Fatalf("got %s", got)
+	}
+	list := decode(t, got).(map[string]any)["redacted"].([]any)
+	if len(list) != len(redactedList)+1 || list[len(list)-1] != cloudNote {
+		t.Fatalf("redacted = %v, want redactedList and the cloud note", list)
+	}
+
+	capture, err := redactDocument(doc, "", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(capture), `"model_id":"US3e52a274cf0049"`) {
+		t.Fatalf("a capture keeps Python's redaction, cloud ids included: %s", capture)
+	}
+}

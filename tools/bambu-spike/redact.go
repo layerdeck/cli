@@ -26,6 +26,15 @@ var redactKeys = map[string]string{
 
 var redactHexKeys = map[string]bool{"tag_uid": true, "tray_uuid": true}
 
+// cloudKeys are the Bambu cloud ids a spike report also blanks, beyond
+// Python's capture redaction: a model or design id names what the owner
+// printed, and a report is meant to be published. "0" and "" (none) are kept.
+// A capture keeps them, as Python's does, so it reads the same.
+var cloudKeys = map[string]string{"model_id": "CLOUD", "design_id": "CLOUD", "project_id": "CLOUD"}
+
+// cloudNote is the line a report adds to its "redacted" list.
+const cloudNote = `the cloud ids in "model_id", "design_id" and "project_id" as "CLOUD-n" (a report only; "0" and empty are kept)`
+
 // redactedList is written into every redacted file as its "redacted" list,
 // word for word as Python's REDACTED.
 var redactedList = []string{
@@ -42,6 +51,7 @@ type redactor struct {
 	serial, accessCode string
 	ips                []string // the configured addresses, longest first
 	keep               map[string]bool
+	extra              map[string]string // more keys to redact, by kind (cloudKeys)
 	seen               map[[2]string]string
 	counts             map[string]int
 }
@@ -171,6 +181,11 @@ func (r *redactor) str(key, s string) string {
 			return s
 		}
 		return r.placeholder(kind, s)
+	case r.extra[key] != "":
+		if v := strings.TrimSpace(s); v == "" || v == "0" {
+			return s
+		}
+		return r.placeholder(r.extra[key], s)
 	case r.keep[key]:
 		return s
 	}
@@ -297,9 +312,13 @@ func (r *redactor) value(dec *json.Decoder, out *bytes.Buffer, key string, depth
 		// Python redacts an int under a named key, never a float.
 		kind, named := redactKeys[key]
 		n, isInt := new(big.Int).SetString(string(t), 10)
-		if named && isInt {
+		extra := r.extra[key]
+		switch {
+		case named && isInt:
 			writeString(out, r.placeholder(kind, n.String()))
-		} else {
+		case extra != "" && isInt && n.Sign() != 0:
+			writeString(out, r.placeholder(extra, n.String()))
+		default:
 			out.WriteString(string(t))
 		}
 	case bool:
@@ -321,14 +340,26 @@ func writeString(out *bytes.Buffer, s string) {
 // Python's redact() does. Values under the keep keys are left as they are
 // (the spike report keeps firmware versions; a capture keeps none).
 func redactDocument(doc []byte, serial string, ips []string, accessCode string, keep ...string) ([]byte, error) {
-	out, err := newRedactor(serial, ips, accessCode, keep...).redactJSON(doc)
+	return redactWith(newRedactor(serial, ips, accessCode, keep...), doc, redactedList)
+}
+
+// redactReport redacts a spike report: as redactDocument, and the cloud ids
+// too (cloudKeys), with a "redacted" list that says so.
+func redactReport(doc []byte, serial string, ips []string, accessCode string, keep ...string) ([]byte, error) {
+	r := newRedactor(serial, ips, accessCode, keep...)
+	r.extra = cloudKeys
+	return redactWith(r, doc, append(append([]string{}, redactedList...), cloudNote))
+}
+
+func redactWith(r *redactor, doc []byte, notes []string) ([]byte, error) {
+	out, err := r.redactJSON(doc)
 	if err != nil {
 		return nil, err
 	}
 	if len(out) < 2 || out[0] != '{' {
 		return nil, errors.New("redact: the document is not a JSON object")
 	}
-	list, err := json.Marshal(redactedList)
+	list, err := json.Marshal(notes)
 	if err != nil {
 		return nil, err
 	}

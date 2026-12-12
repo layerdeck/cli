@@ -19,7 +19,7 @@ const reportFormat = "layerdeck-bambu-spike"
 
 // reportKeep are the keys whose values the report keeps as they are: the
 // firmware versions it exists to record (Decision 4).
-var reportKeep = []string{"sw_ver", "hw_ver"}
+var reportKeep = []string{"sw_ver", "hw_ver", "loader_ver"}
 
 type report struct {
 	Format     string          `json:"format"`
@@ -59,7 +59,7 @@ func writeReport(path string, r report, t target) (report, error) {
 	if err != nil {
 		return report{}, err
 	}
-	red, err := redactDocument(raw, t.Serial, []string{t.Host}, t.AccessCode, reportKeep...)
+	red, err := redactReport(raw, t.Serial, []string{t.Host}, t.AccessCode, reportKeep...)
 	if err != nil {
 		return report{}, err
 	}

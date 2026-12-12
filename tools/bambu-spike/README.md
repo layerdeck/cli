@@ -68,4 +68,6 @@ The report and the capture are redacted the way the Python bridge redacts a capt
 - job names;
 - RFID tag ids.
 
-The report keeps firmware versions (`sw_ver`, `hw_ver`) and only the first 16 hex digits of each certificate fingerprint. Folder listings appear as counts by file type for each folder path, never as file names (a folder path is the printer firmware's own). Both files are written with mode 0600; read one before you share it.
+The report also replaces the Bambu cloud ids `model_id`, `design_id` and `project_id` (a model or design id names what you printed), unless they are `0` or empty. The capture keeps them, as Python's does.
+
+The report keeps firmware versions (`sw_ver`, `hw_ver`, `loader_ver`; a version such as `00.00.00.04` would otherwise read as an IP address) and only the first 16 hex digits of each certificate fingerprint. Folder listings appear as counts by file type for each folder path, never as file names (a folder path is the printer firmware's own). Both files are written with mode 0600; read one before you share it.
