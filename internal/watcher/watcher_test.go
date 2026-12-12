@@ -555,8 +555,10 @@ func TestAProblemOnlyAPersonCanFixWaitsForASettingsChange(t *testing.T) {
 		{&driver.TrustError{Err: driver.ErrNotTrusted, Presented: "abc123"}, StateNotTrusted, "ams --serial 01P00A000000001 --trust-new-cert abc123"},
 		{&driver.TrustError{Err: driver.ErrCertificateChanged, Presented: "abc123"}, StateCertificateChanged, "ams --serial 01P00A000000001 --repin"},
 		{driver.ErrAccessRefused, StateAccessRefused, `"access_code_file": "FILE"`},
-		{fmt.Errorf("%w for printer 01P00A000000001: its certificate names \"X\", not serial 01P00A000000001", driver.ErrCAFile),
-			StateCAFile, `not serial 01P00A000000001; check that the file holds the CA certificate (PEM) that signed the certificate of printer 01P00A000000001, or name another with "ca_file": "FILE" in the entry of printer 01P00A000000001 in `},
+		{fmt.Errorf("%w for printer 01P00A000000001: its certificate is not signed by ca.pem", driver.ErrCAFile),
+			StateCAFile, `not signed by ca.pem; check that the file holds the CA certificate (PEM) that signed the certificate of printer 01P00A000000001, or name another with "ca_file": "FILE" in the entry of printer 01P00A000000001 in `},
+		{fmt.Errorf("%w: the certificate at 192.168.1.110 names \"X\", not serial 01P00A000000001", driver.ErrWrongPrinter),
+			StateWrongPrinter, `not serial 01P00A000000001; put the address of printer 01P00A000000001 as "ip": "ADDRESS" in the entry of printer 01P00A000000001 in `},
 	} {
 		t.Run(c.state, func(t *testing.T) {
 			r := newRig(t, printerConfig())
@@ -565,6 +567,9 @@ func TestAProblemOnlyAPersonCanFixWaitsForASettingsChange(t *testing.T) {
 			detail := r.state(c.state)
 			if !strings.Contains(detail, c.fix) || strings.Contains(detail, "12345678") {
 				t.Fatalf("detail = %q, want the fix %q and never the access code", detail, c.fix)
+			}
+			if c.state == StateWrongPrinter && strings.Contains(detail, "ca_file") {
+				t.Fatalf("detail = %q: the CA file is not what is wrong", detail)
 			}
 			time.Sleep(50 * time.Millisecond)
 			if n := r.drv.connected(); n != 1 {

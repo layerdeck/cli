@@ -214,10 +214,13 @@ func TestACAFileReplacesThePin(t *testing.T) {
 	p.CertSHA256, p.CAFile = "", ca
 	next(t, connect(t, d, p))
 
+	// Signed by the CA, but another printer's: the address or the serial is
+	// wrong, not the CA file.
 	p.Serial = "OTHER0000000001"
 	_, err := d.Connect(t.Context(), p)
-	if !errors.Is(err, driver.ErrCAFile) || !driver.NeedsPerson(err) || !strings.Contains(err.Error(), "not serial OTHER0000000001") {
-		t.Fatalf("Connect with another serial = %v, want ErrCAFile", err)
+	if !errors.Is(err, driver.ErrWrongPrinter) || !errors.Is(err, driver.ErrCAFile) || !driver.NeedsPerson(err) ||
+		!strings.Contains(err.Error(), "not serial OTHER0000000001") {
+		t.Fatalf("Connect with another serial = %v, want ErrWrongPrinter", err)
 	}
 	if strings.Contains(err.Error(), p.AccessCode) {
 		t.Fatalf("the error shows the access code: %v", err)
@@ -263,8 +266,8 @@ func TestABadCAFileNeedsAPerson(t *testing.T) {
 			q := p
 			q.CertSHA256, q.CAFile = "", c.file
 			_, err := d.Connect(t.Context(), q)
-			if !errors.Is(err, driver.ErrCAFile) || !driver.NeedsPerson(err) {
-				t.Fatalf("Connect = %v, want ErrCAFile", err)
+			if !errors.Is(err, driver.ErrCAFile) || errors.Is(err, driver.ErrWrongPrinter) || !driver.NeedsPerson(err) {
+				t.Fatalf("Connect = %v, want ErrCAFile, not ErrWrongPrinter", err)
 			}
 			if !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "printer "+p.Serial) ||
 				strings.Contains(err.Error(), p.AccessCode) {

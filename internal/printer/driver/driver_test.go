@@ -12,6 +12,7 @@ func TestOnlySettingsErrorsNeedAPerson(t *testing.T) {
 		&TrustError{Err: ErrNotTrusted, Presented: "ab"},
 		fmt.Errorf("connect: %w", &TrustError{Err: ErrCertificateChanged, Presented: "ab"}),
 		fmt.Errorf("%w for printer SN: cannot read ca.pem", ErrCAFile),
+		fmt.Errorf("%w: the certificate at 192.168.1.110 names \"X\", not serial SN", ErrWrongPrinter),
 	} {
 		if !NeedsPerson(err) {
 			t.Errorf("NeedsPerson(%v) = false", err)

@@ -188,10 +188,19 @@ var (
 	// no PEM certificate, or the certificate presented is not signed by it
 	// or does not name the printer's serial. The access code was not sent.
 	ErrCAFile = errors.New("the CA file check failed")
+	// ErrWrongPrinter: the certificate presented is signed by the CA file
+	// but names another serial, so the address reaches another printer or
+	// the serial is wrong. It is an ErrCAFile too.
+	ErrWrongPrinter error = wrongPrinter{}
 	// ErrResnapshot ends a session on purpose, for a fresh full report: a
 	// change report never says that a unit was unplugged.
 	ErrResnapshot = errors.New("time for a fresh full report")
 )
+
+type wrongPrinter struct{}
+
+func (wrongPrinter) Error() string { return "another printer answers at the address" }
+func (wrongPrinter) Unwrap() error { return ErrCAFile }
 
 // TrustError says which certificate was presented, for the fix: trusting it
 // takes its fingerprint.

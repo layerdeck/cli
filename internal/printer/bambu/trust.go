@@ -81,8 +81,8 @@ func (t *trust) config(p driver.Printer, pin string) (*tls.Config, error) {
 					driver.ErrCAFile, p.Serial, p.CAFile, err))
 			}
 			if leaf.Subject.CommonName != p.Serial {
-				return t.refuse(fmt.Errorf("%w for printer %s: its certificate names %q, not serial %s",
-					driver.ErrCAFile, p.Serial, leaf.Subject.CommonName, p.Serial))
+				return t.refuse(fmt.Errorf("%w: the certificate at %s names %q, not serial %s",
+					driver.ErrWrongPrinter, p.Address, leaf.Subject.CommonName, p.Serial))
 			}
 			return nil
 		}

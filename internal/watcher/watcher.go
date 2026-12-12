@@ -60,6 +60,7 @@ const (
 	StateCertificateChanged = "certificate_changed"
 	StateAccessRefused      = "access_refused"
 	StateCAFile             = "ca_file"
+	StateWrongPrinter       = "wrong_printer"
 	StateArchived           = "archived"
 )
 
@@ -140,11 +141,12 @@ func (w *Watcher) Fingerprint() string {
 // Run follows the printer until ctx ends. A connection that fails returns
 // its error, and the daemon starts Run again after a backoff. A problem only
 // a person can fix (no address, an untrusted or changed certificate, a CA
-// file that cannot be used, a refused access code, an archived printer) is
-// reported and Run waits for ctx: a settings change restarts it. A missing
-// or refused access code, or a CA file that cannot be used, also ends the
-// wait when what access_code_file or ca_file holds changes, as the fix may
-// be made in that file, which the settings only name.
+// file that cannot be used, another printer at the address, a refused
+// access code, an archived printer) is reported and Run waits for ctx: a
+// settings change restarts it. A missing or refused access code, or a CA
+// file that cannot be used, also ends the wait when what access_code_file
+// or ca_file holds changes, as the fix may be made in that file, which the
+// settings only name.
 func (w *Watcher) Run(ctx context.Context, report func(state, detail string)) error {
 	for {
 		p, err := w.driverPrinter()
@@ -261,6 +263,10 @@ func (w *Watcher) stuck(err error) (state, detail string, ok bool) {
 		return StateCertificateChanged, "printer " + serial + " presented a different certificate than before (sha256 " +
 			trust.Presented + "), so the access code was not sent. If you replaced or reset the printer, run " +
 			hint.Command("ams", "--serial", serial, "--repin"), true
+	case errors.Is(err, driver.ErrWrongPrinter):
+		// The CA file is fine: the address or the serial is not.
+		return StateWrongPrinter, err.Error() + "; put the address of printer " + serial + " as " + config.Line("ip", "ADDRESS") +
+			" " + entry + ", or, if the printer at that address is the one you mean, its serial as " + config.Line("serial", "SERIAL"), true
 	case errors.Is(err, driver.ErrCAFile):
 		return StateCAFile, err.Error() + "; check that the file holds the CA certificate (PEM) that signed the certificate of printer " +
 			serial + ", or name another with " + config.Line("ca_file", "FILE") + " " + entry, true
