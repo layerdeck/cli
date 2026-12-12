@@ -236,7 +236,8 @@ func (s *session) run(d *Driver, model string) {
 	}
 }
 
-// clientID is a fresh MQTT client id, as Python's "layerdeck-ams-<8 hex>".
+// clientID is a fresh MQTT client id, "layerdeck-<8 hex>" (Python's is
+// "layerdeck-ams-<8 hex>").
 func clientID() string {
 	b := make([]byte, 4)
 	_, _ = rand.Read(b)

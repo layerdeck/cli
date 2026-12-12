@@ -13,6 +13,10 @@ const (
 	maxTraysUsed = 64
 	// maxRemembered is how many jobs the tracker remembers reporting.
 	maxRemembered = 50
+	// maxMapping is the server's limit on a print event's mapping
+	// (docs/contracts/print-events.md): the slicer's filaments past it are
+	// not sent.
+	maxMapping = 64
 )
 
 // JobEvent is one body of POST /v1/printers/{id}/print-events
@@ -162,7 +166,7 @@ func (t *Tracker) event(state string, job driver.Job, now time.Time) JobEvent {
 		e.PrintError = job.PrintError
 	}
 	if a.mapping != nil {
-		e.Mapping = a.mapping[:min(len(a.mapping), 64)]
+		e.Mapping = a.mapping[:min(len(a.mapping), maxMapping)]
 	}
 	if len(a.trays) > 0 {
 		e.TraysUsed = append([]int(nil), a.trays...)

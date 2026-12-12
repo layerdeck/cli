@@ -150,6 +150,9 @@ func TestAChangeReportBecomesAnEvent(t *testing.T) {
 	if ev.Snapshot || ev.Job.Phase != driver.PhaseRunning || ev.Job.Key != "612345678" {
 		t.Fatalf("event = %+v", ev)
 	}
+	if ev.Job.Percent == nil || ev.Job.Tray == nil {
+		t.Fatalf("job = %+v, want a percent and a tray", ev.Job)
+	}
 	if *ev.Job.Percent != 12 || *ev.Job.Tray != 1 || !ev.Job.StartedAt.Equal(time.Unix(1764324000, 0)) {
 		t.Fatalf("job = %+v", ev.Job)
 	}
@@ -373,6 +376,9 @@ func TestCloseEndsTheSessionQuietly(t *testing.T) {
 	_ = s.Close()
 	if _, ok := <-s.Events(); ok {
 		t.Fatal("an event after Close")
+	}
+	if err := s.Err(); err != nil {
+		t.Fatalf("Err = %v after Close, want nil", err)
 	}
 }
 

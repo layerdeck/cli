@@ -156,7 +156,8 @@ type Session interface {
 	// Err is why Events was closed: ErrResnapshot, a lost connection, or
 	// nil after Close.
 	Err() error
-	// Close ends the connection. It is safe to call twice.
+	// Close ends the connection. It is safe to call twice. After it
+	// returns, Events is closed: the next receive sees it closed.
 	Close() error
 }
 
