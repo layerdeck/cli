@@ -121,7 +121,8 @@ type Event struct {
 type Printer struct {
 	Serial, Address, AccessCode string
 	// CertSHA256 is the pinned certificate fingerprint (hex), "" when none
-	// is trusted yet. CAFile, when set, replaces pinning.
+	// is trusted yet. CAFile, when set, replaces pinning; "~/" in it is the
+	// home folder, as in access_code_file.
 	CertSHA256, FTPSCertSHA256, CAFile string
 	// AMSModel names an AMS unit the printer does not name itself.
 	AMSModel string
@@ -157,7 +158,8 @@ type Session interface {
 	// nil after Close.
 	Err() error
 	// Close ends the connection. It is safe to call twice. After it
-	// returns, Events is closed: the next receive sees it closed.
+	// returns, Events is closed; events already queued may still be
+	// received.
 	Close() error
 }
 

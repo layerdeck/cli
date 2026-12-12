@@ -7,11 +7,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"strings"
 	"sync"
 
 	"github.com/layerdeck/bambu-mqtt"
+	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/printer/driver"
 )
 
@@ -53,14 +55,19 @@ func (t *trust) config(p driver.Printer, pin string) (*tls.Config, error) {
 	cfg := bambu.DefaultTLSConfig()
 	cfg.ServerName = p.Serial
 	var roots *x509.CertPool
+	caFile := config.SecretPath(p.CAFile) // "~/" as in access_code_file
 	if p.CAFile != "" {
-		pem, err := os.ReadFile(p.CAFile)
+		pem, err := os.ReadFile(caFile)
 		if err != nil {
-			return nil, fmt.Errorf("%w for printer %s: cannot read %s: %w", driver.ErrCAFile, p.Serial, p.CAFile, err)
+			// The path is in the message once: a PathError would repeat it.
+			if pe := (*fs.PathError)(nil); errors.As(err, &pe) {
+				err = pe.Err
+			}
+			return nil, fmt.Errorf("%w for printer %s: cannot read %s: %w", driver.ErrCAFile, p.Serial, caFile, err)
 		}
 		roots = x509.NewCertPool()
 		if !roots.AppendCertsFromPEM(pem) {
-			return nil, fmt.Errorf("%w for printer %s: %s holds no PEM certificate", driver.ErrCAFile, p.Serial, p.CAFile)
+			return nil, fmt.Errorf("%w for printer %s: %s holds no PEM certificate", driver.ErrCAFile, p.Serial, caFile)
 		}
 	}
 	cfg.VerifyConnection = func(cs tls.ConnectionState) error {
@@ -78,7 +85,7 @@ func (t *trust) config(p driver.Printer, pin string) (*tls.Config, error) {
 				Roots: roots, Intermediates: inter, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny},
 			}); err != nil {
 				return t.refuse(fmt.Errorf("%w for printer %s: its certificate is not signed by %s: %w",
-					driver.ErrCAFile, p.Serial, p.CAFile, err))
+					driver.ErrCAFile, p.Serial, caFile, err))
 			}
 			if leaf.Subject.CommonName != p.Serial {
 				return t.refuse(fmt.Errorf("%w: the certificate at %s names %q, not serial %s",

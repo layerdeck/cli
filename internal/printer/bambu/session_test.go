@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -246,6 +247,32 @@ func writePEM(t *testing.T, der []byte) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+// A missing CA file is named once, and is still a missing file.
+func TestAMissingCAFileIsNamedOnce(t *testing.T) {
+	_, d, p := fake(t)
+	p.CertSHA256, p.CAFile = "", filepath.Join(t.TempDir(), "none.pem")
+	_, err := d.Connect(t.Context(), p)
+	if !errors.Is(err, driver.ErrCAFile) || !errors.Is(err, fs.ErrNotExist) || strings.Count(err.Error(), p.CAFile) != 1 {
+		t.Fatalf("Connect = %v, want the file named once", err)
+	}
+}
+
+// ca_file may start with "~/", as access_code_file may.
+func TestACAFileInTheHomeFolder(t *testing.T) {
+	printer, d, p := fake(t)
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca := writePEM(t, printer.Certificate().Raw)
+	if err := os.Rename(ca, filepath.Join(home, "printer-ca.pem")); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Remove(filepath.Join(home, "printer-ca.pem")) })
+	p.CertSHA256, p.CAFile = "", "~/printer-ca.pem"
+	next(t, connect(t, d, p))
 }
 
 // A CA file that cannot be used needs a person, as a pin does: retrying
