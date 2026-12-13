@@ -174,6 +174,8 @@ func For(goos string, env Env) Manager {
 	switch goos {
 	case "linux":
 		return &systemdManager{env}
+	case "darwin":
+		return &launchdManager{env}
 	}
 	return nil
 }

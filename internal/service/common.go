@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/layerdeck/cli/internal/hint"
 )
@@ -14,6 +15,14 @@ func (e Env) getenv(name string) string {
 		return ""
 	}
 	return e.Getenv(name)
+}
+
+func (e Env) sleep(d time.Duration) {
+	if e.Sleep != nil {
+		e.Sleep(d)
+		return
+	}
+	time.Sleep(d)
 }
 
 // exists is true for a path that is there, a symlink to nowhere too.

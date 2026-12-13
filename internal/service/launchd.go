@@ -1,0 +1,220 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/layerdeck/cli/internal/control"
+	"github.com/layerdeck/cli/internal/hint"
+)
+
+// LaunchdLabel is the one launchd agent. Python's agents are
+// app.layerdeck.layerdeck-*, so the pyz never touches it.
+const LaunchdLabel = "app.layerdeck.layerdeck"
+
+const launchdWho = "nix-darwin, home-manager or a system package"
+
+// bootstrapTries bounds the bootstraps after a bootout: launchd may
+// still be removing the old job for a moment.
+const bootstrapTries = 3
+
+type launchdManager struct{ env Env }
+
+func (m *launchdManager) Name() string { return Launchd }
+func (m *launchdManager) Unit() string { return LaunchdLabel }
+
+func (m *launchdManager) path() string {
+	return filepath.Join(m.env.Home, "Library", "LaunchAgents", LaunchdLabel+".plist")
+}
+
+// LaunchdLog is where the agent's output goes.
+func LaunchdLog(env Env) string { return filepath.Join(env.Home, "Library", "Logs", "layerdeck.log") }
+
+func (m *launchdManager) domain() string { return "gui/" + strconv.Itoa(m.env.UID) }
+
+func (m *launchdManager) target(label string) string { return m.domain() + "/" + label }
+
+var plistEscape = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+
+// LaunchdPlist is the agent's plist, byte for byte what Python's
+// plistlib.dumps(sort_keys=True) writes for it.
+func LaunchdPlist(env Env) []byte {
+	str := func(indent, s string) string { return indent + "<string>" + plistEscape.Replace(s) + "</string>\n" }
+	key := func(indent, k string) string { return indent + "<key>" + k + "</key>\n" }
+	log := LaunchdLog(env)
+	var b strings.Builder
+	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n")
+	b.WriteString(`<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">` + "\n")
+	b.WriteString(`<plist version="1.0">` + "\n<dict>\n")
+	b.WriteString(key("\t", "EnvironmentVariables") + "\t<dict>\n" + key("\t\t", "LAYERDECK_SERVICE") + str("\t\t", "1") + "\t</dict>\n")
+	b.WriteString(key("\t", "KeepAlive") + "\t<dict>\n" + key("\t\t", "SuccessfulExit") + "\t\t<false/>\n\t</dict>\n")
+	b.WriteString(key("\t", "Label") + str("\t", LaunchdLabel))
+	b.WriteString(key("\t", "ProgramArguments") + "\t<array>\n")
+	for _, a := range env.Argv() {
+		b.WriteString(str("\t\t", a))
+	}
+	b.WriteString("\t</array>\n")
+	b.WriteString(key("\t", "RunAtLoad") + "\t<true/>\n")
+	b.WriteString(key("\t", "StandardErrorPath") + str("\t", log))
+	b.WriteString(key("\t", "StandardOutPath") + str("\t", log))
+	b.WriteString(key("\t", "ThrottleInterval") + "\t<integer>60</integer>\n")
+	b.WriteString("</dict>\n</plist>\n")
+	return []byte(b.String())
+}
+
+func (m *launchdManager) launchctl(ctx context.Context, args ...string) (string, error) {
+	return m.env.Run.Run(ctx, append([]string{"launchctl"}, args...)...)
+}
+
+func (m *launchdManager) logFix() string { return "see why in " + LaunchdLog(m.env) }
+
+// plist reads a plist Layerdeck did not write: its label (ours when it
+// names none) and what it runs.
+func (m *launchdManager) plist(path string) Plist {
+	p := Plist{Label: LaunchdLabel}
+	if raw, err := os.ReadFile(path); err == nil {
+		if read, err := ReadPlist(raw); err == nil {
+			p.ProgramArguments = read.ProgramArguments
+			if read.Label != "" {
+				p.Label = read.Label
+			}
+		}
+	}
+	return p
+}
+
+func (m *launchdManager) Install(ctx context.Context, o InstallOptions) error {
+	if !m.env.Run.Has("launchctl") {
+		return errors.New("no background service here: launchctl is not on this computer; run the daemon by hand instead, and keep it running: " + hint.Command("run"))
+	}
+	path := m.path()
+	if ManagedElsewhere(path) {
+		return m.installManaged(ctx, path, o)
+	}
+	if err := os.MkdirAll(filepath.Dir(LaunchdLog(m.env)), 0o755); err != nil {
+		return fmt.Errorf("could not make the log folder %s (%w); make it a folder this user can write, then run: %s",
+			filepath.Dir(LaunchdLog(m.env)), err, hint.Command("service", "install"))
+	}
+	if err := writeFile(path, LaunchdPlist(m.env)); err != nil {
+		return fmt.Errorf("could not write the agent %s (%w); make %s a folder this user can write, then run: %s",
+			path, err, filepath.Dir(path), hint.Command("service", "install"))
+	}
+	fmt.Fprintf(m.env.Stdout, "wrote %s\n", path)
+	if o.NoStart {
+		fmt.Fprintf(m.env.Stdout, "%s starts at your next login\n", LaunchdLabel)
+		return nil
+	}
+	// A loaded agent keeps its old definition until it is booted out; one
+	// that is not loaded makes bootout fail, which is fine.
+	_, _ = m.launchctl(ctx, "bootout", m.target(LaunchdLabel))
+	if err := m.bootstrap(ctx, path); err != nil {
+		return err
+	}
+	fmt.Fprintf(m.env.Stdout, "started %s\n", LaunchdLabel)
+	return nil
+}
+
+// bootstrap loads the agent, which starts it (RunAtLoad), trying again
+// while launchd still removes the job a bootout ended.
+func (m *launchdManager) bootstrap(ctx context.Context, path string) error {
+	var err error
+	for i := range bootstrapTries {
+		if i > 0 {
+			m.env.sleep(time.Second)
+		}
+		if _, err = m.launchctl(ctx, "bootstrap", m.domain(), path); err == nil {
+			return nil
+		}
+	}
+	return failed("start "+LaunchdLabel, err, m.logFix())
+}
+
+func (m *launchdManager) installManaged(ctx context.Context, path string, o InstallOptions) error {
+	fmt.Fprintf(m.env.Stderr, "%s is managed outside Layerdeck (%s): %s%s. Layerdeck will not replace it. To run this layerdeck, give it these ProgramArguments where it is configured: %s; and the environment variable LAYERDECK_SERVICE=1\n",
+		filepath.Base(path), launchdWho, path, linkTarget(path), hint.JoinPOSIX(m.env.Argv()))
+	if o.NoStart {
+		return nil
+	}
+	p := m.plist(path)
+	if !RunsProgram(p.ProgramArguments, m.env.Program) {
+		return notRunning(filepath.Base(path), path, m.env.Program)
+	}
+	if _, err := m.launchctl(ctx, "kickstart", "-k", m.target(p.Label)); err != nil {
+		return failed("restart "+p.Label, err, m.logFix())
+	}
+	fmt.Fprintf(m.env.Stdout, "restarted %s, which runs %s\n", p.Label, m.env.Program)
+	return nil
+}
+
+func (m *launchdManager) Uninstall(ctx context.Context) error {
+	path := m.path()
+	if !exists(path) {
+		fmt.Fprintf(m.env.Stdout, "%s is not installed; nothing to remove\n", LaunchdLabel)
+		return nil
+	}
+	if ManagedElsewhere(path) {
+		return refuseDelete(filepath.Base(path), launchdWho, path)
+	}
+	// An agent that is not loaded makes bootout fail; it is stopped
+	// either way.
+	_, _ = m.launchctl(ctx, "bootout", m.target(LaunchdLabel))
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("stopped %s, but could not delete %s (%w); delete it by hand", LaunchdLabel, path, err)
+	}
+	fmt.Fprintf(m.env.Stdout, "removed %s\n", path)
+	return nil
+}
+
+func (m *launchdManager) Restart(ctx context.Context) error {
+	path := m.path()
+	if !exists(path) {
+		return ErrNotInstalled
+	}
+	label := LaunchdLabel
+	managed := ManagedElsewhere(path)
+	if managed {
+		p := m.plist(path)
+		if !RunsProgram(p.ProgramArguments, m.env.Program) {
+			return notRunning(filepath.Base(path), path, m.env.Program)
+		}
+		label = p.Label
+	}
+	if _, err := m.launchctl(ctx, "kickstart", "-k", m.target(label)); err != nil {
+		if managed {
+			return failed("restart "+label, err, m.logFix())
+		}
+		// Not loaded (booted out by hand): loading it starts it.
+		if err := m.bootstrap(ctx, path); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintf(m.env.Stdout, "restarted %s\n", label)
+	return nil
+}
+
+func (m *launchdManager) Status(ctx context.Context) control.Service {
+	if !m.env.Run.Has("launchctl") {
+		return NoneStatus()
+	}
+	st := control.Service{Manager: Launchd, Unit: LaunchdLabel, State: Missing}
+	path := m.path()
+	label := LaunchdLabel
+	switch {
+	case !exists(path):
+	case ManagedElsewhere(path):
+		st.State, st.Path = Managed, path
+		label = m.plist(path).Label
+	default:
+		st.State, st.Path = Installed, path
+	}
+	out, err := m.launchctl(ctx, "print", m.target(label))
+	st.Running = err == nil && strings.Contains(out, "state = running")
+	return st
+}
