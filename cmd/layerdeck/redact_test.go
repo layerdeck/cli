@@ -41,6 +41,8 @@ func TestNoOutputShowsATokenOrAnAccessCode(t *testing.T) {
 		_, _ = io.WriteString(w, "[]")
 	}))
 	t.Cleanup(srv.Close)
+	// The log of this test only: the daemon and every command append to it.
+	_, log := isolate(t)
 	t.Cleanup(config.SetPath(filepath.Join(t.TempDir(), config.FileName)))
 	if err := config.Save(config.Config{Server: srv.URL, Token: token,
 		Printers: []config.Printer{{Serial: serial, AccessCode: code}}}); err != nil {
@@ -67,7 +69,8 @@ func TestNoOutputShowsATokenOrAnAccessCode(t *testing.T) {
 	}
 
 	outputs := map[string]string{}
-	for _, args := range [][]string{{"status", "--json"}, {"status"}, {"doctor"}, {"printers", "--seconds", "1"}, {"printers", "--seconds", "1", "--json"}} {
+	for _, args := range [][]string{{"status", "--json"}, {"status"}, {"doctor"}, {"printers", "--seconds", "1"}, {"printers", "--seconds", "1", "--json"},
+		{"outbox"}, {"listen"}} {
 		var out, errOut bytes.Buffer
 		run(args, &out, &errOut)
 		outputs[strings.Join(args, " ")] = out.String() + errOut.String()
@@ -76,11 +79,20 @@ func TestNoOutputShowsATokenOrAnAccessCode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, _ := json.Marshal(reply)
+	raw, err := json.Marshal(reply)
+	if err != nil {
+		t.Fatal(err)
+	}
 	outputs["the control socket"] = string(raw)
 	stop()
 	outputs["the daemon's stderr"] = stderr.String()
-	logged, _ := os.ReadFile(os.Getenv("LAYERDECK_LOG"))
+	logged, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatalf("the log: %v", err)
+	}
+	if len(logged) == 0 {
+		t.Fatalf("the log %s is empty: nothing was checked in it", log)
+	}
 	outputs["the log"] = string(logged)
 
 	for where, text := range outputs {
@@ -98,6 +110,12 @@ func TestNoOutputShowsATokenOrAnAccessCode(t *testing.T) {
 	}
 	if !strings.Contains(outputs["printers --seconds 1"], "access code:    set") {
 		t.Errorf("printers does not say the access code is set:\n%s", outputs["printers --seconds 1"])
+	}
+	if !strings.Contains(outputs["listen"], "listen stops here") {
+		t.Errorf("listen did not step aside for the daemon:\n%s", outputs["listen"])
+	}
+	if !strings.Contains(outputs["the log"], "daemon") {
+		t.Errorf("the log does not hold the daemon's lines:\n%s", outputs["the log"])
 	}
 	if !strings.Contains(outputs["printers --seconds 1 --json"], `"access_code": "set"`) {
 		t.Errorf("printers --json does not say the access code is set:\n%s", outputs["printers --seconds 1 --json"])
