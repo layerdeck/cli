@@ -26,7 +26,7 @@ Sign in to Layerdeck there, on any device, and check that it shows this code. Or
   ██ █▄▄▄█ █ ▄▀▀▄▀▄██ ██ ██▄ ▄█▀▄██
   ██▄▄▄▄▄▄▄█▄████▄▄▄▄▄█▄▄▄▄▄▄▄█▄▄██
   ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-Waiting for approval; asking every 5 s.
+Waiting for approval; asking every 5 seconds.
 
 
 

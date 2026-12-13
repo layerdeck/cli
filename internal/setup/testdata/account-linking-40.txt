@@ -32,8 +32,8 @@ code. Or scan:
   ██ █▄▄▄█ █ ▄▀▀▄▀▄██ ██ ██▄ ▄█▀▄██
   ██▄▄▄▄▄▄▄█▄████▄▄▄▄▄█▄▄▄▄▄▄▄█▄▄██
   ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-Waiting for approval; asking every 5 s.
-
+Waiting for approval; asking every 5
+seconds.
 
 
 

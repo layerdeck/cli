@@ -32,13 +32,8 @@ func (m Model) Render() string {
 	}
 	bar := m.tabs.View(m.s, w)
 	top := 1 + strings.Count(bar, "\n") + 1 + 1
-	foot := m.footer(w)
-	body, focus := m.body(w)
-	room := max(1, h-top-len(foot))
-	if len(body) > room {
-		start := max(0, min(focus-room+1, len(body)-room))
-		body = body[start : start+room]
-	}
+	body, start, foot := m.layout(w, h, top)
+	body = body[start:min(len(body), start+max(1, h-top-len(foot)))]
 	var b strings.Builder
 	b.WriteString(tui.Fit(header, w) + "\n" + bar + "\n\n")
 	for _, l := range body {
@@ -51,7 +46,33 @@ func (m Model) Render() string {
 	return b.String()
 }
 
-func (m Model) footer(w int) []string {
+// layout is the body, the first body line shown, and the footer. A list
+// keeps its selected row in sight; any other view scrolls by m.scroll,
+// and says so in the key help when it does not fit.
+func (m Model) layout(w, h, top int) (body []string, start int, foot []string) {
+	body, focus := m.body(w)
+	foot = m.footer(w, false)
+	room := max(1, h-top-len(foot))
+	if len(body) <= room {
+		return body, 0, foot
+	}
+	if focus >= 0 {
+		return body, max(0, min(focus-room+1, len(body)-room)), foot
+	}
+	foot = m.footer(w, true)
+	room = max(1, h-top-len(foot))
+	return body, max(0, min(m.scroll, len(body)-room)), foot
+}
+
+// maxScroll is how far the view scrolls at most.
+func (m Model) maxScroll() int {
+	w, h := max(m.width, 20), max(m.height, 8)
+	top := 1 + strings.Count(m.tabs.View(m.s, w), "\n") + 1 + 1
+	body, _, foot := m.layout(w, h, top)
+	return max(0, len(body)-max(1, h-top-len(foot)))
+}
+
+func (m Model) footer(w int, scrolls bool) []string {
 	var out []string
 	switch {
 	case m.prompt != nil:
@@ -63,7 +84,11 @@ func (m Model) footer(w int) []string {
 	case m.note != "":
 		out = append(out, tui.Wrap(m.s.Tone(m.noteLv, m.note), w)...)
 	}
-	return append(out, strings.Split(tui.Help(m.s, w, m.keys()...), "\n")...)
+	keys := m.keys()
+	if scrolls && m.prompt == nil && m.ask == nil {
+		keys = append([]tui.Key{{Keys: "↑↓", Help: "scroll"}}, keys...)
+	}
+	return append(out, strings.Split(tui.Help(m.s, w, keys...), "\n")...)
 }
 
 func (m Model) keys() []tui.Key {
@@ -168,24 +193,24 @@ func (m Model) checkLines(checks []Check, w int) []string {
 // body is the active step's lines and the line to keep in sight.
 func (m Model) body(w int) ([]string, int) {
 	if !m.loaded {
-		return []string{m.s.Dim.Render("Reading the settings…")}, 0
+		return []string{m.s.Dim.Render("Reading the settings…")}, -1
 	}
 	switch m.tabs.Active {
 	case StepAccount:
-		return m.accountBody(w), 0
+		return m.accountBody(w), -1
 	case StepPrinters:
 		if m.detail >= 0 {
-			return m.printerBody(w), 0
+			return m.printerBody(w), -1
 		}
 		return m.printersBody(w)
 	case StepBackground:
 		return m.backgroundBody(w)
 	case StepSlicer:
-		return m.slicerBody(w), 0
+		return m.slicerBody(w), -1
 	case StepUpdates:
 		return m.updatesBody(w)
 	}
-	return m.applyBody(w), 0
+	return m.applyBody(w), -1
 }
 
 func (m Model) title(text string, w int) []string {
@@ -230,7 +255,7 @@ func (m Model) accountBody(w int) []string {
 		for _, q := range l.qr {
 			out = append(out, "  "+q)
 		}
-		return append(out, para(m.s.Dim.Render(fmt.Sprintf("Waiting for approval; asking every %d s.", int(ClaimEvery.Seconds()))), w, "")...)
+		return append(out, para(m.s.Dim.Render(fmt.Sprintf("Waiting for approval; asking every %d seconds.", int(ClaimEvery.Seconds()))), w, "")...)
 	}
 	switch {
 	case m.checking:

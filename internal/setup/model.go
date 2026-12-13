@@ -42,6 +42,8 @@ type Model struct {
 	looking  bool
 	// detail is the printer open on the printers step, -1 for the list.
 	detail int
+	// scroll is the first line shown of a view that is not a list.
+	scroll int
 	busy   string
 	cursor [StepApply + 1]int
 
@@ -269,7 +271,7 @@ func (m Model) goTo(i int) (tea.Model, tea.Cmd) {
 		return m, note(style.Warn, "Wait until the apply list is done, or press s to skip the wait.")
 	}
 	m.tabs.Active = i
-	m.detail = -1
+	m.detail, m.scroll = -1, 0
 	m.note = ""
 	if i == StepPrinters && !m.st.Printers.Looked && !m.looking {
 		return m, m.look()
@@ -375,6 +377,7 @@ func (m Model) rows() int {
 func (m *Model) move(by int) {
 	n := m.rows()
 	if n == 0 {
+		m.scroll = max(0, min(m.scroll+by, m.maxScroll()))
 		return
 	}
 	m.cursor[m.tabs.Active] = max(0, min(m.cursor[m.tabs.Active]+by, n-1))
@@ -458,7 +461,7 @@ func (m Model) printersKey(key string) (tea.Model, tea.Cmd) {
 			return m, note(style.Info, m.rowHelp(*p))
 		}
 		p.Chosen = true
-		m.detail = i
+		m.detail, m.scroll = i, 0
 		m.note = ""
 		return m, m.setUp(i)
 	case "a":
@@ -573,7 +576,7 @@ func (m Model) printerKey(key string) (tea.Model, tea.Cmd) {
 	p := &m.st.Printers.Rows[i]
 	switch key {
 	case "esc", "backspace":
-		m.detail = -1
+		m.detail, m.scroll = -1, 0
 		m.note = ""
 	case "enter", "r":
 		if m.busy == "" {

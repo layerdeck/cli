@@ -440,3 +440,32 @@ func TestApplyWaitsOutAStaleWatcherState(t *testing.T) {
 	w.press("2", "enter", accessCode, "enter", "y", "esc", "down", "space", "3", "s", "6", "enter")
 	w.has("Bench access refused: the printer refused the LAN access code", "Done, with a step that failed")
 }
+
+// A view longer than the terminal scrolls, and says so; a list keeps its
+// selected row in sight instead.
+func TestALongViewScrolls(t *testing.T) {
+	f := newFake()
+	f.prober.down["192.168.1.50:8883"] = true
+	f.prober.down["192.168.1.50:990"] = true
+	w := open(t, f, 40, 30)
+	w.press("2", "enter", accessCode, "enter")
+	if strings.Contains(w.text(), "Developer Mode") || !strings.Contains(w.text(), "↑↓ scroll") {
+		t.Fatalf("the view fits, or does not say it scrolls:\n%s", w.view())
+	}
+	for range 60 {
+		w.press("down")
+	}
+	w.has("Developer Mode under LAN Only Mode")
+	if w.m.scroll != w.m.maxScroll() {
+		t.Errorf("scrolled past the end: %d of %d", w.m.scroll, w.m.maxScroll())
+	}
+	end := w.m.scroll
+	w.press("up")
+	if w.m.scroll != end-1 {
+		t.Errorf("one line up: %d, from %d", w.m.scroll, end)
+	}
+	w.press("esc")
+	if w.m.scroll != 0 {
+		t.Errorf("the list kept the scroll")
+	}
+}
