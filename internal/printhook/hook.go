@@ -31,6 +31,7 @@ import (
 	"github.com/layerdeck/cli/internal/outbox"
 	"github.com/layerdeck/cli/internal/pyfmt"
 	"github.com/layerdeck/cli/internal/state"
+	"github.com/layerdeck/cli/internal/termsafe"
 	"github.com/layerdeck/cli/internal/version"
 )
 
@@ -523,8 +524,9 @@ func remember(body Body, what, saved string) {
 		grams += c.EstimatedG
 	}
 	total := pyfmt.Round(grams, 2)
-	err := history.Append(history.Entry{At: body.SlicedAt, From: history.FromSlicer, Title: what,
-		Printer: body.PrinterModel, Grams: &total, Outbox: filepath.Base(saved)})
+	// The names come from the G-code, so they are made safe for a terminal.
+	err := history.Append(history.Entry{At: body.SlicedAt, From: history.FromSlicer, Title: termsafe.Text(what),
+		Printer: termsafe.Text(body.PrinterModel), Grams: &total, Outbox: filepath.Base(saved)})
 	if err != nil {
 		logx.Warnf("print %s is saved, but the local history %s could not be written (%s); the status screen will not list it",
 			what, history.Path(), reason(err))

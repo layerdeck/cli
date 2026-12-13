@@ -1474,3 +1474,18 @@ func TestNoDaemonIsNotLogged(t *testing.T) {
 		t.Errorf("log %q", log)
 	}
 }
+
+// The slicer's project, plate and printer names reach the local history
+// without the escape sequences they may carry.
+func TestTheHistoryGetsTheSlicersTextMadeSafe(t *testing.T) {
+	newHookEnv(t, nil)
+	body := Body{ProjectName: "box\x1b[2J", PlateName: "plate\x1b]52;c;eA==\x07 1", PrinterModel: "P1S\u202e", GCodeHash: strings.Repeat("a", 64)}
+	remember(body, label(body), "/outbox/0001-print-aa.json")
+	entries, err := history.Read()
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("history: %+v, %v", entries, err)
+	}
+	if h := entries[0]; h.Title != "box[2J plate]52;c;eA== 1" || h.Printer != "P1S" {
+		t.Errorf("history entry %q %q", h.Title, h.Printer)
+	}
+}

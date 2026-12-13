@@ -22,6 +22,7 @@ func TestJobTextSaysWhatThePrinterSaid(t *testing.T) {
 		{&control.Job{Name: "benchy", Phase: "paused", Percent: ip(42)}, "paused benchy: 42 %"},
 		{&control.Job{Phase: "preparing", Layer: ip(0)}, "preparing a job: layer 0"},
 		{&control.Job{Name: "x", Phase: "running", RemainingMin: ip(5)}, "printing x: 5m left"},
+		{&control.Job{Name: "a\x1b[2Jb\x1b]52;c;eA==\x07c\u202e", Phase: "running"}, "printing a[2Jb]52;c;eA==c"},
 	} {
 		if got := JobText(c.job); got != c.want {
 			t.Errorf("JobText(%+v) = %q, want %q", c.job, got, c.want)

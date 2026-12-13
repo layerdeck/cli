@@ -7,11 +7,13 @@ import (
 
 	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/style"
+	"github.com/layerdeck/cli/internal/termsafe"
 )
 
 // JobText is a printer's job in a few words: "printing benchy: 42 %,
 // layer 12 of 80, 1h 34m left", with what the printer did not say left
-// out; "" for no job.
+// out; "" for no job. The name is the printer's, so it is made safe for a
+// terminal again here.
 func JobText(job *control.Job) string {
 	if job == nil {
 		return ""
@@ -20,7 +22,7 @@ func JobText(job *control.Job) string {
 	if verb == "running" {
 		verb = "printing"
 	}
-	name := job.Name
+	name := termsafe.Text(job.Name)
 	if name == "" {
 		name = "a job"
 	}

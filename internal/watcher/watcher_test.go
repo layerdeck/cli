@@ -1246,3 +1246,48 @@ func TestLiveIsTheLastEventsJobAndSlots(t *testing.T) {
 		return job == nil && slots == nil
 	})
 }
+
+// Text from the printer reaches the live state and the history with the
+// control characters a terminal acts on dropped, and a colour only when it
+// is hex.
+func TestPrinterTextIsMadeSafe(t *testing.T) {
+	r := newRig(t, printerConfig())
+	var mu sync.Mutex
+	var got []history.Entry
+	r.w.deps.Record = func(e history.Entry) {
+		mu.Lock()
+		got = append(got, e)
+		mu.Unlock()
+	}
+	recorded := func() []history.Entry {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(got)
+	}
+	r.run()
+	s := r.session()
+	ev := runningJob(r, "7")
+	ev.Job.Name = "bench\x1b[2J\x1b]52;c;cm0gLXJm\x07y"
+	ev.Trays.Trays[0].Filament = &driver.Filament{Material: "PLA\x1b[31m", Name: "Basic\x1b]8;;http://x\x1b\\", ColourHex: "\x1b[1mFF"}
+	r.deliver(s, ev)
+	job, slots := r.w.Live()
+	if job == nil || strings.ContainsAny(job.Name, "\x1b\x07") || job.Name != "bench[2J]52;c;cm0gLXJmy" {
+		t.Errorf("job %+v", job)
+	}
+	if len(slots) != 1 || slots[0].Material != "PLA[31m" || slots[0].Name != "Basic]8;;http://x\\" || slots[0].Colour != "" {
+		t.Errorf("slots %+v", slots)
+	}
+	ev.Trays.Trays[0].ColourHex = "GG8800FF"
+	r.deliver(s, ev)
+	if _, slots := r.w.Live(); len(slots) != 1 || slots[0].Colour != "" {
+		t.Errorf("a colour that is not hex: %+v", slots)
+	}
+	end := ev
+	end.Snapshot = false
+	end.Job.Phase = driver.PhaseFinished
+	r.deliver(s, end)
+	eventually(t, "the end recorded", func() bool { return len(recorded()) > 0 })
+	if h := recorded(); h[0].Title != "bench[2J]52;c;cm0gLXJmy" {
+		t.Errorf("recorded %+v", h)
+	}
+}

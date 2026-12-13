@@ -39,10 +39,14 @@ func (s *Set) Workers(cfg config.Config) []daemon.Worker {
 	seen := map[string]bool{}
 	var out []daemon.Worker
 	for _, p := range cfg.Printers {
-		if p.PrinterID == "" || !serialShape.MatchString(p.Serial) || seen[p.Serial] || !p.On() {
+		if p.PrinterID == "" || !serialShape.MatchString(p.Serial) || seen[p.Serial] {
 			continue
 		}
+		// The first entry for a serial decides, on or off.
 		seen[p.Serial] = true
+		if !p.On() {
+			continue
+		}
 		out = append(out, New(s.Driver, p, deps))
 	}
 	// One part listens for every printer's announcements, while any is

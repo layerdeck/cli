@@ -35,6 +35,7 @@ import (
 	"github.com/layerdeck/cli/internal/logx"
 	"github.com/layerdeck/cli/internal/outbox"
 	"github.com/layerdeck/cli/internal/printer/driver"
+	"github.com/layerdeck/cli/internal/termsafe"
 )
 
 const (
@@ -672,21 +673,23 @@ func (w *Watcher) Live() (*control.Job, []control.Slot) {
 	return w.liveJob, w.liveSlots
 }
 
-// setLive keeps ev's job and slots for Live; a nil ev clears them.
+// setLive keeps ev's job and slots for Live; a nil ev clears them. The
+// printer's text is made safe for a terminal here (termsafe.Text), and a
+// colour is kept only when it is hex.
 func (w *Watcher) setLive(ev *driver.Event) {
 	var job *control.Job
 	var slots []control.Slot
 	if ev != nil {
 		if j := ev.Job; j.Phase.Active() {
-			job = &control.Job{Name: j.Name, Phase: string(j.Phase), Percent: j.Percent, Layer: j.Layer,
+			job = &control.Job{Name: termsafe.Text(j.Name), Phase: string(j.Phase), Percent: j.Percent, Layer: j.Layer,
 				TotalLayers: j.TotalLayers, RemainingMin: j.RemainingMin}
 		}
 		slots = []control.Slot{}
 		for _, t := range ev.Trays.Trays {
 			s := control.Slot{Slot: t.Slot, State: string(t.State), Remaining: t.RemainPct}
 			if t.Filament != nil {
-				s.Material, s.Name = t.Material, t.Name
-				if len(t.ColourHex) >= 6 {
+				s.Material, s.Name = termsafe.Text(t.Material), termsafe.Text(t.Name)
+				if colourHex.MatchString(t.ColourHex) {
 					s.Colour = strings.ToUpper(t.ColourHex[:6])
 				}
 			}
@@ -853,8 +856,13 @@ func (w *Watcher) loadsPath() string {
 
 func (w *Watcher) eventsPath() string { return "/v1/printers/" + w.printer.PrinterID + "/print-events" }
 
+// colourHex is a slot's colour as the printer reports it: RRGGBB, with or
+// without an alpha byte.
+var colourHex = regexp.MustCompile(`^[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$`)
+
 // record adds a job's end to the local history: its title, this
-// printer's name (else its serial) and its result.
+// printer's name (else its serial) and its result, made safe for a
+// terminal.
 func (w *Watcher) record(e JobEvent) {
 	if w.deps.Record == nil || e.State == "started" {
 		return
@@ -867,7 +875,8 @@ func (w *Watcher) record(e JobEvent) {
 	if name == "" {
 		name = w.printer.Serial
 	}
-	w.deps.Record(history.Entry{At: e.EndedAt, From: history.FromPrinter, Title: title, Printer: name, Result: e.State})
+	w.deps.Record(history.Entry{At: e.EndedAt, From: history.FromPrinter, Title: termsafe.Text(title),
+		Printer: termsafe.Text(name), Result: termsafe.Text(e.State)})
 }
 
 func label(e JobEvent) string {

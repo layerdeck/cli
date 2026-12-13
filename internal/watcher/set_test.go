@@ -84,3 +84,16 @@ func TestTheSupervisorRunsABambuWatcher(t *testing.T) {
 		return false
 	})
 }
+
+// A serial listed twice is followed by its first entry only: when that one
+// is off, the second is not followed either.
+func TestASerialListedTwiceFollowsItsFirstEntry(t *testing.T) {
+	off := false
+	cfg := config.Config{Printers: []config.Printer{
+		{Serial: "01P00A000000001", PrinterID: printerID, Enabled: &off},
+		{Serial: "01P00A000000001", PrinterID: printerID},
+	}}
+	if workers := (&Set{Driver: newFakeDriver()}).Workers(cfg); len(workers) != 0 {
+		t.Fatalf("workers = %v", workers)
+	}
+}

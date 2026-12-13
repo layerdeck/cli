@@ -16,6 +16,7 @@ import (
 	"github.com/layerdeck/cli/internal/service"
 	"github.com/layerdeck/cli/internal/status"
 	"github.com/layerdeck/cli/internal/style"
+	"github.com/layerdeck/cli/internal/termsafe"
 	"github.com/layerdeck/cli/internal/tui"
 	"github.com/layerdeck/cli/internal/watcher"
 )
@@ -294,6 +295,7 @@ func (m Model) printerDetail(w int) []string {
 	t := tui.Table{Columns: []tui.Column{{Title: "SLOT", Min: 4, Right: true, Label: "slot"}, {Title: "STATE", Min: 6},
 		{Title: "FILAMENT", Min: 10, Grow: true}, {Title: "COLOUR", Min: 8}, {Title: "LEFT", Min: 4, Right: true, Label: "left"}}, Selected: -1, Inline: true}
 	for _, s := range p.part.Slots {
+		s.Name, s.Material = termsafe.Text(s.Name), termsafe.Text(s.Material) // the printer's text
 		left := ""
 		if s.Remaining != nil && *s.Remaining >= 0 {
 			left = strconv.Itoa(*s.Remaining) + " %"
@@ -311,9 +313,9 @@ func (m Model) printerDetail(w int) []string {
 }
 
 // swatch is a filament's colour: a block in that colour (with colour on)
-// and its hex.
+// and its hex; nothing for a colour that is not six hex digits.
 func (m Model) swatch(hex string) string {
-	if len(hex) != 6 {
+	if len(hex) != 6 || strings.Trim(hex, "0123456789ABCDEFabcdef") != "" {
 		return ""
 	}
 	if !m.s.Color {
@@ -380,7 +382,7 @@ func (m Model) historyBody(w int) ([]string, int, func(int) int) {
 		if e.Grams != nil {
 			grams = strconv.FormatFloat(*e.Grams, 'f', 1, 64) + " g"
 		}
-		t.Rows = append(t.Rows, []string{e.Title, e.Printer, day(e.At, m.d.Now()), m.s.Tone(lv, res), grams})
+		t.Rows = append(t.Rows, []string{termsafe.Text(e.Title), termsafe.Text(e.Printer), day(e.At, m.d.Now()), m.s.Tone(lv, res), grams})
 	}
 	return m.tableBody(w, head, t)
 }

@@ -606,3 +606,29 @@ func TestTheOverviewScrollsToItsEnd(t *testing.T) {
 		t.Errorf("one line up still shows the end: the cursor ran past it\n%s", s.view())
 	}
 }
+
+// Text from a printer or the slicer is shown without the escape sequences
+// it carries, and a colour that is not hex is not shown.
+func TestPrinterTextIsShownSafely(t *testing.T) {
+	f := newFake()
+	evil := "x\x1b[2J\x1b]52;c;eA==\x07y"
+	f.st.Printers[0].Job.Name = evil
+	f.st.Printers[0].Slots[0].Name = evil
+	f.st.Printers[0].Slots[0].Material = evil
+	f.st.Printers[0].Slots[0].Colour = "\x1b[31m"
+	f.hist[0].Title, f.hist[0].Printer = evil, evil
+	s := open(t, f, 100, 30)
+	shots := []string{s.view()}
+	s.press("2", "enter")
+	shots = append(shots, s.view())
+	s.press("esc", "3")
+	shots = append(shots, s.view())
+	for _, got := range shots {
+		if strings.Contains(got, "\x1b[2J") || strings.Contains(got, "\x1b]52") || strings.Contains(got, "\x07") || strings.Contains(got, "#\x1b") {
+			t.Errorf("an escape sequence got through:\n%q", got)
+		}
+		if !strings.Contains(got, "x[2J]52;c;eA==y") {
+			t.Errorf("the text is not shown:\n%s", got)
+		}
+	}
+}
