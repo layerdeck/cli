@@ -8,12 +8,15 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"runtime"
 	"syscall"
 
 	"github.com/layerdeck/cli/internal/api"
 	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/daemon"
 	"github.com/layerdeck/cli/internal/doctor"
+	"github.com/layerdeck/cli/internal/fsx"
 	"github.com/layerdeck/cli/internal/hint"
 	"github.com/layerdeck/cli/internal/logx"
 	"github.com/layerdeck/cli/internal/netx"
@@ -66,11 +69,14 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 	logx.Setup(printhook.LogPath())
 	defer logx.Close()
 	client := api.NewClient("layerdeck/"+version.Version, netx.Dial())
+	socket := control.Path()
+	started := false // set once, before Run returns, on Run's goroutine
 	var d *daemon.Daemon
 	d = daemon.New(daemon.Options{
 		Client: client, Store: printhook.OpenStore(client), Script: printhook.ScriptName,
-		Version: version.Version, Stderr: stderr, Socket: control.Path(), Watchers: daemon.NoWatchers{},
+		Version: version.Version, Stderr: stderr, Socket: socket, Watchers: daemon.NoWatchers{},
 		OnReady: func() {
+			started = true
 			fmt.Fprintf(stderr, "%s %s daemon running (run %s); Ctrl-C to stop\n", printhook.ScriptName, version.Version, d.RunID())
 		},
 	})
@@ -82,9 +88,34 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "layerdeck run: %v; see it with: %s\n", err, hint.Command("status"))
 		return 1
 	}
-	logx.Errorf("the daemon stopped: %v", err)
-	fmt.Fprintf(stderr, "layerdeck run: %v; start it again\n", err)
+	msg := runFailure(err, socket, started)
+	if started {
+		logx.Errorf("the daemon stopped: %s", msg)
+	} else {
+		logx.Errorf("the daemon did not start: %s", msg)
+	}
+	fmt.Fprintf(stderr, "layerdeck run: %s\n", msg)
 	return 1
+}
+
+// runFailure is what a person reads when layerdeck run fails: a control
+// socket error that already names its fix as it is, a raw one with a fix
+// for the socket's folder, and a socket lost after the start with the
+// command that starts the daemon again.
+func runFailure(err error, socket string, started bool) string {
+	var fixed *control.FixedError
+	var unsafe *fsx.UnsafeDirError
+	switch {
+	case errors.As(err, &fixed), errors.As(err, &unsafe):
+		return err.Error()
+	case started:
+		return fmt.Sprintf("%v; start it again with: %s", err, hint.Command("run"))
+	case runtime.GOOS == "windows":
+		return fmt.Sprintf("cannot serve the control pipe %s (%v); sign in as the user the slicer runs as, then start it again with: %s",
+			socket, err, hint.Command("run"))
+	}
+	return fmt.Sprintf("cannot serve the control socket %s (%v); make %s a folder this user owns and can write, or set XDG_RUNTIME_DIR to one, then start it again with: %s",
+		socket, err, filepath.Dir(socket), hint.Command("run"))
 }
 
 // runStatus is layerdeck status [--json].

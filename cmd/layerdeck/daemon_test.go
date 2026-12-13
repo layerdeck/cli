@@ -5,10 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -16,6 +18,7 @@ import (
 
 	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/control"
+	"github.com/layerdeck/cli/internal/fsx"
 	"github.com/layerdeck/cli/internal/hint"
 	"github.com/layerdeck/cli/internal/netx"
 	"github.com/layerdeck/cli/internal/problem"
@@ -177,5 +180,66 @@ func TestStatusAndDoctorLeavePythonsOutboxAlone(t *testing.T) {
 		if _, err := os.Stat(base); !errors.Is(err, fs.ErrNotExist) {
 			t.Fatalf("%q made the state folder %s (%v)", args, base, err)
 		}
+	}
+}
+
+// A start failure whose sentence names its fix is shown as it is; a raw
+// one gets a real fix; a daemon that ran and then lost its socket is told
+// to start again. None says "start it again" twice or over another fix.
+func TestRunFailureMessages(t *testing.T) {
+	defer hint.SetProgram("/opt/ld/layerdeck")()
+	sock := filepath.Join(t.TempDir(), "layerdeck", "control.sock")
+	fixed := &control.FixedError{Err: errors.New(sock + " exists and is not a socket, so Layerdeck will not remove it; move it away and try again")}
+	if got := runFailure(fixed, sock, false); got != fixed.Error() {
+		t.Errorf("a fixed error: %q", got)
+	}
+	unsafe := &fsx.UnsafeDirError{Dir: filepath.Dir(sock), Reason: "is a symbolic link"}
+	if got := runFailure(fmt.Errorf("wrapped: %w", unsafe), sock, false); got != "wrapped: "+unsafe.Error() {
+		t.Errorf("an unsafe folder: %q", got)
+	}
+	raw := errors.New("mkdir: not a directory")
+	got := runFailure(raw, sock, false)
+	if !strings.Contains(got, "mkdir: not a directory") || !strings.Contains(got, "/opt/ld/layerdeck run") ||
+		strings.Count(got, "start it again") != 1 {
+		t.Errorf("a raw error: %q", got)
+	}
+	if runtime.GOOS != "windows" && !strings.Contains(got, filepath.Dir(sock)) {
+		t.Errorf("a raw error does not name the folder: %q", got)
+	}
+	lost := errors.New("the control socket " + sock + " stopped serving (EOF)")
+	if got := runFailure(lost, sock, true); !strings.HasSuffix(got, "; start it again with: /opt/ld/layerdeck run") {
+		t.Errorf("a lost socket: %q", got)
+	}
+}
+
+// A daemon that cannot start says why once, with the fix Listen gave, and
+// the log does not claim that a daemon stopped.
+func TestRunThatCannotStartShowsListensFix(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a pipe's name cannot be taken by a file")
+	}
+	_, log := isolate(t)
+	notLinked(t)
+	runDir := t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", runDir)
+	if err := os.MkdirAll(filepath.Join(runDir, "layerdeck"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(control.Path(), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var errOut bytes.Buffer
+	if code := runDaemon(context.Background(), nil, &errOut); code != 1 {
+		t.Fatalf("exit %d", code)
+	}
+	if got := errOut.String(); !strings.Contains(got, "move it away and try again") || strings.Contains(got, "start it again") {
+		t.Errorf("stderr %q", got)
+	}
+	logged, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(logged), "the daemon stopped") || !strings.Contains(string(logged), "did not start") {
+		t.Errorf("log %q", logged)
 	}
 }

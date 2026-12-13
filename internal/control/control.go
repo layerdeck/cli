@@ -38,6 +38,19 @@ var (
 	ErrAlreadyRunning = errors.New("another Layerdeck daemon already serves the control socket")
 )
 
+// FixedError is a Listen failure whose sentence already names its fix: a
+// person sees it as it is, with nothing added. Listen's other errors are
+// the system's own and name no fix.
+type FixedError struct{ Err error }
+
+func (e *FixedError) Error() string { return e.Err.Error() }
+func (e *FixedError) Unwrap() error { return e.Err }
+
+// withFix is a FixedError of fmt.Errorf(format, args...).
+func withFix(format string, args ...any) error {
+	return &FixedError{fmt.Errorf(format, args...)}
+}
+
 // Message is every message on the socket. Status is set only on the
 // daemon's answer to status.get, and every field in it is plain text or a
 // number (TestNoMessageCanCarryASecret).
