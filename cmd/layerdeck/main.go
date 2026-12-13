@@ -44,6 +44,7 @@ const usage = `layerdeck — Layerdeck's client in one file.
     layerdeck update [--channel C] [--check] [--to VERSION]   # install the newest signed release
     layerdeck verify                      # check this binary against its signed manifest
     layerdeck logs [-n N] [-f]            # the daemon's recent log lines
+    layerdeck config get [KEY] | set KEY VALUE   # one setting; see config --help
     layerdeck version [-v]                # also --version
 
 Every command takes --config FILE (default: config.v2.json in the config folder).
@@ -52,13 +53,13 @@ Every command takes --config FILE (default: config.v2.json in the config folder)
 // Commands of later phases. They are known names, so they are never taken
 // for a G-code path.
 var later = map[string]bool{
-	"init": true, "config": true, "unlink": true,
+	"init": true, "unlink": true,
 }
 
 // known is every first argument that names a command, never a G-code path.
 func known(name string) bool {
 	switch name {
-	case "help", "-h", "--help", "version", "--version", "link", "listen", "print", "outbox", "printers", "run", "status", "doctor", "service", "ams", "update", "verify", "logs":
+	case "help", "-h", "--help", "version", "--version", "link", "listen", "print", "outbox", "printers", "run", "status", "doctor", "service", "ams", "update", "verify", "logs", "config":
 		return true
 	}
 	return later[name]
@@ -152,6 +153,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runVerify(context.Background(), args[1:], stdout, stderr)
 	case command == "logs":
 		return runLogs(args[1:], stdout, stderr)
+	case command == "config":
+		return runConfig(args[1:], stdout, stderr)
 	}
 	// Any other first argument is a G-code path, or an option before one:
 	// the slicer's call.
