@@ -42,6 +42,7 @@ type Status struct {
 	Listener  Part         `json:"listener"`
 	Outbox    OutboxStatus `json:"outbox"`
 	Printers  []Part       `json:"printers"`
+	Update    UpdateStatus `json:"update"`
 	Problems  []Problem    `json:"problems"`
 }
 

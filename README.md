@@ -102,7 +102,12 @@ write is never replaced: update says how to update it there. The website
 is the config's `site`, which `link` saves; with the public server it is
 `https://www.layerdeck.net`. On Windows the running `layerdeck.exe` and
 `layerdeck-bg.exe` are renamed to `.old` and removed at the daemon's next
-start.
+start. With `"auto_update": true` in the config the daemon does the same by
+itself: it looks at most every 6 hours, installs a newer release once no
+print event waits in its memory and the outbox is not sending, and starts
+again with it; one that fails is a problem in `status`, tried again 6 hours
+later. `status --json` shows what the last look found, under `update`,
+with the platforms the release was tested on.
 
 On Windows, the commands Layerdeck prints are written for cmd.exe. In
 PowerShell, if the path to `layerdeck.exe` has a space in it, type `& `

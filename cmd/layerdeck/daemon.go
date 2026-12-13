@@ -41,8 +41,11 @@ or the service manager). It answers the website's Test button, sends saved
 items, follows each printer of the account listed in the config (its jobs,
 their progress, and what its slots hold), and serves the control socket
 that status, doctor and the slicer hook talk to. Every 5 minutes it
-rereads the account's printers and writes them into the config. One runs
-per computer: a second one stops at once.
+rereads the account's printers and writes them into the config. With
+"auto_update": true in the config it looks for a newer release at most
+every 6 hours, installs it once no print event waits in memory and the
+outbox is not sending, and starts again with it. One runs per computer: a
+second one stops at once.
 `
 
 const statusUsage = `usage: layerdeck status [--json]
@@ -108,6 +111,8 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 		Account: func(ctx context.Context, server, token string) ([]account.Remote, error) {
 			return account.Fetch(ctx, client, server, token)
 		},
+		Update: (&update.Auto{Current: version.Version, Source: updateSource,
+			Installer: update.Installer{Exe: hint.Program(), GOOS: updateGOOS, GOARCH: updateGOARCH, Aside: updateAside}}).Check,
 		OnReady: func() {
 			started = true
 			fmt.Fprintf(stderr, "%s %s daemon running (run %s); Ctrl-C to stop\n", printhook.ScriptName, version.Version, d.RunID())

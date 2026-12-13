@@ -1,0 +1,67 @@
+package daemon
+
+import (
+	"context"
+	"time"
+)
+
+// UpdateName is the update part's name in the supervisor.
+const UpdateName = "update"
+
+// Holder is a worker that may hold in memory what a restart would lose:
+// a printer watcher with a job event not yet in the outbox.
+type Holder interface {
+	Holding() bool
+}
+
+// holding reports whether a running worker holds something a restart
+// would lose.
+func (s *Supervisor) holding() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, e := range s.running {
+		if h, ok := e.worker.(Holder); ok && !e.ended() && h.Holding() {
+			return true
+		}
+	}
+	return false
+}
+
+// quiet is when an update may restart the daemon: no watcher holds a job
+// event in memory, and no flush of the outbox is under way.
+func (d *Daemon) quiet() bool {
+	return !d.sup.holding() && !d.o.Store.Flushing()
+}
+
+// updateWorker runs the automatic update while the config turns it on:
+// a look every UpdateEvery (Options.Update decides whether one is due),
+// and a restart once it installed a release.
+type updateWorker struct{ d *Daemon }
+
+func (w *updateWorker) Name() string        { return UpdateName }
+func (w *updateWorker) Fingerprint() string { return "" }
+
+func (w *updateWorker) Run(ctx context.Context, report func(state, detail string)) error {
+	d := w.d
+	tick := time.NewTicker(d.o.UpdateEvery)
+	defer tick.Stop()
+	for {
+		applied, err := d.o.Update(ctx, d.quiet)
+		switch {
+		case applied != "":
+			report("installed", applied)
+			d.Restart()
+			<-ctx.Done()
+			return nil
+		case err != nil:
+			report("retrying", err.Error())
+		default:
+			report("idle", "")
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-tick.C:
+		}
+	}
+}

@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/layerdeck/cli/internal/addrbook"
@@ -117,7 +118,8 @@ type Watcher struct {
 	deps    Deps
 
 	tracker Tracker
-	pending []JobEvent // events not yet saved in the outbox
+	pending []JobEvent  // events not yet saved in the outbox
+	holding atomic.Bool // pending is not empty, for Holding (holding.go)
 	// previews fetches each job's plate preview and keeps it until it is
 	// saved; like the tracker, it outlives a session. previewer is the
 	// open session's, nil while none is open or previews are off.
@@ -756,6 +758,7 @@ func (w *Watcher) settings() (server, token string) {
 // sent from memory: a passing failure keeps it for later, a refusal drops
 // it.
 func (w *Watcher) savePending(ctx context.Context) {
+	defer func() { w.holding.Store(len(w.pending) > 0) }()
 	if len(w.pending) == 0 {
 		return
 	}

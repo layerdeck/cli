@@ -21,6 +21,7 @@ import (
 	"github.com/layerdeck/cli/internal/problem"
 	"github.com/layerdeck/cli/internal/service"
 	"github.com/layerdeck/cli/internal/state"
+	"github.com/layerdeck/cli/internal/update"
 )
 
 // Options say where to ask and what to read when nobody answers.
@@ -98,6 +99,10 @@ func Offline(o Options, why control.Problem) control.Status {
 	}
 	if st.Outbox.Waiting >= o.Store.MaxItems {
 		st.Problems = append(st.Problems, problem.Full(st.Outbox.Waiting, o.Store.MaxItems))
+	}
+	st.Update = update.StatusOf(cfg, o.Version)
+	if p, ok := update.ProblemOf(st.Update); ok {
+		st.Problems = append(st.Problems, p)
 	}
 	st.Problems = append(st.Problems, why)
 	return st

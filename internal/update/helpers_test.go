@@ -142,3 +142,12 @@ func (f *fixture) sawAuthorization() bool {
 	}
 	return false
 }
+
+// ownState gives the test a state folder of its own, on every OS.
+func ownState(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", dir)
+	t.Setenv("HOME", dir)
+	t.Setenv("LOCALAPPDATA", dir)
+}

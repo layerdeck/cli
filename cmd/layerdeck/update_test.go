@@ -123,6 +123,10 @@ func updateSetup(t *testing.T, r *releases, v string, cfg config.Config) (exe, c
 	t.Helper()
 	cfgPath, _ = isolate(t)
 	t.Cleanup(config.SetPath(cfgPath))
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+	t.Setenv("HOME", state)
+	t.Setenv("LOCALAPPDATA", state)
 	cfg.Site = r.srv.URL
 	if err := config.Save(cfg); err != nil {
 		t.Fatal(err)
@@ -299,5 +303,20 @@ func TestTheDaemonExecutesTheUpdatedBinary(t *testing.T) {
 	if code != 1 || !slices.Equal(got, []string{exe, "layerdeck", "run", "--config", "c.json"}) ||
 		!strings.Contains(errOut.String(), "could not start the updated "+exe+" (exec refused)") {
 		t.Errorf("exit %d, exec %q, stderr %q", code, got, errOut.String())
+	}
+}
+
+// status --json carries what the last look at the channel found, the
+// tested list included, for the status screen's untested-platform line.
+func TestStatusJSONCarriesTheTestedPlatforms(t *testing.T) {
+	r := newReleases(t)
+	r.publish("2.0.0-alpha.3", true)
+	updateSetup(t, r, "2.0.0-alpha.3", config.Config{})
+	if code := run([]string{"update", "--check"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	st, _ := statusJSON(t)
+	if st.Update.Latest != "2.0.0-alpha.3" || !slices.Equal(st.Update.Tested, []string{"linux"}) || st.Update.Channel != "pre-release" || st.Update.AutoUpdate {
+		t.Errorf("update %+v", st.Update)
 	}
 }

@@ -33,6 +33,7 @@ import (
 	"github.com/layerdeck/cli/internal/outbox"
 	"github.com/layerdeck/cli/internal/problem"
 	"github.com/layerdeck/cli/internal/state"
+	"github.com/layerdeck/cli/internal/update"
 )
 
 // The names of the daemon's own parts in the supervisor and in status.
@@ -68,6 +69,13 @@ type Options struct {
 	// account part, and every printer of the config is followed.
 	Account      func(ctx context.Context, server, token string) ([]account.Remote, error)
 	AccountEvery time.Duration // between reads of the account's printers: 5 min
+
+	// Update is one look for a newer release (update.Auto.Check): it
+	// installs one once quiet says a restart loses nothing, and returns
+	// its version; the daemon then restarts. It runs while the config's
+	// auto_update is true; nil runs no update part.
+	Update      func(ctx context.Context, quiet func() bool) (string, error)
+	UpdateEvery time.Duration // between looks: 10 min
 }
 
 // Daemon is one run of `layerdeck run`.
@@ -126,6 +134,9 @@ func New(o Options) *Daemon {
 	}
 	if o.AccountEvery <= 0 {
 		o.AccountEvery = 5 * time.Minute
+	}
+	if o.UpdateEvery <= 0 {
+		o.UpdateEvery = 10 * time.Minute
 	}
 	return &Daemon{o: o, runID: control.NewRunID(), started: time.Now(),
 		sup:  NewSupervisor(o.RestartFirst, o.RestartMax),
@@ -241,7 +252,8 @@ func (d *Daemon) load() string {
 	d.mu.Unlock()
 	token, tokenErr := cfg.TokenValue()
 	printers, _ := json.Marshal(cfg.Printers)
-	return digest(fmt.Sprint(err), cfg.ServerOrDefault(), token, fmt.Sprint(tokenErr), string(printers), followed, paused)
+	auto := cfg.AutoUpdate != nil && *cfg.AutoUpdate
+	return digest(fmt.Sprint(err), cfg.ServerOrDefault(), token, fmt.Sprint(tokenErr), string(printers), followed, paused, fmt.Sprint(auto))
 }
 
 // followAccount follows only serials from now on, and reads the config at
@@ -292,6 +304,9 @@ func (d *Daemon) workers() []Worker {
 	}
 	if d.o.Account != nil {
 		ws = append(ws, &accountWorker{d: d, fp: digest(cfg.ServerOrDefault(), tokenDigest(token))})
+	}
+	if d.o.Update != nil && err == nil && cfg.AutoUpdate != nil && *cfg.AutoUpdate {
+		ws = append(ws, &updateWorker{d: d})
 	}
 	return append(ws, withPauses(d.o.Watchers.Workers(watched), paused)...)
 }
@@ -429,6 +444,10 @@ func (d *Daemon) Status() control.Status {
 	}
 	if st.Outbox.Waiting >= d.o.Store.MaxItems {
 		st.Problems = append(st.Problems, problem.Full(st.Outbox.Waiting, d.o.Store.MaxItems))
+	}
+	st.Update = update.StatusOf(cfg, d.o.Version)
+	if p, ok := update.ProblemOf(st.Update); ok {
+		st.Problems = append(st.Problems, p)
 	}
 	return st
 }
