@@ -10,6 +10,7 @@ import (
 
 	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/hint"
+	"github.com/layerdeck/cli/internal/service"
 	"github.com/layerdeck/cli/internal/service/servicetest"
 )
 
@@ -44,7 +45,9 @@ func TestServiceInstallWritesAUnitForThisConfigAndWarnsWhenNotLinked(t *testing.
 		t.Fatal(err)
 	}
 	abs, _ := filepath.Abs(cfg)
-	if !strings.Contains(string(unit), "run --config "+abs) {
+	// The unit quotes a path systemd would split or unescape, such as a
+	// Windows one with its backslashes.
+	if !strings.Contains(string(unit), "run --config "+service.SystemdArg(abs)) {
 		t.Errorf("unit:\n%s", unit)
 	}
 	if !strings.Contains(errOut.String(), "warning: this computer is not linked") || !strings.Contains(errOut.String(), "installed anyway") {

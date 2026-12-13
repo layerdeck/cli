@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -53,7 +54,8 @@ func TestAnAddressIsKeptAndForgotten(t *testing.T) {
 	if e := file.Printers["01P00A000000001"]; file.Version != 1 || e.Address != "192.168.1.77" || e.LearnedAt != "2026-12-13T09:00:00Z" {
 		t.Fatalf("file = %s", raw)
 	}
-	if info, err := os.Stat(path); err != nil || info.Mode().Perm()&0o077 != 0 {
+	// Windows has no Unix modes: os.Stat reports 0666 for any file there.
+	if info, err := os.Stat(path); err != nil || (info.Mode().Perm()&0o077 != 0 && runtime.GOOS != "windows") {
 		t.Fatalf("the file is not private: %v %v", info.Mode(), err)
 	}
 	if err := b.Forget("01P00A000000001"); err != nil {

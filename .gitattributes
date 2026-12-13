@@ -1,5 +1,5 @@
 # Fixtures and goldens are compared byte for byte: never convert line endings.
-testdata/** -text
+**/testdata/** -text
 parity/** -text
 *.go text eol=lf
 *.sh text eol=lf

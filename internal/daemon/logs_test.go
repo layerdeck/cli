@@ -35,7 +35,13 @@ func TestTheDaemonServesItsRecentLogLines(t *testing.T) {
 	logx.Infof("one more line")
 	got, err = control.GetLogs(context.Background(), netx.Dial(), r.socket, time.Second, 1000, last)
 	lines, next := got.Lines, got.Last
-	if err != nil || next <= last || len(lines) == 0 || !strings.HasSuffix(lines[len(lines)-1], "INFO one more line") {
+	// The daemon's parts may log after this line (a part that starts late
+	// says it is not linked), so it need not be the last one.
+	more := false
+	for _, l := range lines {
+		more = more || strings.HasSuffix(l, "INFO one more line")
+	}
+	if err != nil || next <= last || !more {
 		t.Errorf("after %d: %q up to %d, %v", last, lines, next, err)
 	}
 }
