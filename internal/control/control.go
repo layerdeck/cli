@@ -63,7 +63,8 @@ func withFix(format string, args ...any) error {
 // number (TestNoMessageCanCarryASecret). Serial and Seconds are
 // printer.pause's (Seconds is the lease's length) and printer.resume's.
 // Lease names one client's lease: printer.pause answers it, a renewal and
-// printer.resume carry it.
+// printer.resume carry it. Logs is logs.get's: the daemon's log lines, which
+// never hold a secret.
 type Message struct {
 	Type    string  `json:"type"`
 	Version int     `json:"version,omitempty"`
@@ -73,6 +74,10 @@ type Message struct {
 	Serial  string  `json:"serial,omitempty"`
 	Seconds int     `json:"seconds,omitempty"`
 	Lease   string  `json:"lease,omitempty"`
+	// Logs is logs.get's: in a question, how many lines at most and the
+	// number of the last line already seen; in the answer, the lines and
+	// the number of the newest.
+	Logs *Logs `json:"logs,omitempty"`
 }
 
 // Handler is what every daemon does: outbox.poke, send the outbox now.

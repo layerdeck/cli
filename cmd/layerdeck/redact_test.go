@@ -112,7 +112,7 @@ func TestNoOutputShowsATokenOrAnAccessCode(t *testing.T) {
 
 	outputs := map[string]string{}
 	for _, args := range [][]string{{"status", "--json"}, {"status"}, {"doctor"}, {"printers", "--seconds", "1"}, {"printers", "--seconds", "1", "--json"},
-		{"outbox"}, {"listen"}} {
+		{"outbox"}, {"listen"}, {"logs", "-n", "1000"}} {
 		var out, errOut bytes.Buffer
 		run(args, &out, &errOut)
 		outputs[strings.Join(args, " ")] = out.String() + errOut.String()
@@ -160,6 +160,9 @@ func TestNoOutputShowsATokenOrAnAccessCode(t *testing.T) {
 	}
 	if !strings.Contains(outputs["listen"], "listen stops here") {
 		t.Errorf("listen did not step aside for the daemon:\n%s", outputs["listen"])
+	}
+	if !strings.Contains(outputs["logs -n 1000"], serial+": print 612345678 started") {
+		t.Errorf("logs does not show the daemon's lines:\n%s", outputs["logs -n 1000"])
 	}
 	if !strings.Contains(outputs["the log"], "daemon") {
 		t.Errorf("the log does not hold the daemon's lines:\n%s", outputs["the log"])

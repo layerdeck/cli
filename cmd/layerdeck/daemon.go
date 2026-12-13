@@ -87,6 +87,8 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 	}
 	logx.Setup(printhook.LogPath())
 	defer logx.Close()
+	logx.KeepRecent(control.MaxLogLines) // for layerdeck logs
+	defer logx.KeepRecent(0)
 	update.RemoveOld(hint.Program())
 	client := api.NewClient("layerdeck/"+version.Version, netx.Dial())
 	store := printhook.OpenStore(client)

@@ -77,7 +77,9 @@ func write(level, format string, args ...any) {
 		return
 	}
 	now := time.Now()
-	fmt.Fprintf(std.w, "%s,%03d %s %s\n", now.Format("2006-01-02 15:04:05"), now.Nanosecond()/1e6, level, msg)
+	line := fmt.Sprintf("%s,%03d %s %s", now.Format("2006-01-02 15:04:05"), now.Nanosecond()/1e6, level, msg)
+	fmt.Fprintln(std.w, line)
+	keep(line)
 }
 
 // Infof logs at INFO.

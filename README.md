@@ -25,6 +25,7 @@ On its first run the binary copies the pyz's settings into
     layerdeck ams [--serial SN] [--dry-run]     # sync a printer's AMS trays once
     layerdeck update [--channel stable|pre-release] [--check] [--to VERSION] [--allow-downgrade]
     layerdeck verify                # this binary against its signed manifest
+    layerdeck logs [-n N] [-f]      # the daemon's recent log lines
     layerdeck version
 
 `layerdeck run` is the background daemon: it answers the website's Test
@@ -51,6 +52,8 @@ store, `/etc/systemd/user`, `/Library/LaunchAgents`) is never replaced;
 install prints the lines to put in it. Run it as yourself, not with sudo. `layerdeck status`
 says what it does and what is wrong, with the fix; `layerdeck doctor`
 checks the whole setup and changes nothing. Neither ever shows a token.
+`layerdeck logs` prints the daemon's last lines (it keeps 1000 in memory);
+with no daemon running it names the log file and the service's log.
 
 `layerdeck` with no command, in a terminal, is the status and settings
 screen, with five tabs. Overview is what `status` says, with each

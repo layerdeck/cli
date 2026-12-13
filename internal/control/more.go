@@ -14,10 +14,12 @@ type RestartHandler interface {
 	Restart()
 }
 
-// answerMore is the reply to the messages of part 3b, and false for a
-// type it does not know.
+// answerMore is the reply to the messages of part 3b (daemon.restart,
+// logs.get), and false for a type it does not know.
 func (s *Server) answerMore(m Message) (Message, bool) {
 	switch m.Type {
+	case "logs.get":
+		return s.answerLogs(m), true
 	case "daemon.restart":
 		h, ok := s.handler.(RestartHandler)
 		if !ok {
