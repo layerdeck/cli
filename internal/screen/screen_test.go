@@ -19,6 +19,7 @@ import (
 	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/history"
+	"github.com/layerdeck/cli/internal/me"
 	"github.com/layerdeck/cli/internal/service"
 )
 
@@ -52,12 +53,15 @@ type fake struct {
 	opened   []string
 	canOpen  bool
 	noDaemon bool
+	account  *me.Account
+	refresh  func() bool
 }
 
 var now = at("2026-12-13T12:00:00Z")
 
 func newFake() *fake {
 	f := &fake{
+		account: workshop(),
 		st: control.Status{
 			Daemon: control.Running, Version: "2.0.0-test", StartedAt: stamp(now.Add(-3 * time.Hour)),
 			Config: "/home/me/.config/layerdeck/config.v2.json", Server: "https://api.layerdeck.net", Token: control.Set,
@@ -69,6 +73,8 @@ func newFake() *fake {
 				Slots: []control.Slot{
 					{Slot: 0, State: "loaded", Material: "PLA", Name: "Bambu PLA Basic", Colour: "FF8800", Remaining: ip(70)},
 					{Slot: 1, State: "empty"},
+					{Slot: 16, State: "loaded", Material: "PETG", Name: "Bambu PETG HF", Colour: "1A1A1A", Remaining: ip(35)},
+					{Slot: 254, State: "unidentified"},
 				}}},
 			Problems: []control.Problem{},
 		},
@@ -149,10 +155,30 @@ func (f *fake) deps() Deps {
 			f.opened = append(f.opened, u)
 			return f.canOpen
 		},
+		Account: func() (me.Account, bool) {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			if f.account == nil {
+				return me.Account{}, false
+			}
+			return *f.account, true
+		},
+		RefreshAccount: func(context.Context) bool {
+			if f.refresh == nil {
+				return false
+			}
+			return f.refresh()
+		},
 		Now:     func() time.Time { return now },
 		GOOS:    "linux",
 		Version: "2.0.0-test",
 	}
+}
+
+func workshop() *me.Account {
+	a := me.Account{Email: "maker@example.com"}
+	a.Workspace.ID, a.Workspace.Name = "w1", "Workshop"
+	return &a
 }
 
 // screen is a model driven in a test: every command it returns is run
@@ -649,5 +675,74 @@ func TestARefusedPrintIsNeverShownAsSent(t *testing.T) {
 	if strings.Contains(got, "yesterday sent") || !strings.Contains(got, "cable clips plate 1 Bambu Lab P1S yesterday refused") ||
 		!strings.Contains(got, "cleared one Bambu Lab P1S yesterday not sent") {
 		t.Errorf("history:\n%s", got)
+	}
+}
+
+// The Overview names the account and workspace the token belongs to, as
+// the server last said; with no answer yet it says nothing about them.
+func TestTheOverviewNamesTheAccount(t *testing.T) {
+	f := newFake()
+	if got := open(t, f, 100, 30).text(); !strings.Contains(got, "Account maker@example.com · workspace Workshop") {
+		t.Errorf("no account in\n%s", got)
+	}
+	f.account = nil
+	if got := open(t, f, 100, 30).text(); strings.Contains(got, "Account") {
+		t.Errorf("an unknown account shows:\n%s", got)
+	}
+}
+
+// The account is read again beside the look, never in it: a server that
+// does not answer keeps the screen as it is, and once it answers the
+// screen looks again and shows it.
+func TestTheAccountIsReadAgainBesideTheLook(t *testing.T) {
+	f := newFake()
+	f.account = nil
+	release := make(chan struct{})
+	asked := 0
+	f.refresh = func() bool {
+		asked++
+		<-release
+		f.mu.Lock()
+		f.account = workshop()
+		f.mu.Unlock()
+		return true
+	}
+	m := New(f.deps(), false)
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	m = next.(Model)
+	batch, ok := m.Init()().(tea.BatchMsg)
+	if !ok || len(batch) != 2 {
+		t.Fatalf("Init is not the look and the refresh side by side: %#v", batch)
+	}
+	// The look answers while the refresh still waits on the server.
+	next, _ = m.Update(batch[0]())
+	m = next.(Model)
+	if !strings.Contains(m.Render(), "daemon running") || asked != 0 {
+		t.Fatalf("the look waited for the account (asked %d):\n%s", asked, m.Render())
+	}
+	close(release)
+	msg := batch[1]()
+	next, cmd := m.Update(msg)
+	m = next.(Model)
+	next, _ = m.Update(cmd())
+	m = next.(Model)
+	if !strings.Contains(m.Render(), "maker@example.com") || asked != 1 {
+		t.Errorf("after the refresh (asked %d):\n%s", asked, m.Render())
+	}
+}
+
+// Slots carry the website's names, not the printer's numbers.
+func TestSlotNamesAreTheWebsites(t *testing.T) {
+	for slot, want := range map[int]string{0: "AMS 1 slot 1", 1: "AMS 1 slot 2", 3: "AMS 1 slot 4", 5: "AMS 2 slot 2",
+		15: "AMS 4 slot 4", 16: "AMS HT 1", 19: "AMS HT 4", 254: "External spool", 255: "External spool 2"} {
+		if got := SlotName(slot); got != want {
+			t.Errorf("slot %d: %q, want %q", slot, got, want)
+		}
+	}
+	s := open(t, newFake(), 100, 30).press("2", "enter")
+	for _, want := range []string{"AMS 1 slot 1", "AMS 1 slot 2", "AMS HT 1", "External spool"} {
+		if !strings.Contains(s.view(), want) {
+			t.Errorf("missing %q in\n%s", want, s.view())
+		}
 	}
 }

@@ -67,6 +67,10 @@ func TestNoOutputShowsATokenOrAnAccessCode(t *testing.T) {
 			_, _ = io.WriteString(w, "{}")
 			return
 		}
+		if r.URL.Path == "/v1/bridge/me" {
+			_, _ = io.WriteString(w, `{"email":"maker@example.com","workspace":{"id":"w1","name":"Workshop"}}`)
+			return
+		}
 		if r.URL.Path == "/v1/bridge/printers" { // the account's printers: this one
 			_, _ = io.WriteString(w, `[{"id":"`+printerID+`","name":"Bench","serial":"`+serial+`","local_ip":"","model":"P1S"}]`)
 			return
@@ -177,6 +181,9 @@ func TestNoOutputShowsATokenOrAnAccessCode(t *testing.T) {
 		!strings.Contains(outputs["the screen's Overview"], "Bench  connected") {
 		t.Errorf("the screen does not show the followed printer:\n%s\n%s", outputs["the screen's Overview"], outputs["the screen's printer page"])
 	}
+	if !strings.Contains(outputs["the screen's Overview"], "maker@example.com · workspace Workshop") {
+		t.Errorf("the screen does not name the account:\n%s", outputs["the screen's Overview"])
+	}
 	if !strings.Contains(outputs["printers --seconds 1 --json"], `"access_code": "set"`) {
 		t.Errorf("printers --json does not say the access code is set:\n%s", outputs["printers --seconds 1 --json"])
 	}
@@ -191,7 +198,14 @@ func screenViews(t *testing.T) map[string]string {
 	d := screenDeps(status.Options{Dial: netx.Dial(), Socket: control.Path(), Store: store, Version: "test"}, store)
 	var m tea.Model = screen.New(d, false)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
-	m, _ = m.Update(m.Init()())
+	// Init is the look and the account's refresh, side by side: the
+	// refresh first, so the look finds the account.
+	batch := m.Init()().(tea.BatchMsg)
+	for i := len(batch) - 1; i >= 0; i-- {
+		if msg := batch[i](); msg != nil {
+			m, _ = m.Update(msg)
+		}
+	}
 	views := map[string]string{}
 	for i, name := range []string{"Overview", "Printers", "History", "Outbox", "Settings"} {
 		m, _ = m.Update(tea.KeyPressMsg{Code: rune('1' + i), Text: string(rune('1' + i))})

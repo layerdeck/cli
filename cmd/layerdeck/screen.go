@@ -18,6 +18,7 @@ import (
 	"github.com/layerdeck/cli/internal/launch"
 	"github.com/layerdeck/cli/internal/link"
 	"github.com/layerdeck/cli/internal/logx"
+	"github.com/layerdeck/cli/internal/me"
 	"github.com/layerdeck/cli/internal/netx"
 	"github.com/layerdeck/cli/internal/outbox"
 	"github.com/layerdeck/cli/internal/printhook"
@@ -68,8 +69,18 @@ func screenDeps(opts status.Options, store *outbox.Store) screen.Deps {
 	call := func(f func(context.Context, netx.DialFunc, string, time.Duration) error) func(context.Context) error {
 		return func(ctx context.Context) error { return f(ctx, netx.Dial(), control.Path(), control.CallTimeout) }
 	}
+	refresher := &me.Refresher{Client: api.NewClient("layerdeck/"+version.Version, netx.Dial())}
 	return screen.Deps{
-		Status:        func(ctx context.Context) control.Status { return status.Collect(ctx, opts) },
+		Status: func(ctx context.Context) control.Status { return status.Collect(ctx, opts) },
+		Account: func() (me.Account, bool) {
+			server, token := linkedAs()
+			a, _, ok := me.Cached(server, token)
+			return a, ok
+		},
+		RefreshAccount: func(ctx context.Context) bool {
+			server, token := linkedAs()
+			return refresher.Refresh(ctx, server, token)
+		},
 		Config:        config.LoadReadOnly,
 		ReadOnly:      config.ReadOnly,
 		Update:        config.Update,
@@ -87,6 +98,17 @@ func screenDeps(opts status.Options, store *outbox.Store) screen.Deps {
 		GOOS:          runtime.GOOS,
 		Version:       version.Version,
 	}
+}
+
+// linkedAs is the server and the token this computer is linked with;
+// the token is "" when there is none or it cannot be read.
+func linkedAs() (server, token string) {
+	cfg, err := config.LoadReadOnly()
+	if err != nil {
+		return cfg.ServerOrDefault(), ""
+	}
+	token, _ = cfg.TokenValue()
+	return cfg.ServerOrDefault(), token
 }
 
 // flushHere sends the outbox from this process, as layerdeck outbox flush

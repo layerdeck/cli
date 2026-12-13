@@ -64,6 +64,9 @@ func (m Model) overview(w int) []string {
 	}
 	if st.Token == control.Set {
 		add(m.kv(style.Good, "Server", status.Host(st.Server)+m.s.Dim.Render(" · linked"), w)...)
+		if a := m.data.account; a != nil {
+			add(m.kv(style.Info, "Account", a.Text(), w)...)
+		}
 	} else {
 		add(m.kv(style.Bad, "Server", status.Host(st.Server)+" · "+m.s.Bad.Render("not linked"), w)...)
 	}
@@ -293,7 +296,7 @@ func (m Model) printerDetail(w int) []string {
 		return out
 	}
 	out = append(out, "", m.s.Title.Render("Slots"))
-	t := tui.Table{Columns: []tui.Column{{Title: "SLOT", Min: 4, Right: true, Label: "slot"}, {Title: "STATE", Min: 6},
+	t := tui.Table{Columns: []tui.Column{{Title: "SLOT", Min: 12}, {Title: "STATE", Min: 6},
 		{Title: "FILAMENT", Min: 10, Grow: true}, {Title: "COLOUR", Min: 8}, {Title: "LEFT", Min: 4, Right: true, Label: "left"}}, Selected: -1, Inline: true}
 	for _, s := range p.part.Slots {
 		s.Name, s.Material = termsafe.Text(s.Name), termsafe.Text(s.Material) // the printer's text
@@ -308,7 +311,7 @@ func (m Model) printerDetail(w int) []string {
 		case s.Material != "" && !strings.Contains(s.Name, s.Material):
 			fil = s.Material + " · " + s.Name
 		}
-		t.Rows = append(t.Rows, []string{strconv.Itoa(s.Slot), s.State, fil, m.swatch(s.Colour), left})
+		t.Rows = append(t.Rows, []string{SlotName(s.Slot), s.State, fil, m.swatch(s.Colour), left})
 	}
 	return append(out, strings.Split(t.View(m.s, w), "\n")...)
 }
@@ -508,4 +511,32 @@ func (m Model) settingsBody(w int) ([]string, int, func(int) int) {
 		lines = append(lines, tui.Wrap(m.s.Dim.Render(rows[sel].action), w)...)
 	}
 	return lines, focus, hit
+}
+
+// The flat slot numbers a Bambu printer reports: four per AMS unit from
+// 0, one per AMS HT from 16, the external holders from 254.
+const (
+	slotsPerUnit  = 4
+	htFirstSlot   = 16
+	externalFirst = 254
+)
+
+// SlotName is a slot as the website names it (amsSlotLabel in the web's
+// lib/slots.ts): "AMS 1 slot 2", "AMS HT 1", "External spool". Every
+// Bambu model takes chained AMS units (hardware.yaml gives each more than
+// eight slots), so the names are always the chained ones.
+func SlotName(slot int) string {
+	switch {
+	case slot == externalFirst:
+		return "External spool"
+	case slot == externalFirst+1:
+		return "External spool 2"
+	case slot > externalFirst+1:
+		return "Feeder slot " + strconv.Itoa(slot-externalFirst-1)
+	case slot >= htFirstSlot:
+		return "AMS HT " + strconv.Itoa(slot-htFirstSlot+1)
+	case slot < 0:
+		return "Slot " + strconv.Itoa(slot)
+	}
+	return "AMS " + strconv.Itoa(slot/slotsPerUnit+1) + " slot " + strconv.Itoa(slot%slotsPerUnit+1)
 }

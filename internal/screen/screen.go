@@ -23,6 +23,7 @@ import (
 	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/history"
+	"github.com/layerdeck/cli/internal/me"
 	"github.com/layerdeck/cli/internal/style"
 	"github.com/layerdeck/cli/internal/tui"
 )
@@ -97,6 +98,12 @@ type Deps struct {
 	// Open opens an address in a browser and says whether it could (never
 	// over SSH).
 	Open func(url string) bool
+	// Account is the linked account as last read from the server
+	// (me.Cached), and false when it is not known; RefreshAccount reads it
+	// again when that is due (me.Refresher) and says whether it asked. Both
+	// may be nil.
+	Account        func() (me.Account, bool)
+	RefreshAccount func(ctx context.Context) bool
 	// Now is the clock; GOOS the platform; Version this binary's.
 	Now     func() time.Time
 	GOOS    string
@@ -132,6 +139,7 @@ type data struct {
 	histErr  error
 	box      []Item
 	notSent  map[string]string
+	account  *me.Account
 }
 
 // New is the screen with deps, drawn with colour or without.
@@ -151,6 +159,8 @@ type (
 		chained bool
 	}
 	tickMsg struct{}
+	// accountMsg says the account was read again: the screen looks again.
+	accountMsg struct{}
 	// noteMsg is an action's result for the note line; the screen looks
 	// again at once.
 	noteMsg struct {
@@ -159,8 +169,23 @@ type (
 	}
 )
 
-// Init looks at once, then every Refresh.
-func (m Model) Init() tea.Cmd { return m.fetch(true) }
+// Init looks at once, then every Refresh, and reads the account again
+// when that is due, beside the look: it never holds the screen.
+func (m Model) Init() tea.Cmd { return tea.Batch(m.fetch(true), m.refreshAccount()) }
+
+// refreshAccount reads the account in the background when it is due.
+func (m Model) refreshAccount() tea.Cmd {
+	if m.d.RefreshAccount == nil {
+		return nil
+	}
+	refresh := m.d.RefreshAccount
+	return func() tea.Msg {
+		if refresh(context.Background()) {
+			return accountMsg{}
+		}
+		return nil
+	}
+}
 
 func (m Model) fetch(chained bool) tea.Cmd {
 	d := m.d
@@ -173,6 +198,11 @@ func (m Model) fetch(chained bool) tea.Cmd {
 		x.box = d.Outbox()
 		if d.NotSent != nil {
 			x.notSent = d.NotSent()
+		}
+		if d.Account != nil {
+			if a, ok := d.Account(); ok {
+				x.account = &a
+			}
 		}
 		return dataMsg{data: x, chained: chained}
 	}
@@ -198,7 +228,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tick()
 		}
 	case tickMsg:
-		return m, m.fetch(true)
+		return m, tea.Batch(m.fetch(true), m.refreshAccount())
+	case accountMsg:
+		return m, m.fetch(false)
 	case noteMsg:
 		m.note, m.noteLv = msg.text, msg.level
 		return m, m.fetch(false)
