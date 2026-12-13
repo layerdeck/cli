@@ -1410,3 +1410,42 @@ func TestAServerSwitchWaitsForTheWriteLockOnlyWithinTheBudget(t *testing.T) {
 		t.Errorf("requests %v, items %d", old.paths(), len(e.items(t)))
 	}
 }
+
+// A daemon that holds the socket but does not take the poke in time is
+// named in the log with the error, and the hook sends the print itself,
+// within the poke's bound, and exits 0.
+func TestAPokeThatFailsIsLoggedAndTheHookSendsItself(t *testing.T) {
+	srv := newHookServer(t)
+	e := newHookEnv(t, &config.Config{Server: srv.url, Token: "tok"})
+	daemon := controltest.Start(t)
+	release := make(chan struct{})
+	daemon.OnPoke(func() { <-release })
+	defer close(release)
+	began := time.Now()
+	if code, _, _ := runHook(recordedSlice); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if took := time.Since(began); took > 5*time.Second {
+		t.Errorf("the hook took %s", took)
+	}
+	if !reflect.DeepEqual(srv.paths(), []string{"/v1/prints"}) || len(e.items(t)) != 0 {
+		t.Errorf("requests %v, items %d", srv.paths(), len(e.items(t)))
+	}
+	log := e.logText()
+	if !strings.Contains(log, "the Layerdeck daemon did not take the poke") || !strings.Contains(log, "doctor") {
+		t.Errorf("log %q", log)
+	}
+}
+
+// No daemon at all is the usual case before `layerdeck run`: nothing is
+// logged about it.
+func TestNoDaemonIsNotLogged(t *testing.T) {
+	srv := newHookServer(t)
+	e := newHookEnv(t, &config.Config{Server: srv.url, Token: "tok"})
+	if code, _, _ := runHook(recordedSlice); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if log := e.logText(); strings.Contains(log, "poke") {
+		t.Errorf("log %q", log)
+	}
+}

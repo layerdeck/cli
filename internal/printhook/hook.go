@@ -560,10 +560,17 @@ func submit(ctx context.Context, client *api.Client, linker *link.Linker, cfg *c
 			what, store.Dir, bounded(err.Error()))
 		return nil
 	}
-	// 2. A running daemon sends it.
-	if err := control.Poke(ctx, netx.Dial(), control.Path(), control.PokeTimeout); err == nil {
+	// 2. A running daemon sends it. No daemon is the usual case before
+	// `layerdeck run` and says nothing; a daemon that did not take the
+	// poke (too slow, another version, a pipe held by another user) is
+	// named, and this process sends it all the same.
+	switch err := control.Poke(ctx, netx.Dial(), control.Path(), control.PokeTimeout); {
+	case err == nil:
 		logx.Infof("saved print %s; the background service sends it", what)
 		return nil
+	case !errors.Is(err, control.ErrNoDaemon):
+		logx.Infof("the Layerdeck daemon did not take the poke for print %s (%s), so this slice sends it itself; check the daemon with: %s",
+			what, bounded(err.Error()), hint.Command("doctor"))
 	}
 	// 3. Else this process: the token (one claim of a pending link, or a
 	// new link), then the outbox, within what is left of the budget.
