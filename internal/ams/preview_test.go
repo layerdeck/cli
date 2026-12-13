@@ -128,8 +128,55 @@ func TestAnFTPSCertificateIsTrustedForPreviews(t *testing.T) {
 	}
 	w.tty, w.stdin = true, "y\n"
 	code, _, errOut = w.run("", args...)
-	if code != 0 || !strings.Contains(errOut, "Trust it for reading plate previews? [y/N] ") {
+	if code != 0 || !strings.Contains(errOut, "no FTPS certificate is pinned yet") ||
+		!strings.Contains(errOut, "Trust it for reading plate previews? [y/N] ") {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if p := w.config().Printers[0]; p.FTPSCertSHA256 != fp || p.CertSHA256 != other {
+		t.Errorf("pins %q (ftps), %q (mqtt)", p.FTPSCertSHA256, p.CertSHA256)
+	}
+}
+
+// A changed FTPS pin is refused without --repin, even with
+// --trust-new-cert, as a changed MQTT pin is. With --repin the new
+// certificate is decided on, and the prompt says it changed.
+func TestAChangedFTPSCertificateNeedsRepin(t *testing.T) {
+	w := newWorld(t)
+	w.printing("one_plate")
+	other := strings.Repeat("cd", 32)
+	w.unpinned(other)
+	cfg := w.config()
+	cfg.Printers[0].FTPSCertSHA256 = strings.Repeat("ef", 32)
+	w.save(cfg)
+	fp := pinOf(w.printer)
+	out := filepath.Join(t.TempDir(), "p.png")
+	args := []string{"--serial", w.printer.Serial, "--preview-test", out, "--preview-path", "/cache/Cube.gcode.3mf"}
+
+	w.tty, w.stdin = true, "y\n"
+	code, _, errOut := w.run("", append(args, "--trust-new-cert", fp)...)
+	want := "the FTPS server of printer " + w.printer.Serial + " presented a different certificate than the one pinned for it (sha256 " +
+		fp + "); not sending the access code. If you replaced or reset the printer, run: /opt/ld/layerdeck ams --serial " +
+		w.printer.Serial + " --preview-test " + out + " --preview-path /cache/Cube.gcode.3mf --repin"
+	if code != 1 || !strings.Contains(errOut, want) || strings.Contains(errOut, "[y/N]") {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if p := w.config().Printers[0]; p.FTPSCertSHA256 != strings.Repeat("ef", 32) {
+		t.Fatalf("the FTPS pin was replaced without --repin: %q", p.FTPSCertSHA256)
+	}
+
+	w.tty, w.stdin = false, ""
+	code, _, errOut = w.run("", append(args, "--repin")...)
+	want = "trust it with: /opt/ld/layerdeck ams --serial " + w.printer.Serial + " --preview-test " + out +
+		" --preview-path /cache/Cube.gcode.3mf --repin --trust-new-cert " + fp
+	if code != 1 || !strings.Contains(errOut, want) {
+		t.Fatalf("--repin without a terminal: exit %d, stderr %q", code, errOut)
+	}
+
+	w.tty, w.stdin = true, "y\n"
+	code, _, errOut = w.run("", append(args, "--repin")...)
+	if code != 0 || !strings.Contains(errOut, "presents a different certificate than the one pinned for it, with sha256\n  "+fp) ||
+		!strings.Contains(errOut, "Trust the new one for reading plate previews? [y/N] ") {
+		t.Fatalf("--repin: exit %d, stderr %q", code, errOut)
 	}
 	if p := w.config().Printers[0]; p.FTPSCertSHA256 != fp || p.CertSHA256 != other {
 		t.Errorf("pins %q (ftps), %q (mqtt)", p.FTPSCertSHA256, p.CertSHA256)

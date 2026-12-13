@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -40,19 +41,21 @@ var Redacted = []string{
 }
 
 type redactor struct {
-	serial, accessCode string
-	ips                []string // the configured addresses, longest first
-	keep               map[string]bool
-	extra              map[string]string // more keys to redact, by kind (Redaction.Extra)
-	seen               map[[2]string]string
-	counts             map[string]int
+	serial string
+	codes  []string // the access codes, longest first
+	ips    []string // the configured addresses, longest first
+	keep   map[string]bool
+	extra  map[string]string // more keys to redact, by kind (Redaction.Extra)
+	seen   map[[2]string]string
+	counts map[string]int
 }
 
 func newRedactor(serial string, ips []string, accessCode string, keep ...string) *redactor {
 	r := &redactor{
-		serial: serial, accessCode: accessCode,
-		keep: map[string]bool{}, seen: map[[2]string]string{}, counts: map[string]int{},
+		serial: serial,
+		keep:   map[string]bool{}, seen: map[[2]string]string{}, counts: map[string]int{},
 	}
+	r.addCodes(accessCode)
 	for _, k := range keep {
 		r.keep[k] = true
 	}
@@ -65,6 +68,17 @@ func newRedactor(serial string, ips []string, accessCode string, keep ...string)
 	// A longer address first, so 10.0.0.10 is not cut short by 10.0.0.1.
 	sort.SliceStable(r.ips, func(i, j int) bool { return len(r.ips[i]) > len(r.ips[j]) })
 	return r
+}
+
+// addCodes adds access codes to replace: each distinct non-empty one, the
+// longest first, so one that holds another is replaced whole.
+func (r *redactor) addCodes(codes ...string) {
+	for _, c := range codes {
+		if c != "" && !slices.Contains(r.codes, c) {
+			r.codes = append(r.codes, c)
+		}
+	}
+	sort.SliceStable(r.codes, func(i, j int) bool { return len(r.codes[i]) > len(r.codes[j]) })
 }
 
 // placeholder gives the same value the same placeholder throughout one
@@ -89,8 +103,8 @@ func (r *redactor) placeholder(kind, value string) string {
 }
 
 func (r *redactor) text(s string) string {
-	if r.accessCode != "" {
-		s = strings.ReplaceAll(s, r.accessCode, "ACCESS-CODE")
+	for _, code := range r.codes {
+		s = strings.ReplaceAll(s, code, "ACCESS-CODE")
 	}
 	if r.serial != "" {
 		s = replaceFold(s, r.serial, "SERIAL")
@@ -333,20 +347,23 @@ func writeString(out *bytes.Buffer, s string) {
 // of Python's REDACT_KEYS and REDACT_HEX_KEYS. Values under Keep are left
 // as they are; Extra names more keys to redact, by placeholder kind ("0"
 // and "" are kept). Notes is the "redacted" list written into the result:
-// Redacted when nil.
+// Redacted when nil. AccessCodes are more access codes to replace as
+// AccessCode is: every code the printer may have been given.
 type Redaction struct {
-	Serial     string
-	IPs        []string
-	AccessCode string
-	Keep       []string
-	Extra      map[string]string
-	Notes      []string
+	Serial      string
+	IPs         []string
+	AccessCode  string
+	AccessCodes []string
+	Keep        []string
+	Extra       map[string]string
+	Notes       []string
 }
 
 // Apply redacts a JSON object and sets its "redacted" list, as Python's
 // redact() does. The same value gets the same placeholder throughout.
 func (x Redaction) Apply(doc []byte) ([]byte, error) {
 	r := newRedactor(x.Serial, x.IPs, x.AccessCode, x.Keep...)
+	r.addCodes(x.AccessCodes...)
 	r.extra = x.Extra
 	notes := x.Notes
 	if notes == nil {

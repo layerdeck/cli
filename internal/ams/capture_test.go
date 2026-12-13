@@ -94,6 +94,40 @@ func TestACaptureIsRecordedRedactedAndPrivate(t *testing.T) {
 	w.noSecret(stdout, errOut)
 }
 
+// Every access code the run knows is redacted, not only the one it used:
+// the entry's access_code, its access_code_file's, and
+// $LAYERDECK_ACCESS_CODE.
+func TestACaptureRedactsEveryKnownAccessCode(t *testing.T) {
+	w := newWorld(t)
+	serial := w.printer.Serial
+	file := filepath.Join(t.TempDir(), "code.txt")
+	if err := os.WriteFile(file, []byte("FILECODE-333\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := w.config()
+	cfg.Printers[0].AccessCode, cfg.Printers[0].AccessCodeFile = "INLINE-111", file
+	w.save(cfg)
+	w.env["LAYERDECK_ACCESS_CODE"] = " " + w.printer.AccessCode + " " // the one used
+	w.reportAfterVersion([]byte(`{"print":{"command":"push_status","note":"codes INLINE-111 FILECODE-333 ` +
+		w.printer.AccessCode + `"}}`))
+	out := filepath.Join(t.TempDir(), "p.json")
+	if rc, _, errOut := w.run("", "--serial", serial, "--capture", out, "--capture-seconds", "1"); rc != 0 {
+		t.Fatalf("exit %d: %s", rc, errOut)
+	}
+	data, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{"INLINE-111", "FILECODE-333", w.printer.AccessCode} {
+		if strings.Contains(string(data), secret) {
+			t.Errorf("%q is in the capture", secret)
+		}
+	}
+	if !strings.Contains(string(data), "codes ACCESS-CODE ACCESS-CODE ACCESS-CODE") {
+		t.Errorf("the note is not in the capture, redacted: %s", data)
+	}
+}
+
 // A printer that sends no full report still gives a file, with what it
 // did send, and says so. A capture needs only the printer's address.
 func TestACaptureWithoutAFullReportSaysSo(t *testing.T) {

@@ -25,6 +25,7 @@ var errFailed = errors.New("")
 // own (Decision 5), and pinned as ftps_cert_sha256.
 func (r *runner) previewTest(ctx context.Context, entry config.Printer) error {
 	out := r.env.Stdout
+	repin := r.o.repin // the MQTT connection below may use it up
 	var gcodeFile, subtask string
 	var paths []string
 	if r.o.previewPath != "" {
@@ -49,14 +50,9 @@ func (r *runner) previewTest(ctx context.Context, entry config.Printer) error {
 	got, err := r.env.Driver.TestPreview(ctx, dp, gcodeFile, subtask, paths...)
 	var trust *driver.TrustError
 	if errors.As(err, &trust) && dp.CAFile == "" {
-		if !r.trusted(trust.Presented, "The printer's FTPS server presents a certificate with sha256",
-			"It is not the one pinned for its MQTT connection. Only accept it on a network you trust.",
-			"Trust it for reading plate previews? [y/N] ") {
-			return fmt.Errorf("the FTPS server of printer %s presents a certificate that is not pinned (sha256 %s), "+
-				"so the access code was not sent; run this in a terminal to review it, or trust it with: %s",
-				entry.Serial, trust.Presented, previewTrustCommand(r.o, entry.Serial, trust.Presented))
+		if err := r.trustFTPS(ctx, entry, dp, trust.Presented, repin); err != nil {
+			return err
 		}
-		r.pin(ctx, entry.Serial, "ftps_cert_sha256", trust.Presented, func(p *config.Printer) { p.FTPSCertSHA256 = trust.Presented })
 		dp.FTPSCertSHA256 = trust.Presented
 		got, err = r.env.Driver.TestPreview(ctx, dp, gcodeFile, subtask, paths...)
 	}
@@ -110,12 +106,46 @@ func (r *runner) previewTest(ctx context.Context, entry config.Printer) error {
 	return nil
 }
 
-func previewTrustCommand(o options, serial, fingerprint string) string {
+// trustFTPS decides on the certificate the FTPS server presented, which is
+// not a pinned one, and pins it. A first FTPS pin is trusted when
+// --trust-new-cert names it or a person says so. A changed FTPS pin is
+// refused unless --repin, as a changed MQTT pin is; with --repin it is
+// decided on as a first one.
+func (r *runner) trustFTPS(ctx context.Context, entry config.Printer, dp driver.Printer, presented string, repin bool) error {
+	head := "The printer's FTPS server presents a certificate with sha256"
+	tail := "It is not the one pinned for its MQTT connection, and no FTPS certificate is pinned yet. " +
+		"Only accept it on a network you trust."
+	question := "Trust it for reading plate previews? [y/N] "
+	if dp.FTPSCertSHA256 != "" {
+		if !repin {
+			return fmt.Errorf("the FTPS server of printer %s presented a different certificate than the one pinned for it "+
+				"(sha256 %s); not sending the access code. If you replaced or reset the printer, run: %s",
+				entry.Serial, presented, previewCommand(r.o, entry.Serial, "--repin"))
+		}
+		head = "The printer's FTPS server presents a different certificate than the one pinned for it, with sha256"
+		tail = "Only accept it if you replaced or reset the printer, on a network you trust."
+		question = "Trust the new one for reading plate previews? [y/N] "
+	}
+	if !r.trusted(presented, head, tail, question) {
+		trust := []string{"--trust-new-cert", presented}
+		if dp.FTPSCertSHA256 != "" {
+			trust = append([]string{"--repin"}, trust...)
+		}
+		return fmt.Errorf("the FTPS server of printer %s presents a certificate that is not pinned (sha256 %s), "+
+			"so the access code was not sent; run this in a terminal to review it, or trust it with: %s",
+			entry.Serial, presented, previewCommand(r.o, entry.Serial, trust...))
+	}
+	r.pin(ctx, entry.Serial, "ftps_cert_sha256", presented, func(p *config.Printer) { p.FTPSCertSHA256 = presented })
+	return nil
+}
+
+// previewCommand is this --preview-test run's command with more words.
+func previewCommand(o options, serial string, more ...string) string {
 	words := []string{"ams", "--serial", serial, "--preview-test", o.previewTest}
 	if o.previewPath != "" {
 		words = append(words, "--preview-path", o.previewPath)
 	}
-	return hint.Command(append(words, "--trust-new-cert", fingerprint)...)
+	return hint.Command(append(words, more...)...)
 }
 
 // fresh is the printer's entry as the config holds it now, else entry.

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/hint"
@@ -38,7 +39,13 @@ func (r *runner) askForSpools(ctx context.Context, p *printer, slots []map[strin
 			}
 			fmt.Fprintf(out, "  %d. %s  %s  (%.0f g%s)\n", n+1, clean(code), clean(label), weight, near)
 		}
-		choice, err := strconv.Atoi(r.askOn(out, "  number, or Enter to skip: "))
+		// As Python's input().strip() and isdigit(): spaces around the
+		// number count for nothing, a sign or anything else skips the slot.
+		answer := strings.TrimSpace(r.askOn(out, "  number, or Enter to skip: "))
+		if answer == "" || strings.Trim(answer, "0123456789") != "" {
+			continue
+		}
+		choice, err := strconv.Atoi(answer)
 		if err != nil || choice < 1 || choice > len(cands) {
 			continue
 		}

@@ -37,8 +37,25 @@ func TestAskAssignsThePickedSpoolAndSyncsAgain(t *testing.T) {
 	}
 }
 
+// Spaces around the number count for nothing, as Python's strip().
+func TestAskTakesANumberWithSpacesAroundIt(t *testing.T) {
+	for _, answer := range []string{"2 \n", " 2\n", "\t2\r\n"} {
+		w := newWorld(t)
+		w.api.answerSlots(unknownSlot)
+		w.tty, w.stdin = true, answer
+		if code, _, errOut := w.run("", "--ask"); code != 0 {
+			t.Fatalf("%q: exit %d: %s", answer, code, errOut)
+		}
+		if got := w.api.assigned(); !reflect.DeepEqual(got, []string{"3 sp-2"}) {
+			t.Errorf("%q: assigned %q", answer, got)
+		}
+	}
+}
+
+// Anything but digits skips the slot, as Python's isdigit(): a sign, a
+// fraction, a word.
 func TestAskSkipsOnEnterOrANumberOutOfRange(t *testing.T) {
-	for _, answer := range []string{"\n", "9\n", "x\n", ""} {
+	for _, answer := range []string{"\n", "9\n", "0\n", "x\n", "", "+2\n", "-1\n", "2.0\n", "2 2\n"} {
 		w := newWorld(t)
 		w.api.answerSlots(unknownSlot)
 		w.tty, w.stdin = true, answer

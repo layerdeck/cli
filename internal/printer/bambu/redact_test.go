@@ -199,3 +199,16 @@ func TestRedactionGolden(t *testing.T) {
 		t.Fatalf("redaction differs from Python's\n got: %s\nwant: %s", got, golden.Redacted)
 	}
 }
+
+// Every access code given is replaced, the longest first, so one that
+// holds another is replaced whole.
+func TestEveryAccessCodeIsRedacted(t *testing.T) {
+	doc := []byte(`{"note":"a 1234 b 12345678 c 87654321"}`)
+	got, err := Redaction{AccessCode: "1234", AccessCodes: []string{"", "12345678", "87654321", "1234"}}.Apply(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got), `"a ACCESS-CODE b ACCESS-CODE c ACCESS-CODE"`) {
+		t.Errorf("got %s", got)
+	}
+}

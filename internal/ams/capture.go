@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/layerdeck/cli/internal/config"
@@ -81,7 +82,7 @@ record:
 	}
 	conn.Close()
 	doc := bambu.NewCapture("layerdeck "+version.Version, seconds, r.env.Now(), reports)
-	x := bambu.Redaction{Serial: entry.Serial, IPs: []string{entry.IP}, AccessCode: code}
+	x := bambu.Redaction{Serial: entry.Serial, IPs: []string{entry.IP}, AccessCode: code, AccessCodes: r.knownCodes(entry)}
 	if err := bambu.WriteCapture(path, doc, x); err != nil {
 		return fmt.Errorf("cannot write the capture: %w", err)
 	}
@@ -97,6 +98,19 @@ record:
 		"Please share this file with the Layerdeck maintainers (an issue or an email): it replaces the " +
 		"hand-built fixture script/testdata/ams2pro_pushall.json with a real report.")
 	return nil
+}
+
+// knownCodes is every access code this run may know for the printer, used
+// or not: the entry's access_code, the content of its access_code_file,
+// and $LAYERDECK_ACCESS_CODE. A capture redacts each.
+func (r *runner) knownCodes(entry config.Printer) []string {
+	codes := []string{entry.AccessCode, strings.TrimSpace(r.env.Getenv("LAYERDECK_ACCESS_CODE"))}
+	if entry.AccessCodeFile != "" {
+		if code, err := (config.Printer{AccessCodeFile: entry.AccessCodeFile}).AccessCodeValue(); err == nil {
+			codes = append(codes, code)
+		}
+	}
+	return codes
 }
 
 // replayLoads prints the filament loads the watcher would report from a
