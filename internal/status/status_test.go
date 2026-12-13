@@ -1,0 +1,130 @@
+package status
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/layerdeck/cli/internal/api"
+	"github.com/layerdeck/cli/internal/config"
+	"github.com/layerdeck/cli/internal/control"
+	"github.com/layerdeck/cli/internal/control/controltest"
+	"github.com/layerdeck/cli/internal/netx"
+	"github.com/layerdeck/cli/internal/outbox"
+	"github.com/layerdeck/cli/internal/problem"
+	"github.com/layerdeck/cli/internal/state"
+)
+
+func ownConfig(t *testing.T, cfg config.Config) {
+	t.Helper()
+	t.Cleanup(config.SetPath(filepath.Join(t.TempDir(), config.FileName)))
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func options(t *testing.T) Options {
+	t.Helper()
+	client := api.NewClient("layerdeck/test", netx.Dial())
+	return Options{Dial: netx.Dial(), Socket: control.Path(), Version: "2.0.0-test",
+		Store: outbox.New(filepath.Join(t.TempDir(), "outbox"), client)}
+}
+
+func ids(st control.Status) string {
+	var out []string
+	for _, p := range st.Problems {
+		out = append(out, p.ID)
+	}
+	return strings.Join(out, ",")
+}
+
+func TestWithNoDaemonTheReportComesFromTheConfigAndTheOutbox(t *testing.T) {
+	ownConfig(t, config.Config{Server: "https://layerdeck.example", Token: "tok"})
+	o := options(t)
+	for _, key := range []string{"a", "b"} {
+		if _, err := o.Store.Put("print", key, http.MethodPost, "/v1/prints", map[string]any{"key": key}, "https://layerdeck.example", key, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st := Collect(context.Background(), o)
+	if st.Daemon != control.NotRunning || st.Token != control.Set || st.Server != "https://layerdeck.example" || st.Outbox.Waiting != 2 {
+		t.Errorf("status %+v", st)
+	}
+	if ids(st) != problem.DaemonNotRunning {
+		t.Errorf("problems %q", ids(st))
+	}
+}
+
+func TestARunningDaemonAnswersAndItsFoldersAreCompared(t *testing.T) {
+	ownConfig(t, config.Config{})
+	fake := controltest.Start(t)
+	fake.SetStatus(control.Status{Daemon: control.Running, RunID: "r1", Config: problem.ConfigFile(), StateDir: state.Dir(), Problems: []control.Problem{}})
+	st := Collect(context.Background(), options(t))
+	if st.Daemon != control.Running || st.RunID != "r1" || ids(st) != "" {
+		t.Errorf("status %+v", st)
+	}
+	fake.SetStatus(control.Status{Daemon: control.Running, RunID: "r1", Config: filepath.Join(t.TempDir(), "other.json"), StateDir: state.Dir()})
+	if st := Collect(context.Background(), options(t)); ids(st) != problem.OtherFolders {
+		t.Errorf("problems %q, want other_folders", ids(st))
+	}
+}
+
+func TestTheJSONNamesTheTokenOnlyAsSet(t *testing.T) {
+	ownConfig(t, config.Config{Token: "tok-SECRET-0001"})
+	raw, err := json.Marshal(Collect(context.Background(), options(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "tok-SECRET-0001") || !strings.Contains(string(raw), `"token":"set"`) {
+		t.Errorf("json %s", raw)
+	}
+}
+
+func TestTextShowsEveryPartAndProblem(t *testing.T) {
+	st := control.Status{
+		Daemon: control.Running, Version: "2.0.0-alpha.2", RunID: "0123456789abcdef", PID: 4242, StartedAt: "2026-12-03T08:00:00Z",
+		Config: "/home/me/.config/layerdeck/config.v2.json", Server: "https://api.layerdeck.net", Token: control.Set,
+		Listener: control.Part{Name: "listener", State: "connected", Since: "2026-12-03T08:00:01Z", LastTest: "2026-12-03T08:10:00Z"},
+		Outbox:   control.OutboxStatus{Waiting: 2, Rejected: 1, NextTry: "2026-12-03T08:15:00Z", LastError: "the server is failing (the server answered 503)"},
+		Printers: []control.Part{},
+		Problems: []control.Problem{{ID: "outbox_full", Summary: "the outbox is full", Fix: "/opt/ld/layerdeck outbox"}},
+	}
+	want := "Layerdeck 2.0.0-alpha.2\n" +
+		"Daemon    running since 2026-12-03T08:00:00Z (run 0123456789abcdef, pid 4242)\n" +
+		"Server    https://api.layerdeck.net (token set)\n" +
+		"Config    /home/me/.config/layerdeck/config.v2.json\n" +
+		"Listener  connected since 2026-12-03T08:00:01Z; last Test answered 2026-12-03T08:10:00Z\n" +
+		"Outbox    2 waiting, 1 rejected; next try 2026-12-03T08:15:00Z (the server is failing (the server answered 503))\n" +
+		"Printers  none watched\n" +
+		"Problems  the outbox is full\n" +
+		"            fix: /opt/ld/layerdeck outbox\n"
+	if got := Text(st); got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+	st.Printers = []control.Part{{Name: "printer/A", State: "failed", Detail: "no answer on 8883"}}
+	st.Problems = nil
+	if got := Text(st); !strings.Contains(got, "Printers  printer/A: failed (no answer on 8883)\n") || !strings.Contains(got, "Problems  none\n") {
+		t.Errorf("got\n%s", got)
+	}
+}
+
+func TestTheJSONListsPrintersAndProblemsAsArraysNeverNull(t *testing.T) {
+	ownConfig(t, config.Config{Token: "tok"})
+	check := func(name string, st control.Status) {
+		t.Helper()
+		raw, err := json.Marshal(st)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(raw), `"printers":[`) || !strings.Contains(string(raw), `"problems":[`) {
+			t.Errorf("%s: json %s, want arrays for printers and problems", name, raw)
+		}
+	}
+	check("no daemon", Collect(context.Background(), options(t)))
+	fake := controltest.Start(t)
+	fake.SetStatus(control.Status{Daemon: control.Running, RunID: "r1", Config: problem.ConfigFile(), StateDir: state.Dir()})
+	check("a daemon that sends neither list", Collect(context.Background(), options(t)))
+}
