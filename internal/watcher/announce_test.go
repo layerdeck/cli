@@ -3,6 +3,7 @@ package watcher
 import (
 	"context"
 	"errors"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -254,5 +255,84 @@ func TestTheDiscoveryPartFillsTheTable(t *testing.T) {
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("Run = %v after cancel", err)
+	}
+}
+
+// firstDevice runs the watcher until its first tray report and gives that
+// report's device member, nil when it has none.
+func firstDevice(t *testing.T, r *rig, firmware string) map[string]any {
+	t.Helper()
+	r.run()
+	s := r.session()
+	r.state(StateConnected)
+	s.events <- driver.Event{At: r.clock.Now(), Snapshot: true, TraysChanged: true, Trays: trays(driver.TrayLoaded), Firmware: firmware}
+	eventually(t, "a tray report", func() bool { return len(r.srv.seen("POST", "/ams")) == 1 })
+	device, _ := r.srv.seen("POST", "/ams")[0].Body["device"].(map[string]any)
+	return device
+}
+
+func (r *rig) announceFacts(f driver.Found) {
+	f.Serial = r.w.printer.Serial
+	r.w.deps.Heard.Heard(f, r.clock.Now())
+}
+
+// The tray report carries what the printer announced from the address the
+// watcher is connected to (docs/contracts/ams-sync.md, "The printer's
+// device facts"), as Python's Bridge.device.
+func TestTheTrayReportCarriesTheAnnouncedFacts(t *testing.T) {
+	r, _ := addressRig(t, configured)
+	r.announceFacts(driver.Found{Address: configured, Connection: "lan", Bound: "no", Firmware: "01.03.00.00"})
+	device := firstDevice(t, r, "01.02.00.00")
+	want := map[string]any{"firmware": "01.02.00.00", "connection": "lan", "bound": false, "announced_at": "2025-11-30T10:53:20Z"}
+	if !maps.Equal(device, want) {
+		t.Fatalf("device = %v, want %v (the session's firmware wins)", device, want)
+	}
+}
+
+func TestTheAnnouncedFirmwareIsUsedOnlyWhenWellFormed(t *testing.T) {
+	for _, c := range []struct {
+		announced string
+		want      map[string]any
+	}{
+		{"01.03.00.00", map[string]any{"firmware": "01.03.00.00", "bound": true, "announced_at": "2025-11-30T10:53:20Z"}},
+		{"01.[2J09", map[string]any{"bound": true, "announced_at": "2025-11-30T10:53:20Z"}},
+		{strings.Repeat("1", 33), map[string]any{"bound": true, "announced_at": "2025-11-30T10:53:20Z"}},
+	} {
+		r, _ := addressRig(t, configured)
+		r.announceFacts(driver.Found{Address: configured, Bound: "yes", Firmware: c.announced})
+		if device := firstDevice(t, r, ""); !maps.Equal(device, c.want) {
+			t.Errorf("%q: device = %v, want %v", c.announced, device, c.want)
+		}
+		_ = r.stop()
+	}
+}
+
+// Anything on the network can announce any serial: an announcement from
+// another address than the connected one says nothing about the printer.
+func TestAnAnnouncementFromAnotherAddressIsNotSent(t *testing.T) {
+	r, _ := addressRig(t, configured)
+	r.drv.at = func(address string) error {
+		if address == announced {
+			return &driver.TrustError{Err: driver.ErrCertificateChanged, Presented: "cd"}
+		}
+		return nil
+	}
+	r.announceFacts(driver.Found{Address: announced, Connection: "cloud", Bound: "yes", Firmware: "09.00.00.00"})
+	if device := firstDevice(t, r, ""); device != nil {
+		t.Fatalf("device = %v", device)
+	}
+}
+
+func TestAnAnnouncementOlderThanAnHourIsNotSent(t *testing.T) {
+	r, _ := addressRig(t, configured)
+	r.announceFacts(driver.Found{Address: configured, Connection: "lan", Bound: "no"})
+	if device := firstDevice(t, r, "01.02.00.00"); device["connection"] != "lan" {
+		t.Fatalf("device = %v", device)
+	}
+	r.clock.add(time.Hour)
+	eventually(t, "the heartbeat report", func() bool { return len(r.srv.seen("POST", "/ams")) == 2 })
+	device, _ := r.srv.seen("POST", "/ams")[1].Body["device"].(map[string]any)
+	if want := map[string]any{"firmware": "01.02.00.00"}; !maps.Equal(device, want) {
+		t.Fatalf("device = %v, want %v", device, want)
 	}
 }

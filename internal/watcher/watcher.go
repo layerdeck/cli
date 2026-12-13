@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"sync"
@@ -690,10 +691,8 @@ func (w *Watcher) sync(ctx context.Context) error {
 		"bridge":      map[string]string{"instance": w.deps.Instance, "host": w.deps.Host},
 		"observed_at": utc(now),
 	}
-	if w.firmware != "" {
-		// connection, bound and announced_at come from announcements (plan
-		// 2b-2); the server keeps what it has for a fact left out.
-		body["device"] = map[string]string{"firmware": w.firmware}
+	if device := w.device(now); len(device) > 0 {
+		body["device"] = device
 	}
 	_, answer, err := w.deps.Client.Do(ctx, http.MethodPost, server, "/v1/printers/"+w.printer.PrinterID+"/ams", body, token)
 	var he *api.HTTPError
@@ -717,6 +716,41 @@ func (w *Watcher) sync(ctx context.Context) error {
 		w.syncHold = now.Add(retryDelay)
 	}
 	return nil
+}
+
+// firmwareShape is a firmware version as the server takes it
+// ("01.03.00.00"; Python's FIRMWARE_SHAPE).
+var firmwareShape = regexp.MustCompile(`^[0-9.]{1,32}$`)
+
+func validFirmware(v string) bool { return firmwareShape.MatchString(v) }
+
+// device is the tray report's device member, as Python's Bridge.device:
+// the firmware from the session, else from the announcement, and the
+// announced LAN-only mode and binding with when they were heard. Anything
+// on the network can announce any serial, so an announcement counts only
+// within the last hour and from the address the watcher is connected to,
+// where the pinned certificate and the access code worked. A fact not
+// known is left out, and the server keeps what it has for it.
+func (w *Watcher) device(now time.Time) map[string]any {
+	device := map[string]any{}
+	if validFirmware(w.firmware) {
+		device["firmware"] = w.firmware
+	}
+	f, at, ok := w.deps.Heard.Fresh(w.printer.Serial, now)
+	if !ok || w.address == "" || f.Address != w.address {
+		return device
+	}
+	device["announced_at"] = utc(at)
+	if f.Connection != "" {
+		device["connection"] = f.Connection
+	}
+	if f.Bound != "" {
+		device["bound"] = f.Bound == "yes"
+	}
+	if _, known := device["firmware"]; !known && validFirmware(f.Firmware) {
+		device["firmware"] = f.Firmware
+	}
+	return device
 }
 
 // noteSlots logs what the server did with each slot.
