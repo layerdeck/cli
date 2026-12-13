@@ -1,0 +1,30 @@
+Layerdeck 2.0.0-test  ● daemon running
+ 1 Overview  2 Printers  3 History 
+[7m [m[7m4 Outbox[m[7m [m 5 Settings 
+
+● 1 waiting · next try in 30s
+
+[7m▸ cable clips plate 1                   [m
+[7m  waiting · saved 1d 2h ago · tries 3 · [m
+[7m  the server answered 503               [m
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+f send all now · enter retry
+x clear refused · tab next tab · ↑↓ move
+q quit

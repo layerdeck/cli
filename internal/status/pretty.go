@@ -49,10 +49,10 @@ func Pretty(st control.Status, now time.Time, s style.Style) string {
 	if st.Token != control.Set {
 		tokenLevel, token = style.Bad, s.Red("token not set")
 	}
-	row(tokenLevel, "Server", host(st.Server), token)
+	row(tokenLevel, "Server", Host(st.Server), token)
 
 	l := st.Listener
-	listener := s.Tone(listenerLevel(l.State), words(l.State)) + forText(l.Since, now)
+	listener := s.Tone(ListenerLevel(l.State), Words(l.State)) + forText(l.Since, now)
 	var listenerExtra []string
 	if l.Detail != "" {
 		listenerExtra = append(listenerExtra, l.Detail)
@@ -60,7 +60,7 @@ func Pretty(st control.Status, now time.Time, s style.Style) string {
 	if ago := style.Ago(l.LastTest, now); ago != "" {
 		listenerExtra = append(listenerExtra, "last Test "+ago+" ago")
 	}
-	row(listenerLevel(l.State), "Listener", listener, listenerExtra...)
+	row(ListenerLevel(l.State), "Listener", listener, listenerExtra...)
 
 	o := st.Outbox
 	outboxLevel, outbox := style.Good, "empty"
@@ -91,12 +91,12 @@ func Pretty(st control.Status, now time.Time, s style.Style) string {
 	}
 	width := 0
 	for _, p := range st.Printers {
-		width = max(width, len([]rune(printerName(p.Name))))
+		width = max(width, len([]rune(PrinterName(p.Name))))
 	}
 	for _, p := range st.Printers {
-		lv := printerLevel(p.State)
-		line := "  " + s.Mark(lv) + " " + style.Pad(printerName(p.Name), width+2) +
-			s.Tone(lv, words(p.State)) + forText(p.Since, now)
+		lv := PrinterLevel(p.State)
+		line := "  " + s.Mark(lv) + " " + style.Pad(PrinterName(p.Name), width+2) +
+			s.Tone(lv, Words(p.State)) + forText(p.Since, now)
 		if p.Detail != "" {
 			line += "  " + s.Dim(p.Detail)
 		}
@@ -135,7 +135,9 @@ func forText(since string, now time.Time) string {
 	return ""
 }
 
-func listenerLevel(state string) style.Level {
+// ListenerLevel is how the listener's state reads: connected is good,
+// on its way a warning, anything else bad.
+func ListenerLevel(state string) style.Level {
 	switch state {
 	case listen.StateConnected:
 		return style.Good
@@ -145,7 +147,9 @@ func listenerLevel(state string) style.Level {
 	return style.Bad
 }
 
-func printerLevel(state string) style.Level {
+// PrinterLevel is how a printer watcher's state reads: connected is
+// good, connecting or paused a warning, anything else bad.
+func PrinterLevel(state string) style.Level {
 	switch state {
 	case watcher.StateConnected:
 		return style.Good
@@ -155,21 +159,21 @@ func printerLevel(state string) style.Level {
 	return style.Bad
 }
 
-// printerName drops the worker prefix: the section already says Printers.
-func printerName(name string) string {
+// PrinterName drops the worker prefix: the section already says Printers.
+func PrinterName(name string) string {
 	return strings.TrimPrefix(name, "printer/")
 }
 
-// words is a state id as words: access_refused is "access refused".
-func words(state string) string {
+// Words is a state id as words: access_refused is "access refused".
+func Words(state string) string {
 	if state == "" {
 		return "unknown"
 	}
 	return strings.ReplaceAll(state, "_", " ")
 }
 
-// host is the server without its scheme.
-func host(server string) string {
+// Host is the server without its scheme.
+func Host(server string) string {
 	return strings.TrimPrefix(server, "https://")
 }
 

@@ -15,12 +15,17 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/layerdeck/bambu-mqtt/bambutest"
+	"github.com/layerdeck/cli/internal/api"
 	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/netx"
 	"github.com/layerdeck/cli/internal/printer/bambu"
 	"github.com/layerdeck/cli/internal/printer/driver"
+	"github.com/layerdeck/cli/internal/printhook"
+	"github.com/layerdeck/cli/internal/screen"
+	"github.com/layerdeck/cli/internal/status"
 	"github.com/layerdeck/cli/internal/watcher"
 )
 
@@ -112,6 +117,11 @@ func TestNoOutputShowsATokenOrAnAccessCode(t *testing.T) {
 		run(args, &out, &errOut)
 		outputs[strings.Join(args, " ")] = out.String() + errOut.String()
 	}
+	// The status screen, every tab and the printer's own page, from the
+	// running daemon.
+	for name, view := range screenViews(t) {
+		outputs[name] = view
+	}
 	reply, err := control.Call(context.Background(), netx.Dial(), control.Path(), time.Second, control.Message{Type: "status.get"})
 	if err != nil {
 		t.Fatal(err)
@@ -160,7 +170,34 @@ func TestNoOutputShowsATokenOrAnAccessCode(t *testing.T) {
 	if !strings.Contains(outputs["the log"], serial+": print 612345678 started") {
 		t.Errorf("the log does not hold the job the daemon followed:\n%s", outputs["the log"])
 	}
+	if !strings.Contains(outputs["the screen's printer page"], "access code set") ||
+		!strings.Contains(outputs["the screen's Overview"], "Bench  connected") {
+		t.Errorf("the screen does not show the followed printer:\n%s\n%s", outputs["the screen's Overview"], outputs["the screen's printer page"])
+	}
 	if !strings.Contains(outputs["printers --seconds 1 --json"], `"access_code": "set"`) {
 		t.Errorf("printers --json does not say the access code is set:\n%s", outputs["printers --seconds 1 --json"])
 	}
+}
+
+// screenViews is every tab of the status screen, as the running daemon
+// and this computer's files make it, at 100 columns.
+func screenViews(t *testing.T) map[string]string {
+	t.Helper()
+	client := api.NewClient("layerdeck/test", netx.Dial())
+	store := printhook.ReadStore(client)
+	d := screenDeps(status.Options{Dial: netx.Dial(), Socket: control.Path(), Store: store, Version: "test"}, store)
+	var m tea.Model = screen.New(d, false)
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
+	m, _ = m.Update(m.Init()())
+	views := map[string]string{}
+	for i, name := range []string{"Overview", "Printers", "History", "Outbox", "Settings"} {
+		m, _ = m.Update(tea.KeyPressMsg{Code: rune('1' + i), Text: string(rune('1' + i))})
+		views["the screen's "+name] = m.(screen.Model).Render()
+		if name == "Printers" {
+			m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+			views["the screen's printer page"] = m.(screen.Model).Render()
+			m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+		}
+	}
+	return views
 }

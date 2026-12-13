@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"flag"
 	"io"
 	"net"
@@ -13,9 +15,11 @@ import (
 	"testing"
 
 	"github.com/layerdeck/cli/internal/config"
+	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/hint"
 	"github.com/layerdeck/cli/internal/outbox"
 	"github.com/layerdeck/cli/internal/printer/bambu"
+	"github.com/layerdeck/cli/internal/screen"
 	"github.com/layerdeck/cli/internal/state"
 	"github.com/layerdeck/cli/internal/version"
 )
@@ -117,10 +121,58 @@ func isolate(t *testing.T) (cfg, log string) {
 	return filepath.Join(t.TempDir(), "config.v2.json"), log
 }
 
-func TestNoArgumentsPrintTheUsageAndSucceed(t *testing.T) {
+// With no terminal, no command prints the overview, as status does, and
+// succeeds whatever it says: a slicer line that lost its path still never
+// fails the slice.
+func TestNoCommandWithoutATerminalPrintsTheOverviewAndSucceeds(t *testing.T) {
+	cfg, _ := isolate(t)
+	for _, args := range [][]string{nil, {"--config", cfg}} {
+		var out, errOut bytes.Buffer
+		if code := run(args, &out, &errOut); code != 0 || errOut.String() != "" {
+			t.Errorf("%q: exit %d, stderr %q", args, code, errOut.String())
+		}
+		for _, want := range []string{"Daemon    not running", "Outbox    0 waiting", "Problems"} {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("%q: missing %q in\n%s", args, want, out.String())
+			}
+		}
+	}
+}
+
+// In a terminal, no command opens the status screen, with colour unless
+// NO_COLOR says otherwise.
+func TestNoCommandInATerminalOpensTheScreen(t *testing.T) {
+	isolate(t)
+	oldI, oldS := interactive, showScreen
+	t.Cleanup(func() { interactive, showScreen = oldI, oldS })
+	interactive = func(io.Writer) bool { return true }
+	var got screen.Deps
+	opened := 0
+	showScreen = func(d screen.Deps, color bool) error {
+		got, opened = d, opened+1
+		return nil
+	}
+	var out, errOut bytes.Buffer
+	if code := run(nil, &out, &errOut); code != 0 || opened != 1 || out.Len() != 0 {
+		t.Fatalf("exit %d, opened %d, stdout %q", code, opened, out.String())
+	}
+	if st := got.Status(context.Background()); st.Daemon != control.NotRunning {
+		t.Errorf("the screen's status: %+v", st)
+	}
+	if got.Command("status") != hint.Command("status") || got.Version != version.Version {
+		t.Errorf("deps %q %q", got.Command("status"), got.Version)
+	}
+	showScreen = func(screen.Deps, bool) error { return errors.New("no tty") }
+	errOut.Reset()
+	if code := run(nil, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "the status screen stopped (no tty); see the same report with:") {
+		t.Errorf("a failed screen: exit %d, stderr %q", code, errOut.String())
+	}
+}
+
+func TestUnlinkIsKnownButNotHereYet(t *testing.T) {
 	isolate(t)
 	var out, errOut bytes.Buffer
-	if code := run(nil, &out, &errOut); code != 0 || errOut.String() != usage {
+	if code := run([]string{"unlink"}, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), "layerdeck unlink is not in this pre-release yet") {
 		t.Errorf("exit %d, stderr %q", code, errOut.String())
 	}
 }

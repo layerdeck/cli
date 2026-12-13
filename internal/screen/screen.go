@@ -1,0 +1,573 @@
+// Package screen is the status and settings screen: `layerdeck` with no
+// arguments, in a terminal. Its tabs are Overview, Printers, History,
+// Outbox and Settings. It reads the daemon's report every 2 s over the
+// control socket and, with no daemon running, what the config and the
+// state folder say. Every change it makes goes through config.Update and
+// a config.reload, so it applies at once; a read-only config gets the
+// lines to change instead. Commands that need the terminal (link, the
+// service, trusting a certificate) run with the terminal handed over.
+//
+// Nothing it shows can hold a token or an access code: secrets show only
+// as set or not set, and an access code typed in is drawn as dots.
+package screen
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/layerdeck/cli/internal/config"
+	"github.com/layerdeck/cli/internal/control"
+	"github.com/layerdeck/cli/internal/history"
+	"github.com/layerdeck/cli/internal/style"
+	"github.com/layerdeck/cli/internal/tui"
+)
+
+// Refresh is how often the screen asks the daemon again.
+const Refresh = 2 * time.Second
+
+// Tested is the platforms tested on a real machine; the others get the
+// untested notice on the Overview. Part 3b reads it from the manifest.
+var Tested = []string{"linux"}
+
+// The tabs, in order.
+const (
+	tabOverview = iota
+	tabPrinters
+	tabHistory
+	tabOutbox
+	tabSettings
+)
+
+var tabNames = []string{"Overview", "Printers", "History", "Outbox", "Settings"}
+
+// Item is one outbox item as the Outbox tab lists it. Name is its file
+// name; Refused is set for an item in rejected/.
+type Item struct {
+	Name      string
+	Kind      string
+	What      string
+	Created   string // RFC 3339
+	Tries     int
+	LastError string
+	Refused   bool
+}
+
+// Deps is everything the screen reads and does, so tests can stand in
+// for the daemon, the config and the state folder.
+type Deps struct {
+	// Status is the daemon's report, or one built from the config when no
+	// daemon answers (status.Collect).
+	Status func(ctx context.Context) control.Status
+	// Config is the config, read only (config.LoadReadOnly), and ReadOnly
+	// says why it must not be written, "" when it may be.
+	Config   func() (config.Config, error)
+	ReadOnly func() string
+	// Update changes the config under its lock (config.Update).
+	Update func(change func(c *config.Config) (bool, error)) error
+	// Reload asks the daemon to read the config now (control.Reload); Poke
+	// asks it to send the outbox now (control.Poke). Both wrap
+	// control.ErrNoDaemon when none runs.
+	Reload func(ctx context.Context) error
+	Poke   func(ctx context.Context) error
+	// Flush sends the outbox from this process, when no daemon runs, and
+	// says what happened in a sentence.
+	Flush func(ctx context.Context) string
+	// History is the local history, newest first; Outbox the waiting and
+	// refused items.
+	History func() ([]history.Entry, error)
+	Outbox  func() []Item
+	// Requeue puts a refused item back in the queue; ClearRejected deletes
+	// every refused item.
+	Requeue       func(name string) error
+	ClearRejected func() (int, error)
+	// Command is a command for a person to type (hint.Command); Argv the
+	// same as words to run (hint.Argv).
+	Command func(words ...string) string
+	Argv    func(words ...string) []string
+	// Exec runs a command with the terminal handed over; nil runs Argv's
+	// program. Tests replace it.
+	Exec func(words []string) tea.Cmd
+	// Open opens an address in a browser and says whether it could (never
+	// over SSH).
+	Open func(url string) bool
+	// Now is the clock; GOOS the platform; Version this binary's.
+	Now     func() time.Time
+	GOOS    string
+	Version string
+}
+
+// Model is the screen.
+type Model struct {
+	d      Deps
+	s      tui.Styles
+	width  int
+	height int
+	tabs   tui.Tabs
+	data   data
+	loaded bool
+	cursor [5]int
+	// detail is the serial of the printer open on the Printers tab, "" for
+	// the list.
+	detail string
+	prompt *prompt
+	ask    *confirm
+	note   string
+	noteLv style.Level
+}
+
+// data is one look at the daemon, the config and the state folder.
+type data struct {
+	st       control.Status
+	cfg      config.Config
+	cfgErr   error
+	readOnly string
+	hist     []history.Entry
+	histErr  error
+	box      []Item
+}
+
+// New is the screen with deps, drawn with colour or without.
+func New(d Deps, color bool) Model {
+	if d.Now == nil {
+		d.Now = time.Now
+	}
+	return Model{d: d, s: tui.NewStyles(color), tabs: tui.Tabs{Names: tabNames}, width: 80, height: 24}
+}
+
+// Messages.
+type (
+	// dataMsg is a look; chained says it came from the refresh timer,
+	// which then sets the next one.
+	dataMsg struct {
+		data
+		chained bool
+	}
+	tickMsg struct{}
+	// noteMsg is an action's result for the note line; the screen looks
+	// again at once.
+	noteMsg struct {
+		text  string
+		level style.Level
+	}
+)
+
+// Init looks at once, then every Refresh.
+func (m Model) Init() tea.Cmd { return m.fetch(true) }
+
+func (m Model) fetch(chained bool) tea.Cmd {
+	d := m.d
+	return func() tea.Msg {
+		var x data
+		x.st = d.Status(context.Background())
+		x.cfg, x.cfgErr = d.Config()
+		x.readOnly = d.ReadOnly()
+		x.hist, x.histErr = d.History()
+		x.box = d.Outbox()
+		return dataMsg{data: x, chained: chained}
+	}
+}
+
+func tick() tea.Cmd {
+	return tea.Tick(Refresh, func(time.Time) tea.Msg { return tickMsg{} })
+}
+
+func note(level style.Level, text string) tea.Cmd {
+	return func() tea.Msg { return noteMsg{text: text, level: level} }
+}
+
+// Update handles one message.
+func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
+	case dataMsg:
+		m.data, m.loaded = msg.data, true
+		m.clamp()
+		if msg.chained {
+			return m, tick()
+		}
+	case tickMsg:
+		return m, m.fetch(true)
+	case noteMsg:
+		m.note, m.noteLv = msg.text, msg.level
+		return m, m.fetch(false)
+	case tea.PasteMsg:
+		if m.prompt != nil {
+			m.prompt.value += oneLine(msg.Content)
+		}
+	case tea.KeyPressMsg:
+		return m.key(msg)
+	case tea.MouseClickMsg:
+		return m.click(msg.Mouse())
+	case tea.MouseWheelMsg:
+		switch msg.Mouse().Button {
+		case tea.MouseWheelUp:
+			m.move(-1)
+		case tea.MouseWheelDown:
+			m.move(1)
+		}
+	}
+	return m, nil
+}
+
+// oneLine is pasted text without its line breaks.
+func oneLine(s string) string {
+	return strings.Join(strings.Fields(strings.ReplaceAll(s, "\n", " ")), " ")
+}
+
+// rows is how many rows the active list has; 0 for a tab with none.
+func (m Model) rows() int {
+	switch m.tabs.Active {
+	case tabOverview:
+		// The overview scrolls by line, until its last line shows.
+		f := m.frame()
+		return max(1, len(m.overview(max(m.width, 20)))-len(f.body)+1)
+	case tabPrinters:
+		if m.detail != "" {
+			return 0
+		}
+		return len(m.printers())
+	case tabHistory:
+		return len(m.data.hist)
+	case tabOutbox:
+		return len(m.data.box)
+	case tabSettings:
+		return len(m.settings())
+	}
+	return 0
+}
+
+func (m *Model) clamp() {
+	for i := range m.cursor {
+		saved := m.tabs.Active
+		m.tabs.Active = i
+		n := m.rows()
+		m.tabs.Active = saved
+		m.cursor[i] = max(0, min(m.cursor[i], n-1))
+	}
+	if m.detail != "" && !slices.ContainsFunc(m.printers(), func(p printerRow) bool { return p.serial == m.detail }) {
+		m.detail = ""
+	}
+}
+
+func (m *Model) move(by int) {
+	n := m.rows()
+	if n == 0 {
+		return
+	}
+	m.cursor[m.tabs.Active] = max(0, min(m.cursor[m.tabs.Active]+by, n-1))
+}
+
+func (m *Model) switchTab(i int) {
+	m.tabs.Active = i
+	m.detail = ""
+	m.note = ""
+}
+
+// key handles a key press: a prompt or a question first, then the keys
+// every tab has, then the active tab's.
+func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	key := k.String()
+	if m.prompt != nil {
+		return m.promptKey(k)
+	}
+	if m.ask != nil {
+		switch key {
+		case "y", "Y", "enter":
+			ask := m.ask
+			m.ask = nil
+			return m, ask.yes(&m)
+		case "n", "N", "esc", "ctrl+c", "q":
+			m.ask = nil
+			m.note = ""
+		}
+		return m, nil
+	}
+	switch key {
+	case "ctrl+c", "q":
+		return m, tea.Quit
+	case "tab", "right", "l":
+		m.switchTab((m.tabs.Active + 1) % len(tabNames))
+		return m, m.fetch(false)
+	case "shift+tab", "left", "h":
+		m.switchTab((m.tabs.Active + len(tabNames) - 1) % len(tabNames))
+		return m, m.fetch(false)
+	case "1", "2", "3", "4", "5":
+		m.switchTab(int(key[0] - '1'))
+		return m, m.fetch(false)
+	case "up", "k":
+		m.move(-1)
+		return m, nil
+	case "down", "j":
+		m.move(1)
+		return m, nil
+	case "pgup":
+		m.move(-10)
+		return m, nil
+	case "pgdown":
+		m.move(10)
+		return m, nil
+	case "home", "g":
+		m.cursor[m.tabs.Active] = 0
+		return m, nil
+	case "end", "G":
+		m.move(1 << 20)
+		return m, nil
+	case "esc", "backspace":
+		if m.detail != "" {
+			m.detail = ""
+			m.note = ""
+		}
+		return m, nil
+	}
+	return m.tabKey(key)
+}
+
+// tabKey is a key that belongs to the active tab.
+func (m Model) tabKey(key string) (tea.Model, tea.Cmd) {
+	switch m.tabs.Active {
+	case tabOverview:
+		if key == "s" && m.data.st.Daemon != control.Running {
+			return m, m.startDaemon()
+		}
+	case tabPrinters:
+		if m.detail == "" {
+			if key == "enter" || key == "space" {
+				if rows := m.printers(); len(rows) > 0 {
+					m.detail = rows[m.cursor[tabPrinters]].serial
+					m.note = ""
+				}
+			}
+			return m, nil
+		}
+		return m.printerKey(key)
+	case tabHistory:
+		if key == "o" {
+			return m, m.openHistory()
+		}
+	case tabOutbox:
+		return m.outboxKey(key)
+	case tabSettings:
+		if key == "enter" || key == "space" {
+			return m.settingsAct()
+		}
+	}
+	return m, nil
+}
+
+// click selects what was clicked: a tab, or a row (a second click on the
+// selected row opens it, as Enter does).
+func (m Model) click(at tea.Mouse) (tea.Model, tea.Cmd) {
+	if m.prompt != nil || m.ask != nil || at.Button != tea.MouseLeft {
+		return m, nil
+	}
+	f := m.frame()
+	if at.Y >= f.tabsAt && at.Y < f.tabsAt+f.tabLines {
+		if i, ok := m.tabs.At(m.width, at.X, at.Y-f.tabsAt); ok {
+			m.switchTab(i)
+			return m, m.fetch(false)
+		}
+		return m, nil
+	}
+	line := at.Y - f.bodyAt
+	if line < 0 || line >= len(f.body) || f.hit == nil || m.tabs.Active == tabOverview {
+		return m, nil
+	}
+	row := f.hit(f.start + line)
+	if row < 0 {
+		return m, nil
+	}
+	if row == m.cursor[m.tabs.Active] {
+		return m.tabKey("enter")
+	}
+	m.cursor[m.tabs.Active] = row
+	return m, nil
+}
+
+// frame is the screen laid out: where the tabs and the body are, the body
+// lines shown, from which line of the whole body, and which row a body
+// line belongs to.
+type frame struct {
+	header, tabsView string
+	tabsAt, tabLines int
+	bodyAt, start    int
+	body             []string
+	foot             []string
+	hit              func(line int) int
+}
+
+func (m Model) frame() frame {
+	w, h := max(m.width, 20), max(m.height, 8)
+	var f frame
+	f.header = tui.Fit(m.header(w), w)
+	f.tabsView = m.tabs.View(m.s, w)
+	f.tabsAt = 1
+	f.tabLines = strings.Count(f.tabsView, "\n") + 1
+	f.bodyAt = f.tabsAt + f.tabLines + 1
+	f.foot = m.footer(w)
+	lines, focus, hit := m.body(w)
+	room := max(1, h-f.bodyAt-1-len(f.foot))
+	if len(lines) > room {
+		f.start = max(0, min(focus-room+1, len(lines)-room))
+		if m.tabs.Active == tabOverview {
+			f.start = max(0, min(focus, len(lines)-room)) // the overview scrolls from its top line
+		}
+		lines = lines[f.start : f.start+room]
+	}
+	f.body, f.hit = lines, hit
+	return f
+}
+
+// View draws the screen in the alternate screen, with the mouse on.
+func (m Model) View() tea.View {
+	v := tea.NewView(m.Render())
+	v.AltScreen = true
+	v.MouseMode = tea.MouseModeCellMotion
+	v.WindowTitle = "Layerdeck"
+	return v
+}
+
+// Render is the screen as text, for View and for tests.
+func (m Model) Render() string {
+	f := m.frame()
+	w := max(m.width, 20)
+	var b strings.Builder
+	b.WriteString(f.header + "\n")
+	b.WriteString(f.tabsView + "\n\n")
+	for _, l := range f.body {
+		b.WriteString(tui.Fit(l, w) + "\n")
+	}
+	pad := max(m.height, 8) - f.bodyAt - len(f.body) - len(f.foot)
+	if pad > 0 {
+		b.WriteString(strings.Repeat("\n", pad))
+	}
+	b.WriteString(strings.Join(f.foot, "\n"))
+	return b.String()
+}
+
+// header is the first line: the version, and whether the daemon runs. In
+// a narrow terminal the version gives way.
+func (m Model) header(w int) string {
+	state := m.s.Dim.Render("reading…")
+	switch {
+	case !m.loaded:
+	case m.data.st.Daemon == control.Running:
+		state = m.s.Mark(style.Good) + " " + "daemon running"
+	default:
+		state = m.s.Mark(style.Bad) + " " + m.s.Bad.Render("Daemon not running")
+	}
+	text := m.s.Title.Render("Layerdeck") + " " + m.s.Dim.Render(m.d.Version) + "  " + state
+	if ansi.StringWidth(text) > w {
+		text = m.s.Title.Render("Layerdeck") + "  " + state
+	}
+	return text
+}
+
+// footer is the note (an action's result, a question or a prompt) and the
+// key help.
+func (m Model) footer(w int) []string {
+	var out []string
+	switch {
+	case m.prompt != nil:
+		out = append(out, tui.Wrap(m.prompt.view(m.s), w)...)
+	case m.ask != nil:
+		out = append(out, tui.Wrap(m.s.Warn.Render(m.ask.question), w)...)
+	case m.note != "":
+		out = append(out, tui.Wrap(m.s.Tone(m.noteLv, m.note), w)...)
+	}
+	return append(out, strings.Split(tui.Help(m.s, w, m.keys()...), "\n")...)
+}
+
+// keys is the key help for what is on screen.
+func (m Model) keys() []tui.Key {
+	switch {
+	case m.prompt != nil:
+		return []tui.Key{{Keys: "enter", Help: "save"}, {Keys: "esc", Help: "cancel"}}
+	case m.ask != nil:
+		return []tui.Key{{Keys: "y", Help: "yes"}, {Keys: "n", Help: "no"}}
+	}
+	var ks []tui.Key
+	switch m.tabs.Active {
+	case tabOverview:
+		if m.loaded && m.data.st.Daemon != control.Running {
+			ks = append(ks, tui.Key{Keys: "s", Help: "start the daemon"})
+		}
+	case tabPrinters:
+		if m.detail == "" {
+			ks = append(ks, tui.Key{Keys: "enter", Help: "open"})
+			break
+		}
+		ks = append(ks, tui.Key{Keys: "esc", Help: "back"}, tui.Key{Keys: "w", Help: "watcher on/off"},
+			tui.Key{Keys: "a", Help: "address"}, tui.Key{Keys: "c", Help: "access code"})
+		if p, ok := m.openPrinter(); ok && retrust(p) {
+			ks = append(ks, tui.Key{Keys: "t", Help: "trust the new certificate"})
+		}
+		ks = append(ks, tui.Key{Keys: "d", Help: "run the checks"})
+	case tabHistory:
+		ks = append(ks, tui.Key{Keys: "o", Help: "full history"})
+	case tabOutbox:
+		ks = append(ks, tui.Key{Keys: "f", Help: "send all now"}, tui.Key{Keys: "enter", Help: "retry"},
+			tui.Key{Keys: "x", Help: "clear refused"})
+	case tabSettings:
+		ks = append(ks, tui.Key{Keys: "enter", Help: "change"})
+	}
+	return append(ks, tui.Key{Keys: "tab", Help: "next tab"}, tui.Key{Keys: "↑↓", Help: "move"}, tui.Key{Keys: "q", Help: "quit"})
+}
+
+// body is the active tab's lines, the line to keep in sight, and which
+// row each line belongs to (nil for a tab without rows).
+func (m Model) body(w int) ([]string, int, func(int) int) {
+	if !m.loaded {
+		return []string{m.s.Dim.Render("Reading the daemon's status…")}, 0, nil
+	}
+	switch m.tabs.Active {
+	case tabPrinters:
+		if m.detail != "" {
+			return m.printerDetail(w), 0, nil
+		}
+		return m.printersBody(w)
+	case tabHistory:
+		return m.historyBody(w)
+	case tabOutbox:
+		return m.outboxBody(w)
+	case tabSettings:
+		return m.settingsBody(w)
+	}
+	return m.overview(w), m.cursor[tabOverview], nil
+}
+
+// tableBody is a table under head (lines above it), with its hit test.
+func (m Model) tableBody(w int, head []string, t tui.Table) ([]string, int, func(int) int) {
+	lines, focus := t.Lines(m.s, w)
+	off := len(head)
+	return append(head, lines...), focus + off, func(line int) int { return t.RowAt(w, line-off) }
+}
+
+// kv is a labelled line: a mark, the label, and text wrapped under
+// itself.
+func (m Model) kv(lv style.Level, label, text string, w int) []string {
+	const indent = 12
+	lines := tui.Wrap(text, max(10, w-indent))
+	out := []string{m.s.Mark(lv) + " " + style.Pad(label, indent-3) + " " + lines[0]}
+	for _, l := range lines[1:] {
+		out = append(out, strings.Repeat(" ", indent)+l)
+	}
+	return out
+}
+
+// hanging is text wrapped to w, the first line after first, the rest
+// indented as deep.
+func hanging(first, text string, w int) []string {
+	indent := ansi.StringWidth(first)
+	lines := tui.Wrap(text, max(10, w-indent))
+	out := []string{first + lines[0]}
+	for _, l := range lines[1:] {
+		out = append(out, strings.Repeat(" ", indent)+l)
+	}
+	return out
+}

@@ -27,6 +27,7 @@ import (
 
 const usage = `layerdeck — Layerdeck's client in one file.
 
+    layerdeck                             # in a terminal: the status and settings screen; else the overview
     layerdeck PATH.gcode                  # the slicer hook (print is the default)
     layerdeck print PATH.gcode --dry-run  # print the payload, post nothing
     layerdeck print PATH.gcode --flush    # how much goes to purging, and how to cut it
@@ -49,7 +50,7 @@ Every command takes --config FILE (default: config.v2.json in the config folder)
 // for a G-code path.
 var later = map[string]bool{
 	"update": true, "verify": true, "install": true,
-	"init": true, "logs": true, "config": true,
+	"init": true, "logs": true, "config": true, "unlink": true,
 }
 
 // The later commands the Python bundle has today.
@@ -78,12 +79,6 @@ func slicerCall(args []string) bool {
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 {
-		// Python's bundle prints its usage here and exits 0: a slicer line
-		// that lost its path must still not fail the slice.
-		fmt.Fprint(stderr, usage)
-		return 0
-	}
 	rest, cfgPath, err := takeConfig(args)
 	if err != nil {
 		fmt.Fprintf(stderr, "layerdeck: %v\n", err)
@@ -109,10 +104,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 		defer hint.SetConfig(abs)()
 	}
 	args = rest
-	command := ""
-	if len(args) > 0 {
-		command = args[0]
+	if len(args) == 0 {
+		// In a terminal the status screen, else the overview. Python's
+		// bundle printed its usage here and exited 0: a slicer line that
+		// lost its path must still not fail the slice.
+		return runScreen(stdout, stderr)
 	}
+	command := args[0]
 	switch {
 	case command == "help" || command == "-h" || command == "--help":
 		fmt.Fprint(stdout, usage)

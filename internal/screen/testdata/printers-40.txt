@@ -1,0 +1,30 @@
+Layerdeck 2.0.0-test  ● daemon running
+ 1 Overview [7m [m[7m2 Printers[m[7m [m 3 History 
+ 4 Outbox  5 Settings 
+
+[7m▸ Bench                                 [m
+[7m  connected · printing benchy: 42 %,    [m
+[7m  layer 12 of 80, 34m left              [m
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+enter open · tab next tab · ↑↓ move
+q quit

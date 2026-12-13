@@ -1,0 +1,30 @@
+Layerdeck 2.0.0-test  ● daemon running
+[7m [m[7m1 Overview[m[7m [m 2 Printers  3 History 
+ 4 Outbox  5 Settings 
+
+● Daemon    running for 3h
+● Service   layerdeck.service (systemd),
+            running
+● Server    api.layerdeck.net · linked
+● Listener  connected · last Test 2m ago
+● Outbox    1 waiting · next try in 30s
+○ Updates   auto-update off · stable
+            channel
+
+Printers
+  ● Bench  connected · printing benchy:
+    42 %, layer 12 of 80, 34m left
+
+✓ No problems
+
+
+
+
+
+
+
+
+
+
+
+tab next tab · ↑↓ move · q quit

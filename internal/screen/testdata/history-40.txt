@@ -1,0 +1,30 @@
+Layerdeck 2.0.0-test  ● daemon running
+ 1 Overview  2 Printers [7m [m[7m3 History[m[7m [m
+ 4 Outbox  5 Settings 
+
+Prints this computer sent or saw, newest
+first.
+The full history is on the website; o
+opens it:
+  https://www.layerdeck.net/prints
+
+[7m▸ benchy                                [m
+[7m  Bench · today 11:00 · completed       [m
+  cable clips plate 1
+  Bambu Lab P1S · yesterday · waiting ·
+  18.4 g
+
+
+
+
+
+
+
+
+
+
+
+
+
+o full history · tab next tab · ↑↓ move
+q quit

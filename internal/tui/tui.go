@@ -203,22 +203,28 @@ func Help(s Styles, width int, keys ...Key) string {
 
 // Column is one column of a Table. Min is the narrowest it may get
 // before the table stacks its rows; Grow marks the column that gives way
-// first; Right aligns it to the right (numbers).
+// first; Right aligns it to the right (numbers). Label names a cell that
+// does not say what it is ("3" tries) once the rows are stacked and the
+// header is gone: "tries 3".
 type Column struct {
 	Title string
 	Min   int
 	Grow  bool
 	Right bool
+	Label string
 }
 
 // Table is rows under a header, with the selected row marked ▸ and
 // highlighted. Selected is -1 for none. When the columns do not fit at
 // their Min widths, each row is stacked instead: its first cell, then the
-// others joined by " · ", wrapped.
+// others joined by " · ", wrapped. Inline keeps the others on the first
+// cell's line, after it padded to its Min, and wraps them under
+// themselves: for a list of names and values.
 type Table struct {
 	Columns  []Column
 	Rows     [][]string
 	Selected int
+	Inline   bool
 }
 
 // gap is the space between two columns; mark the selection column.
@@ -291,22 +297,59 @@ func (t Table) lines(s Styles, width int) ([]string, []int) {
 		return line
 	}
 	if ws == nil {
+		labelled := func(col int, cell string) string {
+			if col < len(t.Columns) && t.Columns[col].Label != "" && cell != "" {
+				return t.Columns[col].Label + " " + cell
+			}
+			return cell
+		}
+		// A stacked row's lines are padded to the width when selected, so
+		// the selection is one even block.
+		stackedPick := func(i int, line string) string {
+			if i == t.Selected {
+				line = Fit(line, width)
+				line += strings.Repeat(" ", max(0, width-ansi.StringWidth(line)))
+			}
+			return pick(i, line)
+		}
+		// An inline row's other cells start after the widest first cell.
+		indent := 0
+		if len(t.Columns) > 0 {
+			indent = t.Columns[0].Min
+		}
+		for _, r := range t.Rows {
+			if len(r) > 0 {
+				indent = max(indent, ansi.StringWidth(labelled(0, r[0])))
+			}
+		}
+		indent = min(indent+gap, max(gap, width/2))
 		for i, r := range t.Rows {
 			first := ""
 			if len(r) > 0 {
-				first = r[0]
+				first = labelled(0, r[0])
 			}
-			out = append(out, pick(i, prefix(i)+Fit(first, width-mark)))
-			rows = append(rows, i)
 			var rest []string
-			for _, c := range r[min(1, len(r)):] {
-				if c != "" {
-					rest = append(rest, c)
+			for col := 1; col < len(r); col++ {
+				if r[col] != "" {
+					rest = append(rest, labelled(col, r[col]))
 				}
 			}
+			if t.Inline && len(t.Columns) > 0 {
+				head := prefix(i) + first + strings.Repeat(" ", max(1, indent-ansi.StringWidth(first)))
+				for j, l := range Wrap(strings.Join(rest, " · "), max(1, width-mark-indent)) {
+					if j > 0 {
+						head = strings.Repeat(" ", mark+indent)
+					}
+					out = append(out, stackedPick(i, head+l))
+					rows = append(rows, i)
+				}
+				continue
+			}
+			out = append(out, stackedPick(i, prefix(i)+Fit(first, width-mark)))
+			rows = append(rows, i)
 			if len(rest) > 0 {
 				for _, l := range Wrap(strings.Join(rest, " · "), width-mark) {
-					out = append(out, pick(i, "  "+l))
+					out = append(out, stackedPick(i, "  "+l))
 					rows = append(rows, i)
 				}
 			}

@@ -149,8 +149,25 @@ func TestTableFitsItsColumnsOrStacksItsRows(t *testing.T) {
 			t.Errorf("stacked line wider than 20: %q", l)
 		}
 	}
-	if !strings.Contains(narrow, "Bench · 12.5") {
+	table.Columns[2].Label = "grams"
+	narrow = table.View(s, 20)
+	if !strings.Contains(narrow, "Bench · grams 12.5") {
 		t.Errorf("the stacked row does not carry its other columns:\n%s", narrow)
+	}
+	inline := Table{Columns: []Column{{Title: "SETTING", Min: 8}, {Title: "VALUE", Min: 30}},
+		Rows: [][]string{{"Server", "api.layerdeck.net"}, {"Config", "/home/me/.config/layerdeck/config.v2.json"}}, Selected: -1, Inline: true}
+	want := "  Server    api.layerdeck.net\n  Config    /home/me/.config/\n            layerdeck/config.\n            v2.json"
+	if got := inline.View(s, 29); got != want {
+		t.Errorf("an inline stacked table:\n%s\nwant\n%s", got, want)
+	}
+	inline.Selected = 1
+	for i, l := range strings.Split(ansi.Strip(inline.View(s, 29)), "\n")[1:] {
+		if ansi.StringWidth(l) != 29 {
+			t.Errorf("selected stacked line %d is %d wide, not the table's 29: %q", i+1, ansi.StringWidth(l), l)
+		}
+	}
+	if got := inline.RowAt(29, 3); got != 1 {
+		t.Errorf("inline RowAt(line 3) = %d, want 1", got)
 	}
 	if got := table.RowAt(60, 2); got != 1 {
 		t.Errorf("RowAt(line 2) = %d, want 1", got)

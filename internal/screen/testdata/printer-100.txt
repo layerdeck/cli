@@ -1,0 +1,30 @@
+Layerdeck 2.0.0-test  ● daemon running
+ 1 Overview [7m [m[7m2 Printers[m[7m [m 3 History  4 Outbox  5 Settings 
+
+Bench  01P00A000000001
+● State     connected for 2h
+● Job       printing benchy: 42 %, layer 12 of 80, 34m left
+○ Watcher   on
+○ Address   192.168.1.50
+○ Code      access code set
+○ Cert      trusted (abababababab…)
+
+Slots
+  SLOT  STATE   FILAMENT         COLOUR    LEFT
+     0  loaded  Bambu PLA Basic  #FF8800   70 %
+     1  empty                                  
+
+
+
+
+
+
+
+
+
+
+
+
+
+esc back · w watcher on/off · a address · c access code · d run the checks · tab next tab · ↑↓ move
+q quit

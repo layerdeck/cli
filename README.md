@@ -11,6 +11,7 @@ Layerdeck installs. Keep using `layerdeck.pyz` from your Layerdeck site.
 On its first run the binary copies the pyz's settings into
 `config.v2.json` and leaves the pyz's `config.json` as it was.
 
+    layerdeck                       # the status and settings screen, in a terminal
     layerdeck PATH.gcode            # the slicer hook
     layerdeck print PATH.gcode --dry-run
     layerdeck link
@@ -48,6 +49,21 @@ store, `/etc/systemd/user`, `/Library/LaunchAgents`) is never replaced;
 install prints the lines to put in it. Run it as yourself, not with sudo. `layerdeck status`
 says what it does and what is wrong, with the fix; `layerdeck doctor`
 checks the whole setup and changes nothing. Neither ever shows a token.
+
+`layerdeck` with no command, in a terminal, is the status and settings
+screen, with five tabs. Overview is what `status` says, with each
+printer's job. Printers has each printer's state, job and slots; on a
+printer's page you turn its watcher on or off (`"enabled": false`), change
+its address or access code, trust a changed certificate, or run the
+checks. History has the prints this computer sent or saw (the hook and
+the daemon keep the last 1000 in `history.jsonl` in the state folder; a
+server change clears it), and the address of the full history on the
+website. Outbox has what waits and what the server refused: send all now,
+retry one, or clear the refused. Settings has the server, linking, the
+background service, auto-update and its channel, and plate previews. A
+change is saved in the config and the daemon uses it at once; with a
+read-only config the screen shows the line to put in it instead. With no
+terminal, `layerdeck` prints the overview as `status` does.
 
 `layerdeck ams` is the Python bridge's `ams`, run by hand: it reads what
 each AMS slot of a printer holds and syncs it to Layerdeck once, for
