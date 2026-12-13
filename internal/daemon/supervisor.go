@@ -15,7 +15,7 @@ import (
 )
 
 // Worker is one part of the daemon the supervisor keeps running: the
-// listener, the outbox loop, or a printer's watcher (plan 2b).
+// listener, the outbox loop, or a printer's watcher.
 type Worker interface {
 	// Name is unique among the workers: "listener", "outbox",
 	// "printer/<serial>".

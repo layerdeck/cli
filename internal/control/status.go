@@ -45,7 +45,7 @@ type Status struct {
 }
 
 // Part is one supervised part of the daemon: the listener, or a printer's
-// watcher (plan 2b).
+// watcher.
 type Part struct {
 	Name     string `json:"name"`
 	State    string `json:"state"`

@@ -71,7 +71,7 @@ type Daemon struct {
 	cfg       config.Config
 	cfgErr    error
 	good      config.Config // the config read last without an error
-	rejected  string // the digest of a token the server refused; "" for none
+	rejected  string        // the digest of a token the server refused; "" for none
 	lastTest  time.Time
 	nextTry   time.Time
 	lastError string

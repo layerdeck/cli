@@ -23,8 +23,11 @@ On its first run the binary copies the pyz's settings into
     layerdeck version
 
 `layerdeck run` is the background daemon: it answers the website's Test
-button, sends saved items, and takes each slice from the hook through a
-control socket only your user can open. Run it under your own supervisor
+button, sends saved items, follows each Bambu Lab printer of your account
+that the config lists (each job's start and end, its progress, and what
+every AMS slot holds), and takes each slice from the hook through a
+control socket only your user can open. It never shows or logs a
+printer's access code. Run it under your own supervisor
 for now; a later pre-release installs it as a service. `layerdeck status`
 says what it does and what is wrong, with the fix; `layerdeck doctor`
 checks the whole setup and changes nothing. Neither ever shows a token.
