@@ -7,23 +7,33 @@
 // (`run --config <file>`), LAYERDECK_SERVICE=1 and CREATE_NO_WINDOW. It
 // puts itself and so the daemon in a job object that ends every process
 // in it once the launcher is gone, so `schtasks /End`, which ends the
-// launcher, ends the daemon too. It waits for the daemon and exits with
-// its exit code, so the task's restart-on-failure sees a crash. A failure
-// to start the daemon goes to layerdeck_print.log.
+// launcher, ends the daemon too.
+//
+// Task Scheduler's restart-on-failure tries again only when the task
+// fails to launch; it does not see the program's exit code. So the
+// launcher waits for the daemon, and when it exits non-zero (a crash), or
+// does not start, it waits a minute and starts it again, for as long as
+// the task runs. A clean exit (0) ends the launcher. A failure goes to
+// layerdeck_print.log.
 package main
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"time"
 
+	"github.com/layerdeck/cli/internal/hint"
 	"github.com/layerdeck/cli/internal/logx"
 )
 
 func main() {
-	os.Exit(launch(executable(), os.Args[1:], os.Environ()))
+	os.Exit(launch(context.Background(), executable(), os.Args[1:], os.Environ(), sleep))
 }
 
 // executable is this program's path, symlinks resolved.
@@ -64,31 +74,63 @@ func command(self string, args, environ []string) *exec.Cmd {
 	return cmd
 }
 
-// launch runs the daemon and returns the exit code to leave with.
-func launch(self string, args, environ []string) int {
-	cmd := command(self, args, environ)
-	fail := func(what string, err error) int {
-		logx.Setup(logPath(self))
-		defer logx.Close()
-		logx.Errorf("layerdeck-bg: %s %s: %v; the scheduled task tries again in a minute; check that %s is there and runs, or install the service again",
-			what, cmd.Path, err, cmd.Path)
-		return 1
+// launch runs the daemon, again after each failure, and returns the exit
+// code to leave with. wait is how it waits between two starts.
+func launch(ctx context.Context, self string, args, environ []string, wait func(context.Context, time.Duration)) int {
+	daemon := command(self, args, environ).Path
+	reinstall := installCommand(daemon, args)
+	logged := false
+	logf := func(format string, a ...any) {
+		if !logged {
+			logx.Setup(logPath(self))
+			logged = true
+		}
+		logx.Errorf("layerdeck-bg: %s: "+format, append([]any{daemon}, a...)...)
 	}
+	defer func() {
+		if logged {
+			logx.Close()
+		}
+	}()
 	// Before the daemon starts, so it is in the job from its first
 	// instruction.
 	if err := killWithMe(); err != nil {
-		return fail("could not set up the job object for", err)
+		logf("could not set up the job object (%v), so the daemon would outlive the task; it is not started; install the service again with: %s", err, reinstall)
+		return 1
 	}
+	start := func() (int, error) {
+		code, err := runOnce(command(self, args, environ))
+		if err != nil {
+			err = fmt.Errorf("%w; check that it is there and runs, or install the service again with: %s", err, reinstall)
+		}
+		return code, err
+	}
+	return supervise(ctx, start, wait, logf)
+}
+
+// installCommand is `service install` for the daemon, with the --config
+// the launcher passes it.
+func installCommand(daemon string, args []string) string {
+	defer hint.SetProgram(daemon)()
+	if i := slices.Index(args, "--config"); i >= 0 && i+1 < len(args) {
+		defer hint.SetConfig(args[i+1])()
+	}
+	return hint.Command("service", "install")
+}
+
+// runOnce starts cmd and waits for it: its exit code, or why it did not
+// start or was lost.
+func runOnce(cmd *exec.Cmd) (int, error) {
 	if err := cmd.Start(); err != nil {
-		return fail("could not start", err)
+		return 0, fmt.Errorf("could not start it: %w", err)
 	}
 	err := cmd.Wait()
 	var exit *exec.ExitError
 	switch {
 	case err == nil:
-		return 0
+		return 0, nil
 	case errors.As(err, &exit):
-		return exit.ExitCode()
+		return exit.ExitCode(), nil
 	}
-	return fail("lost", err)
+	return 0, fmt.Errorf("lost it: %w", err)
 }
