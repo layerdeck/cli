@@ -1,0 +1,253 @@
+package doctor
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/layerdeck/cli/internal/api"
+	"github.com/layerdeck/cli/internal/config"
+	"github.com/layerdeck/cli/internal/control"
+	"github.com/layerdeck/cli/internal/control/controltest"
+	"github.com/layerdeck/cli/internal/hint"
+	"github.com/layerdeck/cli/internal/listen"
+	"github.com/layerdeck/cli/internal/logx"
+	"github.com/layerdeck/cli/internal/netx"
+	"github.com/layerdeck/cli/internal/outbox"
+	"github.com/layerdeck/cli/internal/problem"
+	"github.com/layerdeck/cli/internal/state"
+)
+
+func ownConfig(t *testing.T, cfg config.Config) {
+	t.Helper()
+	t.Cleanup(config.SetPath(filepath.Join(t.TempDir(), config.FileName)))
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func options(t *testing.T) Options {
+	t.Helper()
+	client := api.NewClient("layerdeck/test", netx.Dial())
+	return Options{Client: client, Dial: netx.Dial(), Socket: control.Path(),
+		Store: outbox.New(filepath.Join(t.TempDir(), "outbox"), client)}
+}
+
+// find is the first check of that name and level, or of that name when
+// level is "".
+func find(checks []Check, name string, level Level) (Check, bool) {
+	for _, c := range checks {
+		if c.Name == name && (level == "" || c.Level == level) {
+			return c, true
+		}
+	}
+	return Check{}, false
+}
+
+// server answers GET /v1/bridge/printers: 200 for the good token, else 401.
+type server struct {
+	url  string
+	mu   sync.Mutex
+	seen []string
+}
+
+func newServer(t *testing.T, good string) *server {
+	t.Helper()
+	s := &server{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		s.seen = append(s.seen, r.Method+" "+r.URL.Path)
+		s.mu.Unlock()
+		if r.Header.Get("Authorization") != "Bearer "+good {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte("[]"))
+	}))
+	t.Cleanup(srv.Close)
+	s.url = srv.URL
+	return s
+}
+
+func (s *server) requests() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.seen...)
+}
+
+func TestDoctorOnAComputerNotLinkedYet(t *testing.T) {
+	defer hint.SetProgram("/opt/ld/layerdeck")()
+	ownConfig(t, config.Config{})
+	checks := Run(context.Background(), options(t))
+	if c, ok := find(checks, "link", Fail); !ok || c.Fix != "/opt/ld/layerdeck link" {
+		t.Errorf("link %+v", c)
+	}
+	if _, ok := find(checks, "token", Note); !ok {
+		t.Errorf("the token was checked without a token: %+v", checks)
+	}
+	if c, ok := find(checks, "daemon", Warn); !ok || c.Fix != "/opt/ld/layerdeck run" {
+		t.Errorf("daemon %+v", c)
+	}
+	var out bytes.Buffer
+	if code := Print(&out, checks); code != 1 {
+		t.Errorf("exit %d, want 1", code)
+	}
+}
+
+func TestDoctorAsksTheServerAboutTheToken(t *testing.T) {
+	srv := newServer(t, "good")
+	ownConfig(t, config.Config{Server: srv.url, Token: "good"})
+	if c, ok := find(Run(context.Background(), options(t)), "token", ""); !ok || c.Level != OK {
+		t.Errorf("token %+v", c)
+	}
+	if got := srv.requests(); len(got) != 1 || got[0] != "GET /v1/bridge/printers" {
+		t.Errorf("requests %v", got)
+	}
+	ownConfig(t, config.Config{Server: srv.url, Token: "revoked"})
+	c, _ := find(Run(context.Background(), options(t)), "token", "")
+	if c.Level != Fail || !strings.Contains(c.Fix, "link") {
+		t.Errorf("a revoked token: %+v", c)
+	}
+}
+
+func TestDoctorOfflineAsksNothing(t *testing.T) {
+	srv := newServer(t, "good")
+	ownConfig(t, config.Config{Server: srv.url, Token: "good"})
+	o := options(t)
+	o.Offline = true
+	if c, _ := find(Run(context.Background(), o), "token", ""); c.Level != Note {
+		t.Errorf("token %+v", c)
+	}
+	if got := srv.requests(); len(got) != 0 {
+		t.Errorf("requests %v", got)
+	}
+}
+
+func TestDoctorReadsTheRunningDaemon(t *testing.T) {
+	ownConfig(t, config.Config{})
+	fake := controltest.Start(t)
+	mine := control.Status{Daemon: control.Running, RunID: "r1", Version: "2.0.0", StartedAt: "2026-12-03T08:00:00Z",
+		Config: problem.ConfigFile(), StateDir: state.Dir(),
+		Listener: control.Part{Name: "listener", State: listen.StateConnected}}
+	fake.SetStatus(mine)
+	checks := Run(context.Background(), options(t))
+	if _, ok := find(checks, "daemon", OK); !ok {
+		t.Errorf("daemon: %+v", checks)
+	}
+	if _, ok := find(checks, "listener", OK); !ok {
+		t.Errorf("listener: %+v", checks)
+	}
+
+	other := mine
+	other.Config = filepath.Join(t.TempDir(), "other.json")
+	other.Listener.State, other.Listener.Detail = listen.StateRetrying, "event stream lost"
+	fake.SetStatus(other)
+	checks = Run(context.Background(), options(t))
+	if c, ok := find(checks, "daemon", Fail); !ok || !strings.Contains(c.Detail, "other.json") {
+		t.Errorf("another config: %+v", checks)
+	}
+	if c, ok := find(checks, "listener", Warn); !ok || !strings.Contains(c.Detail, "event stream lost") {
+		t.Errorf("listener: %+v", c)
+	}
+}
+
+func TestPrintPutsTheFixUnderItsCheck(t *testing.T) {
+	var out bytes.Buffer
+	code := Print(&out, []Check{
+		{Name: "config", Level: OK, Detail: "/c/config.v2.json"},
+		{Name: "link", Level: Fail, Detail: "this computer is not linked", Fix: "/opt/ld/layerdeck link"},
+	})
+	want := "ok    config    /c/config.v2.json\n" +
+		"fail  link      this computer is not linked\n" +
+		"                fix: /opt/ld/layerdeck link\n"
+	if out.String() != want || code != 1 {
+		t.Errorf("exit %d, got\n%s\nwant\n%s", code, out.String(), want)
+	}
+}
+
+func TestDoctorShowsAPrintersDetailAsIs(t *testing.T) {
+	ownConfig(t, config.Config{})
+	fake := controltest.Start(t)
+	refused := "the printer refused the access code; type the one on its screen with: layerdeck printers"
+	fake.SetStatus(control.Status{Daemon: control.Running, Config: problem.ConfigFile(), StateDir: state.Dir(),
+		Listener: control.Part{Name: "listener", State: listen.StateConnected},
+		Printers: []control.Part{
+			{Name: "X1C", State: "connected"},
+			{Name: "P1S", State: "access_refused", Detail: refused},
+		}})
+	checks := Run(context.Background(), options(t))
+	if c, ok := find(checks, "printer", OK); !ok || c.Detail != "X1C: connected" {
+		t.Errorf("a connected printer: %+v", checks)
+	}
+	if c, ok := find(checks, "printer", Warn); !ok || c.Detail != "P1S: access_refused ("+refused+")" {
+		t.Errorf("a refused printer: %+v", checks)
+	}
+}
+
+func TestDoctorNamesAFixForALostEventStream(t *testing.T) {
+	ownConfig(t, config.Config{})
+	fake := controltest.Start(t)
+	fake.SetStatus(control.Status{Daemon: control.Running, Config: problem.ConfigFile(), StateDir: state.Dir(),
+		Listener: control.Part{Name: "listener", State: listen.StateRetrying, Detail: "event stream lost (EOF); reconnecting in 5 s"}})
+	if c, ok := find(Run(context.Background(), options(t)), "listener", Warn); !ok || !strings.Contains(c.Fix, "network") {
+		t.Errorf("listener %+v", c)
+	}
+}
+
+// brokenState points the state folder into a fresh base folder, for each
+// platform's variable, and returns the state folder. The config's warning
+// about the pending link it cannot read there is not this test's.
+func brokenState(t *testing.T) string {
+	t.Helper()
+	t.Cleanup(logx.SetOutput(io.Discard))
+	base := filepath.Join(t.TempDir(), "base")
+	t.Setenv("XDG_STATE_HOME", base)
+	t.Setenv("HOME", base)
+	t.Setenv("LOCALAPPDATA", base)
+	return state.Dir()
+}
+
+func TestDoctorNamesAFixForAFolderItCannotUse(t *testing.T) {
+	ownConfig(t, config.Config{})
+	dir := brokenState(t)
+	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, ok := find(Run(context.Background(), options(t)), "folders", Fail)
+	if !ok || !strings.Contains(c.Detail, "is not a folder") || !strings.Contains(c.Detail, "remove it or fix it") {
+		t.Errorf("a file for a folder: %+v", c)
+	}
+	if c.Fix != "" {
+		t.Errorf("the detail names the fix, so Fix repeats it: %q", c.Fix)
+	}
+}
+
+func TestDoctorNamesAFixWhenAFolderCannotBeLookedAt(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows reports a path under a file as missing, which CheckDir accepts")
+	}
+	ownConfig(t, config.Config{})
+	dir := brokenState(t)
+	parent := filepath.Dir(dir)
+	if err := os.MkdirAll(filepath.Dir(parent), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(parent, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, ok := find(Run(context.Background(), options(t)), "folders", Fail)
+	if !ok || !strings.Contains(c.Fix, dir) {
+		t.Errorf("a folder under a file: %+v", c)
+	}
+}
