@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -325,5 +326,127 @@ func TestNewSupervisorMendsItsDurations(t *testing.T) {
 	}
 	if s := NewSupervisor(10*time.Millisecond, 5*time.Millisecond); s.first != 10*time.Millisecond || s.max != 10*time.Millisecond {
 		t.Errorf("NewSupervisor(10ms, 5ms): first %s, max %s", s.first, s.max)
+	}
+}
+
+// stuck reports running and never returns, whatever its context says,
+// until release is closed.
+func stuck(name, fp string, release chan struct{}) *fakeWorker {
+	return &fakeWorker{name: name, fp: fp, run: func(_ context.Context, report func(string, string)) error {
+		report("running", "")
+		<-release
+		return nil
+	}}
+}
+
+// syncLog is a log a test reads while workers still write to it.
+type syncLog struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *syncLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *syncLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+func captureLog(t *testing.T) *syncLog {
+	t.Helper()
+	l := &syncLog{}
+	t.Cleanup(logx.SetOutput(l))
+	return l
+}
+
+// A worker that ignores its context cannot hang the daemon's shutdown:
+// Stop says what it waits for, then gives up after its bound and names
+// the worker.
+func TestStopGivesUpOnAWorkerThatIgnoresItsContext(t *testing.T) {
+	log := captureLog(t)
+	release := make(chan struct{})
+	defer close(release)
+	s := NewSupervisor(10*time.Millisecond, 40*time.Millisecond)
+	s.slowStop, s.stopLimit = 20*time.Millisecond, 100*time.Millisecond
+	s.Reconcile(context.Background(), []Worker{stuck("printer/A", "", release), &fakeWorker{name: "listener"}})
+	eventually(t, "A running", func() bool { return partOf(s, "printer/A").State == "running" })
+
+	stopped := make(chan struct{})
+	began := time.Now()
+	go func() { s.Stop(); close(stopped) }()
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Stop still waits for a worker that ignores its context")
+	}
+	if took := time.Since(began); took < 100*time.Millisecond {
+		t.Errorf("Stop gave up after %s, before its bound", took)
+	}
+	out := log.String()
+	for _, want := range []string{"waiting for printer/A to stop", "printer/A did not stop within 100ms"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the log lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "waiting for listener") {
+		t.Errorf("the log names a worker that stopped at once:\n%s", out)
+	}
+}
+
+// A Reconcile that replaces a worker which ignores its context keeps
+// waiting (two of one part must never run at once) but says so.
+func TestReconcileSaysWhatItWaitsFor(t *testing.T) {
+	log := captureLog(t)
+	release := make(chan struct{})
+	s := newSup(t)
+	s.slowStop = 20 * time.Millisecond
+	s.Reconcile(context.Background(), []Worker{stuck("printer/A", "1", release)})
+	eventually(t, "A running", func() bool { return partOf(s, "printer/A").State == "running" })
+
+	next := &fakeWorker{name: "printer/A", fp: "2"}
+	done := make(chan struct{})
+	go func() { s.Reconcile(context.Background(), []Worker{next}); close(done) }()
+	eventually(t, "the wait logged", func() bool { return strings.Contains(log.String(), "waiting for printer/A to stop") })
+	select {
+	case <-done:
+		t.Fatal("Reconcile started the new A while the old one runs")
+	default:
+	}
+	close(release)
+	<-done
+	eventually(t, "the new A running", func() bool { return next.starts.Load() == 1 })
+}
+
+// A runtime panic's stack goes to the log: its frames hold no values.
+func TestARuntimePanicLogsItsStack(t *testing.T) {
+	log := captureLog(t)
+	s := newSup(t)
+	w := &fakeWorker{name: "a", run: func(context.Context, func(string, string)) error {
+		_ = outOfRange(nil, 3)
+		return nil
+	}}
+	s.Reconcile(context.Background(), []Worker{w})
+	eventually(t, "the stack logged", func() bool {
+		out := log.String()
+		return strings.Contains(out, "a panicked: runtime error: index out of range") && strings.Contains(out, "outOfRange")
+	})
+}
+
+// Any other panic's value could hold part of a request: neither it nor a
+// stack is logged.
+func TestAnOtherPanicLogsOnlyItsType(t *testing.T) {
+	log := captureLog(t)
+	s := newSup(t)
+	w := &fakeWorker{name: "a", run: func(context.Context, func(string, string)) error { panic("kaboom-SECRET") }}
+	s.Reconcile(context.Background(), []Worker{w})
+	eventually(t, "two starts", func() bool { return w.starts.Load() >= 2 })
+	s.Stop()
+	if out := log.String(); strings.Contains(out, "kaboom-SECRET") || strings.Contains(out, "goroutine ") {
+		t.Errorf("the log holds the panic's value or stack:\n%s", out)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"runtime/debug"
 	"sort"
 	"sync"
 	"time"
@@ -30,11 +31,26 @@ type Worker interface {
 	Run(ctx context.Context, report func(state, detail string)) error
 }
 
+// How long a stopping worker may take. A worker that ignores its context
+// would otherwise hold up a config change, or the daemon's shutdown, for
+// good.
+const (
+	// SlowStop is when the supervisor logs that it still waits for a
+	// worker to stop.
+	SlowStop = 3 * time.Second
+	// StopLimit is when Stop gives up on a worker and returns without it.
+	// Reconcile never gives up: two of one part must not run at once.
+	StopLimit = 10 * time.Second
+)
+
 // Supervisor keeps each worker running, apart from the others: one that
 // fails or panics is started again, from first doubling to max, and never
 // stops the rest.
 type Supervisor struct {
 	first, max time.Duration
+	// slowStop and stopLimit are SlowStop and StopLimit; tests shorten
+	// them.
+	slowStop, stopLimit time.Duration
 	// reconcile is held for a whole Reconcile and for Stop, so that two
 	// calls never interleave: the later one always has the last word.
 	reconcile sync.Mutex
@@ -72,7 +88,7 @@ func NewSupervisor(first, max time.Duration) *Supervisor {
 	if max < first {
 		max = first
 	}
-	return &Supervisor{first: first, max: max, running: map[string]*entry{}}
+	return &Supervisor{first: first, max: max, slowStop: SlowStop, stopLimit: StopLimit, running: map[string]*entry{}}
 }
 
 // Reconcile makes the running workers want: a worker whose name and
@@ -109,7 +125,7 @@ func (s *Supervisor) Reconcile(ctx context.Context, want []Worker) {
 		e.cancel()
 	}
 	for _, e := range stop {
-		<-e.done
+		s.await(e, time.Time{})
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -159,12 +175,14 @@ func (s *Supervisor) keep(ctx context.Context, e *entry) {
 
 // runOnce runs the worker once and turns a panic into an error. A panic's
 // value is kept only when the Go runtime raised it: anything else could
-// hold part of a request.
+// hold part of a request. A runtime panic's stack goes to the log too: its
+// frames name functions, files and lines, never a value.
 func (s *Supervisor) runOnce(ctx context.Context, e *entry) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			if re, ok := r.(runtime.Error); ok {
 				err = fmt.Errorf("it panicked: %s", re.Error())
+				logx.Errorf("%s panicked: %s\n%s", e.worker.Name(), re.Error(), debug.Stack())
 			} else {
 				err = fmt.Errorf("it panicked (%T)", r)
 			}
@@ -211,7 +229,34 @@ func (s *Supervisor) Stop() {
 	for _, e := range all {
 		e.cancel()
 	}
+	giveUp := time.Now().Add(s.stopLimit)
 	for _, e := range all {
-		<-e.done
+		s.await(e, giveUp)
+	}
+}
+
+// await waits for e's worker, already asked to stop, to end. Past
+// slowStop it logs what it waits for. A non-zero giveUp is when it stops
+// waiting and says so; it then returns false.
+func (s *Supervisor) await(e *entry, giveUp time.Time) bool {
+	slow := time.NewTimer(s.slowStop)
+	defer slow.Stop()
+	var limit <-chan time.Time
+	if !giveUp.IsZero() {
+		t := time.NewTimer(time.Until(giveUp))
+		defer t.Stop()
+		limit = t.C
+	}
+	for {
+		select {
+		case <-e.done:
+			return true
+		case <-slow.C:
+			logx.Warnf("waiting for %s to stop: it was asked %s ago and is still running", e.worker.Name(), s.slowStop)
+		case <-limit:
+			logx.Warnf("%s did not stop within %s of being asked, so the daemon stops without it; "+
+				"if this happens again, keep the log and report it, as this part is stuck", e.worker.Name(), s.stopLimit)
+			return false
+		}
 	}
 }
