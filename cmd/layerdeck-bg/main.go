@@ -15,6 +15,12 @@
 // does not start, it waits a minute and starts it again, for as long as
 // the task runs. A clean exit (0) ends the launcher. A failure goes to
 // layerdeck_print.log.
+//
+// An update renames layerdeck-bg.exe aside and puts the new one in its
+// place, and the daemon exits with launch.RestartExitCode. When the
+// launcher's own file was replaced, it starts the new launcher as its
+// child (handOver) instead of the daemon, so the new launcher's code runs
+// from then on.
 package main
 
 import (
@@ -26,6 +32,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/layerdeck/cli/internal/hint"
@@ -34,6 +41,39 @@ import (
 
 func main() {
 	os.Exit(launch(context.Background(), executable(), os.Args[1:], os.Environ(), sleep))
+}
+
+// nestedEnv marks a launcher started by an older launcher (handOver).
+const nestedEnv = "LAYERDECK_BG_NESTED"
+
+// fileChanged reports whether path is no longer the file was: an update
+// renamed it aside and put another in its place. A file that could not be
+// read at the start never counts as changed.
+func fileChanged(path string, was os.FileInfo) bool {
+	if was == nil {
+		return false
+	}
+	now, err := os.Stat(path)
+	return err == nil && !os.SameFile(was, now)
+}
+
+// launcherCommand runs the launcher at self again, as a nested one.
+func launcherCommand(self string, args, environ []string) *exec.Cmd {
+	cmd := exec.Command(self, args...)
+	cmd.Env = append(withoutNested(environ), nestedEnv+"=1")
+	cmd.SysProcAttr = hidden()
+	return cmd
+}
+
+// withoutNested is environ without nestedEnv, which only a launcher reads.
+func withoutNested(environ []string) []string {
+	out := make([]string, 0, len(environ))
+	for _, kv := range environ {
+		if !strings.HasPrefix(kv, nestedEnv+"=") {
+			out = append(out, kv)
+		}
+	}
+	return out
 }
 
 // executable is this program's path, symlinks resolved.
@@ -69,7 +109,7 @@ func logPath(self string) string {
 // launcher's arguments, its environment with LAYERDECK_SERVICE=1.
 func command(self string, args, environ []string) *exec.Cmd {
 	cmd := exec.Command(filepath.Join(filepath.Dir(self), daemonName()), args...)
-	cmd.Env = append(append([]string{}, environ...), "LAYERDECK_SERVICE=1")
+	cmd.Env = append(withoutNested(environ), "LAYERDECK_SERVICE=1")
 	cmd.SysProcAttr = hidden()
 	return cmd
 }
@@ -105,7 +145,13 @@ func launch(ctx context.Context, self string, args, environ []string, wait func(
 		}
 		return code, err
 	}
-	return supervise(ctx, start, wait, logf)
+	was, _ := os.Stat(self) // nil when it cannot be read: never replaced
+	code, handover := supervise(ctx, start, wait, logf, func() bool { return fileChanged(self, was) })
+	if !handover {
+		return code
+	}
+	nested := slices.Contains(environ, nestedEnv+"=1")
+	return handOver(nested, func() (int, error) { return runOnce(launcherCommand(self, args, environ)) }, logf)
 }
 
 // installCommand is `service install` for the daemon, with the --config

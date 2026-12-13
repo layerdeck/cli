@@ -169,6 +169,12 @@ func runUpdate(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			fmt.Fprintf(stderr, "layerdeck update: %s is available, but %v\n", m.Version, err)
 			return 1
 		}
+		var partial *update.PartialError
+		if errors.As(err, &partial) {
+			fmt.Fprintf(stderr, "layerdeck update: the update to %s is half done: %v; the running daemon was not restarted; after the renames, finish it with: %s\n",
+				m.Version, err, hint.Command("update", "--to", m.Version))
+			return 1
+		}
 		fmt.Fprintf(stderr, "layerdeck update: %v; this layerdeck %s is unchanged; try again with: %s\n", err, current, installCommand(f, m.Version))
 		return 1
 	}

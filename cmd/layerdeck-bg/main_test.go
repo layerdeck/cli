@@ -148,9 +148,9 @@ func TestSuperviseStartsTheDaemonAgainAfterEachFailureUntilACleanExit(t *testing
 	}
 	var waits []time.Duration
 	var logged []string
-	got := supervise(context.Background(), start,
+	got, _ := supervise(context.Background(), start,
 		func(_ context.Context, d time.Duration) { waits = append(waits, d) },
-		func(format string, a ...any) { logged = append(logged, fmt.Sprintf(format, a...)) })
+		func(format string, a ...any) { logged = append(logged, fmt.Sprintf(format, a...)) }, func() bool { return false })
 	if got != 0 || starts != 5 {
 		t.Errorf("exit %d after %d starts, want 0 after 5", got, starts)
 	}
@@ -170,8 +170,8 @@ func TestSuperviseStartsTheDaemonAgainAfterEachFailureUntilACleanExit(t *testing
 
 func TestSuperviseEndsWithTheLastCodeWhenItsContextEnds(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	got := supervise(ctx, func() (int, error) { return 4, nil },
-		func(context.Context, time.Duration) { cancel() }, func(string, ...any) {})
+	got, _ := supervise(ctx, func() (int, error) { return 4, nil },
+		func(context.Context, time.Duration) { cancel() }, func(string, ...any) {}, func() bool { return false })
 	if got != 4 {
 		t.Errorf("exit %d, want 4", got)
 	}

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/layerdeck/cli/internal/logx"
@@ -106,6 +107,9 @@ func Fetch(ctx context.Context, s *Source, m release.Manifest, targets []Target)
 		}
 		staged = append(staged, f.Name())
 		err = s.Download(ctx, m.Version, t.Asset, want, f)
+		if err == nil {
+			err = f.Sync() // on disk before the rename makes it the binary
+		}
 		if cerr := f.Close(); err == nil && cerr != nil {
 			err = cerr
 		}
@@ -121,69 +125,219 @@ func Fetch(ctx context.Context, s *Source, m release.Manifest, targets []Target)
 }
 
 // OldSuffix is what a replaced Windows binary is renamed to: Windows
-// cannot replace a running .exe, but it can rename it.
+// cannot replace a running .exe, but it can rename it. When NAME.old is
+// still there, because the program renamed to it still runs (the
+// launcher, until the next sign-in), the next update uses NAME.old-2,
+// NAME.old-3 and so on.
 const OldSuffix = ".old"
 
-// renameFile is os.Rename; a test swaps it to fail one rename.
-var renameFile = os.Rename
+// maxOld bounds the names tried for a binary renamed aside.
+const maxOld = 100
 
-// swap puts staged in place of target. aside (Windows) renames target to
-// target.old first, removing an earlier .old, and renames it back when
-// the new file cannot be moved in; else staged is renamed over target,
-// atomically.
-func swap(target, staged string, aside bool) error {
-	if !aside {
-		return renameFile(staged, target)
+// renameFile and removeFile are os.Rename and os.Remove; a test swaps them
+// to fail as Windows does for a file in use.
+var (
+	renameFile = os.Rename
+	removeFile = os.Remove
+)
+
+// PartialError is an update that replaced some binaries and not the
+// others, and could not put the old ones back: its sentence names each
+// file's state and what to rename by hand. Installing the release again
+// finishes it.
+type PartialError struct{ Err error }
+
+func (e *PartialError) Error() string { return e.Err.Error() }
+func (e *PartialError) Unwrap() error { return e.Err }
+
+// leftovers are the binaries an earlier update renamed aside from target:
+// target.old and target.old-N.
+func leftovers(target string) []string {
+	entries, err := os.ReadDir(filepath.Dir(target))
+	if err != nil {
+		return nil
 	}
-	old := target + OldSuffix
-	if err := os.Remove(old); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("cannot remove %s, left by the last update (%w)", old, err)
-	}
-	moved := true
-	if err := renameFile(target, old); err != nil {
-		if !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("cannot rename %s to %s to make room for the new one (%w)", target, old, err)
+	base := filepath.Base(target) + OldSuffix
+	var out []string
+	for _, e := range entries {
+		name := e.Name()
+		if name == base || (strings.HasPrefix(name, base+"-") && isDigits(name[len(base)+1:])) {
+			out = append(out, filepath.Join(filepath.Dir(target), name))
 		}
-		moved = false // a launcher that was not there yet
 	}
-	if err := renameFile(staged, target); err != nil {
-		if moved {
-			if back := renameFile(old, target); back != nil {
-				return fmt.Errorf("cannot move the new %s in (%w), nor put the old one back from %s (%w); rename %s to %s by hand",
-					target, err, old, back, old, filepath.Base(target))
+	return out
+}
+
+func isDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// removeLeftovers removes every leftover of target that can go, and
+// returns those that cannot yet (a program still runs from them).
+func removeLeftovers(target string) map[string]error {
+	stuck := map[string]error{}
+	for _, p := range leftovers(target) {
+		if err := removeFile(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			stuck[p] = err
+		}
+	}
+	return stuck
+}
+
+// oldName is a free name to rename target aside to.
+func oldName(target string) (string, error) {
+	for n := 1; n <= maxOld; n++ {
+		p := target + OldSuffix
+		if n > 1 {
+			p += "-" + strconv.Itoa(n)
+		}
+		if _, err := os.Lstat(p); errors.Is(err, fs.ErrNotExist) {
+			return p, nil
+		}
+	}
+	return "", fmt.Errorf("%s%s to %s%s-%d are all taken by earlier updates and still in use; sign out and in again (or restart the computer), then update again",
+		target, OldSuffix, target, OldSuffix, maxOld)
+}
+
+// syncDir makes a rename in dir durable. Windows cannot sync a folder, and
+// a failure only loses durability, so errors are ignored.
+func syncDir(dir string) {
+	if runtime.GOOS == "windows" {
+		return
+	}
+	d, err := os.Open(dir)
+	if err != nil {
+		return
+	}
+	_ = d.Sync()
+	_ = d.Close()
+}
+
+// Swap puts each staged file in place of its target. Every target is
+// replaced, or none is: a failure puts back what was moved and removes the
+// staged files. Only when that fails too is the error a *PartialError,
+// which names each file's state.
+//
+// Without aside each staged file is renamed over its target, atomically.
+// With aside (Windows, which cannot replace a running .exe) every target
+// is first renamed to a free .old name, then each new file moved in. A
+// leftover .old from an earlier update is removed when it can be, and is
+// never a reason to fail: the old launcher keeps running from its .old
+// until the next sign-in.
+func Swap(targets []Target, staged []string, aside bool) error {
+	err := swapAll(targets, staged, aside)
+	for _, p := range staged {
+		_ = removeFile(p) // gone once moved in; a failure leaves none behind
+	}
+	dirs := map[string]bool{}
+	for _, t := range targets {
+		dirs[filepath.Dir(t.Path)] = true
+	}
+	for dir := range dirs {
+		syncDir(dir)
+	}
+	return err
+}
+
+func swapAll(targets []Target, staged []string, aside bool) error {
+	if !aside {
+		for i, t := range targets {
+			if err := renameFile(staged[i], t.Path); err != nil {
+				if i == 0 {
+					return fmt.Errorf("cannot move the new %s in (%w); nothing was replaced", t.Path, err)
+				}
+				return &PartialError{fmt.Errorf("cannot move the new %s in (%w), after %s was replaced; %s is the old version still",
+					t.Path, err, joinPaths(targets[:i]), joinPaths(targets[i:]))}
 			}
 		}
-		return fmt.Errorf("cannot move the new %s in (%w); the old one is back in place", target, err)
+		return nil
+	}
+	for _, t := range targets {
+		for p, err := range removeLeftovers(t.Path) {
+			logx.Infof("%s, left by an earlier update, cannot be removed yet (%v); it is tried again at the next start", p, err)
+		}
+	}
+	// olds[i] is where target i was renamed to; "" when it was not there
+	// (a launcher not installed yet).
+	olds := make([]string, len(targets))
+	for i, t := range targets {
+		old, err := oldName(t.Path)
+		if err == nil {
+			err = renameFile(t.Path, old)
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+		}
+		if err != nil {
+			return restore(targets, olds, 0, fmt.Errorf("cannot rename %s aside to make room for the new one (%w)", t.Path, err))
+		}
+		olds[i] = old
+	}
+	for i, t := range targets {
+		if err := renameFile(staged[i], t.Path); err != nil {
+			return restore(targets, olds, i, fmt.Errorf("cannot move the new %s in (%w)", t.Path, err))
+		}
 	}
 	return nil
 }
 
-// Swap puts each staged file in place of its target, in order. With aside
-// (Windows) each target is renamed to .old first. A failure leaves the
-// targets swapped so far in place and removes the staged files left.
-func Swap(targets []Target, staged []string, aside bool) error {
-	for i, t := range targets {
-		if err := swap(t.Path, staged[i], aside); err != nil {
-			for _, p := range staged[i:] {
-				_ = os.Remove(p)
+// restore undoes a swap that failed with why: the new files moved in (the
+// first in targets) are taken out again, and every target renamed aside is
+// renamed back. It returns why with what state that left.
+func restore(targets []Target, olds []string, in int, why error) error {
+	var stuck []string
+	for j, t := range targets {
+		if j < in {
+			if err := removeFile(t.Path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				what := fmt.Sprintf("%s is the new version and cannot be removed (%v)", t.Path, err)
+				if olds[j] != "" {
+					what += fmt.Sprintf(": rename %s to %s by hand", olds[j], filepath.Base(t.Path))
+				}
+				stuck = append(stuck, what)
+				continue
 			}
-			return err
+		}
+		if olds[j] == "" {
+			continue
+		}
+		if err := renameFile(olds[j], t.Path); err != nil {
+			stuck = append(stuck, fmt.Sprintf("the old %s cannot be put back (%v): rename %s to %s by hand",
+				t.Path, err, olds[j], filepath.Base(t.Path)))
 		}
 	}
-	return nil
+	if stuck == nil {
+		return fmt.Errorf("%w; nothing was replaced, the old version is back in place", why)
+	}
+	return &PartialError{fmt.Errorf("%w; %s", why, strings.Join(stuck, "; "))}
+}
+
+func joinPaths(targets []Target) string {
+	paths := make([]string, len(targets))
+	for i, t := range targets {
+		paths[i] = t.Path
+	}
+	return strings.Join(paths, " and ")
 }
 
 // Aside is whether this OS renames a running binary aside to replace it.
 func Aside() bool { return runtime.GOOS == "windows" }
 
-// RemoveOld removes what the last update renamed aside beside exe (on
+// RemoveOld removes what earlier updates renamed aside beside exe (on
 // Windows; elsewhere there is none). The daemon calls it at its start.
 // An old launcher may still run until the next sign-in, so a file that
 // cannot be removed yet is only noted.
 func RemoveOld(exe string) {
-	for _, p := range []string{exe + OldSuffix, filepath.Join(filepath.Dir(exe), BgName+OldSuffix)} {
-		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			logx.Infof("%s, left by the last update, cannot be removed yet (%v); it is tried again at the next start", p, err)
+	for _, target := range []string{exe, filepath.Join(filepath.Dir(exe), BgName)} {
+		for p, err := range removeLeftovers(target) {
+			logx.Infof("%s, left by an earlier update, cannot be removed yet (%v); it is tried again at the next start", p, err)
 		}
 	}
 }

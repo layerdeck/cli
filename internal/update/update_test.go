@@ -300,7 +300,7 @@ func TestAFailedMoveInPutsTheOldBinaryBack(t *testing.T) {
 	}
 	t.Cleanup(func() { renameFile = old })
 	err := Swap([]Target{{Path: exe, Asset: "layerdeck_windows_amd64.exe"}}, []string{staged}, true)
-	if err == nil || !strings.Contains(err.Error(), "the old one is back in place") {
+	if err == nil || !strings.Contains(err.Error(), "the old version is back in place") {
 		t.Errorf("err %v", err)
 	}
 	if read(t, exe) != "old binary" {
