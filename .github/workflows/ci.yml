@@ -52,6 +52,118 @@ jobs:
         if: matrix.os == 'ubuntu-24.04'
         run: go test -race ./...
 
+  service:
+    # Installs the service for real in the runner's own account, as a
+    # person would: a systemd user unit, a launchd agent, a scheduled task
+    # through layerdeck-bg.exe. The config points at a closed local port
+    # and holds no token, so nothing reaches the Layerdeck server. Not a
+    # required check (publish.yml's list) until it has been green for a
+    # week; the owner decides when it joins them.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+      - name: Build layerdeck (and layerdeck-bg.exe on Windows) and write a config with no token
+        shell: bash
+        run: |
+          LD_DIR="$RUNNER_TEMP/layerdeck"
+          exe=""
+          if [ "$RUNNER_OS" = Windows ]; then
+            # Forward slashes, which bash and Go both read.
+            LD_DIR="$(cygpath -m "$LD_DIR")"
+            exe=.exe
+            mkdir -p "$LD_DIR"
+            go build -trimpath -ldflags=-H=windowsgui -o "$LD_DIR/layerdeck-bg.exe" ./cmd/layerdeck-bg
+          fi
+          mkdir -p "$LD_DIR"
+          go build -trimpath -o "$LD_DIR/layerdeck$exe" ./cmd/layerdeck
+          printf '{"version": 2, "server": "http://127.0.0.1:9"}\n' > "$LD_DIR/config.v2.json"
+          echo "LD_DIR=$LD_DIR" >> "$GITHUB_ENV"
+          echo "LD=$LD_DIR/layerdeck$exe" >> "$GITHUB_ENV"
+      # A GitHub runner's job is not a login session: lingering starts the
+      # runner user's systemd manager, and these variables reach it.
+      - name: Start a systemd user session
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo loginctl enable-linger "$(id -un)"
+          runtime="/run/user/$(id -u)"
+          for _ in $(seq 30); do
+            if [ -S "$runtime/bus" ]; then break; fi
+            sleep 1
+          done
+          test -S "$runtime/bus"
+          echo "XDG_RUNTIME_DIR=$runtime" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=$runtime/bus" >> "$GITHUB_ENV"
+      - name: Install the service, and the daemon runs
+        shell: bash
+        run: |
+          "$LD" --config "$LD_DIR/config.v2.json" service install --linger
+          for _ in $(seq 60); do
+            "$LD" --config "$LD_DIR/config.v2.json" status --json > "$LD_DIR/status.json" || true
+            if grep -q '"daemon": "running"' "$LD_DIR/status.json"; then break; fi
+            sleep 1
+          done
+          cat "$LD_DIR/status.json"
+          grep -q '"daemon": "running"' "$LD_DIR/status.json"
+          grep -q '"running": true' "$LD_DIR/status.json"
+          sed -n 's/.*"run_id": "\([^"]*\)".*/\1/p' "$LD_DIR/status.json" > "$LD_DIR/run_id"
+          test -s "$LD_DIR/run_id"
+      - name: The task runs layerdeck.exe through layerdeck-bg.exe
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $daemon = Get-CimInstance Win32_Process -Filter "Name = 'layerdeck.exe'" | Select-Object -First 1
+          if (-not $daemon) { throw 'no layerdeck.exe runs' }
+          $parent = Get-CimInstance Win32_Process -Filter "ProcessId = $($daemon.ParentProcessId)"
+          if (-not $parent -or $parent.Name -ne 'layerdeck-bg.exe') { throw "the parent of layerdeck.exe is '$($parent.Name)', not layerdeck-bg.exe" }
+      - name: Restart it, and a new daemon runs
+        shell: bash
+        run: |
+          before="$(cat "$LD_DIR/run_id")"
+          "$LD" --config "$LD_DIR/config.v2.json" service restart
+          for _ in $(seq 90); do
+            "$LD" --config "$LD_DIR/config.v2.json" status --json > "$LD_DIR/status.json" || true
+            now="$(sed -n 's/.*"run_id": "\([^"]*\)".*/\1/p' "$LD_DIR/status.json")"
+            if grep -q '"daemon": "running"' "$LD_DIR/status.json" && [ -n "$now" ] && [ "$now" != "$before" ]; then break; fi
+            sleep 1
+          done
+          cat "$LD_DIR/status.json"
+          grep -q '"daemon": "running"' "$LD_DIR/status.json"
+          test "$now" != "$before"
+      - name: Uninstall it, and it is gone
+        shell: bash
+        run: |
+          "$LD" --config "$LD_DIR/config.v2.json" service uninstall
+          for _ in $(seq 30); do
+            "$LD" --config "$LD_DIR/config.v2.json" status --json > "$LD_DIR/status.json" || true
+            if grep -q '"daemon": "not running"' "$LD_DIR/status.json"; then break; fi
+            sleep 1
+          done
+          cat "$LD_DIR/status.json"
+          grep -q '"daemon": "not running"' "$LD_DIR/status.json"
+          grep -q '"state": "missing"' "$LD_DIR/status.json"
+          grep -q '"id": "service_missing"' "$LD_DIR/status.json"
+      - name: What the daemon and the service manager said
+        if: failure()
+        shell: bash
+        run: |
+          cat "$LD_DIR/layerdeck_print.log" || true
+          case "$RUNNER_OS" in
+            Linux) systemctl --user status --no-pager layerdeck.service || true; journalctl --user -u layerdeck.service --no-pager || true ;;
+            macOS) cat "$HOME/Library/Logs/layerdeck.log" || true; launchctl print "gui/$(id -u)/app.layerdeck.layerdeck" || true ;;
+            Windows) schtasks /Query /TN Layerdeck /V /FO LIST || true ;;
+          esac
+
   snapshot:
     runs-on: ubuntu-24.04
     steps:
