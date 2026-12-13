@@ -79,12 +79,17 @@ func (e *previewError) Error() string {
 
 // readPreview finds the job's 3MF through src and reads its plate image
 // and grams (Python's read_preview). gcodeFile and subtaskName are the
-// printer's gcode_file and subtask_name.
-func readPreview(ctx context.Context, src fileSource, gcodeFile, subtaskName string) (driver.Preview, error) {
+// printer's gcode_file and subtask_name. paths, when given, are the only
+// places looked at (--preview-path).
+func readPreview(ctx context.Context, src fileSource, gcodeFile, subtaskName string, paths ...string) (driver.Preview, error) {
 	var tried []string
 	path, size := "", int64(0)
 	found := false
-	for _, p := range previewCandidates(gcodeFile, subtaskName) {
+	candidates := paths
+	if len(candidates) == 0 {
+		candidates = previewCandidates(gcodeFile, subtaskName)
+	}
+	for _, p := range candidates {
 		tried = append(tried, p)
 		n, err := src.Size(ctx, p)
 		if errors.Is(err, errNoFile) {
@@ -96,7 +101,7 @@ func readPreview(ctx context.Context, src fileSource, gcodeFile, subtaskName str
 		path, size, found = p, n, true
 		break
 	}
-	if !found {
+	if !found && len(paths) == 0 {
 		p, err := findInListing(ctx, src, subtaskName)
 		if err != nil {
 			return driver.Preview{}, err

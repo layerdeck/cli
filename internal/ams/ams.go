@@ -44,6 +44,7 @@ this command uses a printer, a running daemon steps aside.
     layerdeck ams --serial SN --capture r.json     # record a redacted report to share
     layerdeck ams --serial SN --capture r.json --capture-seconds 300   # ... while you load a spool
     layerdeck ams --replay-loads r.json            # the filament loads a capture holds
+    layerdeck ams --serial SN --preview-test plate.png   # read the job's plate preview over FTPS
 
 Options:
   --serial SN          the printer's serial; selects one printer
@@ -60,6 +61,8 @@ Options:
   --dry-run            print what would be sent, send nothing
   --capture FILE       record the printer's full report and 60 s of changes to FILE, redacted, to share
   --capture-seconds N  with --capture: record N seconds of changes (up to 1800), e.g. while you load a spool
+  --preview-test OUT.png   read the current job's plate preview from the printer over FTPS, save it to OUT.png, send nothing
+  --preview-path PATH  with --preview-test: read this 3MF on the printer instead of the job's
   --replay-loads FILE  list the filament loads the daemon would report from a --capture file; sends nothing
   -v, --verbose        say what the server did with every slot
 `
@@ -103,6 +106,7 @@ type options struct {
 	serial, printerIP, printerID, amsModel string
 	caFile, trustNewCert                   string
 	fromFile, capture, replayLoads         string
+	previewTest, previewPath               string
 	// captureSeconds is --capture-seconds, -1 when not given.
 	captureSeconds                  int
 	repin, ask, push, pushK, dryRun bool
@@ -156,6 +160,8 @@ func parse(args []string) (options, error) {
 	fs.StringVar(&o.capture, "capture", "", "")
 	fs.IntVar(&o.captureSeconds, "capture-seconds", -1, "")
 	fs.StringVar(&o.replayLoads, "replay-loads", "", "")
+	fs.StringVar(&o.previewTest, "preview-test", "", "")
+	fs.StringVar(&o.previewPath, "preview-path", "", "")
 	fs.BoolVar(&o.dryRun, "dry-run", false, "")
 	fs.BoolVar(&o.verbose, "v", false, "")
 	fs.BoolVar(&o.verbose, "verbose", false, "")
@@ -255,6 +261,14 @@ func (r *runner) run(ctx context.Context) int {
 		r.say("layerdeck ams: --capture records one printer: pass --serial, without --from-file")
 		return 2
 	}
+	if o.previewPath != "" && o.previewTest == "" {
+		r.say("layerdeck ams: --preview-path goes with --preview-test")
+		return 2
+	}
+	if o.previewTest != "" && (len(selected) != 1 || o.fromFile != "" || o.capture != "") {
+		r.say("layerdeck ams: --preview-test reads one printer: pass --serial, without --from-file or --capture")
+		return 2
+	}
 	for _, serial := range selected {
 		if why := r.notConfigured(serial, entries[serial]); why != "" {
 			r.say("layerdeck ams: %s", why)
@@ -272,7 +286,9 @@ func (r *runner) run(ctx context.Context) int {
 			if ctx.Err() != nil {
 				return 130
 			}
-			r.say("%s: %v", serial, err)
+			if !errors.Is(err, errFailed) {
+				r.say("%s: %v", serial, err)
+			}
 			status = 1
 		}
 	}
@@ -306,7 +322,7 @@ func (r *runner) selected(cfg config.Config) ([]string, map[string]config.Printe
 // to add it; "" when nothing.
 func (r *runner) notConfigured(serial string, p config.Printer) string {
 	var missing, words []string
-	if p.PrinterID == "" && r.o.capture == "" { // a capture sends nothing to the server
+	if p.PrinterID == "" && r.o.capture == "" && r.o.previewTest == "" { // these send nothing to the server
 		missing = append(missing, "its id on Layerdeck")
 		words = append(words, "--printer-id", "UUID")
 	}
@@ -359,6 +375,11 @@ func (r *runner) saveEntry(ctx context.Context, o options) error {
 func (r *runner) one(ctx context.Context, p config.Printer) error {
 	if r.o.fromFile != "" {
 		return r.fromFile(ctx, p)
+	}
+	if r.o.previewTest != "" {
+		release := r.pause(ctx, p.Serial, pauseLease)
+		defer release()
+		return r.previewTest(ctx, p)
 	}
 	if r.o.capture != "" {
 		seconds := captureSeconds
