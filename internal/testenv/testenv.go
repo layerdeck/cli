@@ -5,6 +5,7 @@
 //   - points every variable the client reads to find a home, a config, a
 //     state folder, a runtime folder or a log at a fresh temp folder, and
 //     unsets the proxy variables and the ones a slicer or a service sets;
+//   - on Windows, gives the run a control pipe of its own ($LAYERDECK_PIPE);
 //   - makes netx's default dialer refuse every connection that does not
 //     stay on this machine (127.0.0.0/8, ::1, localhost, Unix sockets).
 //
@@ -18,6 +19,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -42,7 +44,7 @@ var Locations = map[string]string{
 // Cleared are unset: a developer's own settings, and what a slicer or a
 // service manager would set.
 var Cleared = []string{
-	"LAYERDECK_CONFIG", "LAYERDECK_SERVICE", "LAYERDECK_ACCESS_CODE", "LAYERDECK_LINK_WAIT",
+	"LAYERDECK_CONFIG", "LAYERDECK_SERVICE", "LAYERDECK_ACCESS_CODE", "LAYERDECK_LINK_WAIT", "LAYERDECK_PIPE",
 	"SLIC3R_PP_OUTPUT_NAME", "INVOCATION_ID", "XPC_SERVICE_NAME",
 	"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy",
 }
@@ -126,6 +128,15 @@ func run(m *testing.M) int {
 	}
 	for _, name := range Cleared {
 		if err := os.Unsetenv(name); err != nil {
+			fmt.Fprintln(os.Stderr, "testenv:", err)
+			return 1
+		}
+	}
+	if runtime.GOOS == "windows" {
+		// The control pipe's name is not a path, so no temp folder covers
+		// it: this run gets a pipe of its own, and a test never reaches a
+		// daemon the person runs.
+		if err := os.Setenv("LAYERDECK_PIPE", `\\.\pipe\layerdeck-test-`+filepath.Base(root)); err != nil {
 			fmt.Fprintln(os.Stderr, "testenv:", err)
 			return 1
 		}

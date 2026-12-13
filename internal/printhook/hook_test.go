@@ -1224,7 +1224,7 @@ func TestTheReasonIsBoundedAndHasNoCredentials(t *testing.T) {
 func TestARunningDaemonIsPokedAndSendsThePrint(t *testing.T) {
 	srv := newHookServer(t)
 	e := newHookEnv(t, &config.Config{Server: srv.url, Token: "tok"})
-	daemon := controltest.Start(t) // skipped on Windows, where the pipe is phase 2
+	daemon := controltest.Start(t) // the pipe on Windows
 	// The fake daemon drains the outbox on each poke, as the phase 2 daemon
 	// will, before it answers.
 	daemon.OnPoke(func() {

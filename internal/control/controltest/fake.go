@@ -5,7 +5,6 @@ package controltest
 
 import (
 	"context"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -66,13 +65,9 @@ func (f *FakeDaemon) SetStatus(s control.Status) {
 	f.mu.Unlock()
 }
 
-// Start serves the socket until the test ends. On Windows the pipe comes
-// with Task 2 of plan 2c-1; until then the test is skipped there.
+// Start serves the socket (the pipe on Windows) until the test ends.
 func Start(t testing.TB) *FakeDaemon {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the control pipe comes with the phase 2 daemon on Windows")
-	}
 	f := &FakeDaemon{Path: control.Path()}
 	srv, err := control.Listen(f.Path, "fake-daemon", f)
 	if err != nil {
