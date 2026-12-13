@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>LAYERDECK_SERVICE</key>
+		<string>1</string>
+	</dict>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>Label</key>
+	<string>app.layerdeck.layerdeck</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Users/a b/bin/layerdeck</string>
+		<string>run</string>
+		<string>--config</string>
+		<string>/Users/a b/cfg &amp; &lt;x&gt;.json</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardErrorPath</key>
+	<string>/Users/a b/Library/Logs/layerdeck.log</string>
+	<key>StandardOutPath</key>
+	<string>/Users/a b/Library/Logs/layerdeck.log</string>
+	<key>ThrottleInterval</key>
+	<integer>60</integer>
+</dict>
+</plist>

@@ -69,3 +69,16 @@ type Problem struct {
 	Summary string `json:"summary"`
 	Fix     string `json:"fix"`
 }
+
+// Service is the background service that runs the daemon: its manager
+// (systemd, launchd, task scheduler, or none here), its unit, whether it
+// is installed (a file Layerdeck wrote), managed (a file managed
+// elsewhere, such as by home-manager) or missing, and whether its manager
+// says it runs.
+type Service struct {
+	Manager string `json:"manager"`
+	Unit    string `json:"unit,omitempty"`
+	Path    string `json:"path,omitempty"`
+	State   string `json:"state"`
+	Running bool   `json:"running"`
+}
