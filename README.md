@@ -15,6 +15,7 @@ On its first run the binary copies the pyz's settings into
     layerdeck PATH.gcode            # the slicer hook
     layerdeck print PATH.gcode --dry-run
     layerdeck link
+    layerdeck unlink                # revoke the token, clear what this computer saved
     layerdeck run                   # the daemon, in the foreground
     layerdeck status [--json]
     layerdeck doctor [--offline]
@@ -60,7 +61,12 @@ changes one (`server`, `site`, `auto_update`, `update_channel`,
 `ams_preview`, `token_file`, and `printers.SERIAL.ip` and the like). A
 token or an access code is never given on the command line: use `link`,
 `token_file` or `access_code_file`. A read-only config is left alone; set
-prints the line to put in it.
+prints the line to put in it. `layerdeck unlink` revokes this computer's
+token on the server, removes it from the config (or the `token_file`),
+and clears the state folder: the saved items, the local history and the
+learned printer addresses. When the server cannot be reached it still
+unlinks here, and says the token stays valid on the server until you
+revoke it on the website (Workshop, Scripts).
 
 `layerdeck` with no command, in a terminal, is the status and settings
 screen, with five tabs. Overview is what `status` says, with each

@@ -33,6 +33,7 @@ const usage = `layerdeck — Layerdeck's client in one file.
     layerdeck print PATH.gcode --flush    # how much goes to purging, and how to cut it
     layerdeck print PATH.gcode --preview OUT.png   # write the plate preview, post nothing
     layerdeck link                        # link this computer to your account
+    layerdeck unlink                      # revoke its token and clear what it saved
     layerdeck run                         # the daemon: the website's Test button and saved items
     layerdeck status [--json]             # what the daemon does, and what is wrong with its fix
     layerdeck doctor [--offline]          # check the setup, changing nothing
@@ -59,7 +60,7 @@ var later = map[string]bool{
 // known is every first argument that names a command, never a G-code path.
 func known(name string) bool {
 	switch name {
-	case "help", "-h", "--help", "version", "--version", "link", "listen", "print", "outbox", "printers", "run", "status", "doctor", "service", "ams", "update", "verify", "logs", "config":
+	case "help", "-h", "--help", "version", "--version", "link", "listen", "print", "outbox", "printers", "run", "status", "doctor", "service", "ams", "update", "verify", "logs", "config", "unlink":
 		return true
 	}
 	return later[name]
@@ -155,6 +156,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runLogs(args[1:], stdout, stderr)
 	case command == "config":
 		return runConfig(args[1:], stdout, stderr)
+	case command == "unlink":
+		return runUnlink(context.Background(), args[1:], stdout, stderr)
 	}
 	// Any other first argument is a G-code path, or an option before one:
 	// the slicer's call.
