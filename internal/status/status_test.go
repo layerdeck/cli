@@ -18,6 +18,7 @@ import (
 	"github.com/layerdeck/cli/internal/netx"
 	"github.com/layerdeck/cli/internal/outbox"
 	"github.com/layerdeck/cli/internal/problem"
+	"github.com/layerdeck/cli/internal/service"
 	"github.com/layerdeck/cli/internal/state"
 )
 
@@ -154,5 +155,68 @@ func TestOfflineChangesNothingWhenOnlyPythonsConfigIsThere(t *testing.T) {
 		if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("status made %s (%v)", dir, err)
 		}
+	}
+}
+
+func withService(o Options, svc control.Service) Options {
+	o.Service = func(context.Context) control.Service { return svc }
+	o.Log = "/opt/ld/layerdeck_print.log"
+	return o
+}
+
+func TestWithNoDaemonTheServiceNamesTheFix(t *testing.T) {
+	ownConfig(t, config.Config{Token: "tok"})
+	for _, c := range []struct {
+		svc control.Service
+		id  string
+	}{
+		{service.NoneStatus(), problem.DaemonNotRunning},
+		{control.Service{Manager: "systemd", Unit: "layerdeck.service", State: "missing"}, problem.ServiceMissing},
+		{control.Service{Manager: "systemd", Unit: "layerdeck.service", State: "installed", Path: "/u/layerdeck.service"}, problem.ServiceStopped},
+	} {
+		st := Collect(context.Background(), withService(options(t), c.svc))
+		if ids(st) != c.id || st.Service != c.svc {
+			t.Errorf("%+v: problems %q, service %+v", c.svc, ids(st), st.Service)
+		}
+	}
+	// Without a service function, none is assumed: the fix is run.
+	if st := Collect(context.Background(), options(t)); st.Service != service.NoneStatus() || ids(st) != problem.DaemonNotRunning {
+		t.Errorf("no function: %+v %q", st.Service, ids(st))
+	}
+}
+
+func TestARunningDaemonsReportCarriesTheService(t *testing.T) {
+	ownConfig(t, config.Config{})
+	fake := controltest.Start(t)
+	fake.SetStatus(control.Status{Daemon: control.Running, RunID: "r1", Config: problem.ConfigFile(), StateDir: state.Dir()})
+	svc := control.Service{Manager: "launchd", Unit: "app.layerdeck.layerdeck", State: "installed", Running: true}
+	st := Collect(context.Background(), withService(options(t), svc))
+	if st.Service != svc || ids(st) != "" {
+		t.Errorf("service %+v, problems %q", st.Service, ids(st))
+	}
+	raw, err := json.Marshal(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"service":{"manager":"launchd","unit":"app.layerdeck.layerdeck","state":"installed","running":true}`) {
+		t.Errorf("json %s", raw)
+	}
+}
+
+func TestServiceText(t *testing.T) {
+	for svc, want := range map[control.Service]string{
+		service.NoneStatus(): "no service manager on this computer",
+		{Manager: "systemd", Unit: "layerdeck.service", State: "missing"}:                  "not installed (systemd)",
+		{Manager: "systemd", Unit: "layerdeck.service", State: "installed", Running: true}: "layerdeck.service (systemd), running",
+		{Manager: "systemd", Unit: "layerdeck.service", State: "managed"}:                  "layerdeck.service (systemd, managed outside Layerdeck), not running",
+		{Manager: "task scheduler", Unit: "Layerdeck", State: "installed"}:                 "Layerdeck (task scheduler), not running",
+	} {
+		if got := ServiceText(svc); got != want {
+			t.Errorf("ServiceText(%+v) = %q, want %q", svc, got, want)
+		}
+	}
+	st := control.Status{Daemon: control.NotRunning, Service: control.Service{Manager: "systemd", Unit: "layerdeck.service", State: "installed", Path: "/u/layerdeck.service"}}
+	if got := Text(st); !strings.Contains(got, "Daemon    not running\nService   layerdeck.service (systemd), not running; /u/layerdeck.service\n") {
+		t.Errorf("text:\n%s", got)
 	}
 }

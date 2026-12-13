@@ -26,6 +26,7 @@ import (
 	"github.com/layerdeck/cli/internal/netx"
 	"github.com/layerdeck/cli/internal/outbox"
 	"github.com/layerdeck/cli/internal/problem"
+	"github.com/layerdeck/cli/internal/service"
 	"github.com/layerdeck/cli/internal/state"
 	"github.com/layerdeck/cli/internal/style"
 )
@@ -467,6 +468,60 @@ func TestDoctorNamesAFixForEachListenerState(t *testing.T) {
 	for _, part := range []string{listen.StateNotLinked, listen.StateTokenRejected} {
 		if got := listenerFix(part); got != "" {
 			t.Errorf("%s's detail names its fix: %q", part, got)
+		}
+	}
+}
+
+func TestDoctorChecksTheServiceAndTakesTheDaemonsFixFromIt(t *testing.T) {
+	ownConfig(t, config.Config{})
+	o := options(t)
+	o.Log = "/opt/ld/layerdeck_print.log"
+	set := func(svc control.Service) { o.Service = func(context.Context) control.Service { return svc } }
+
+	set(control.Service{Manager: "systemd", Unit: "layerdeck.service", State: "missing"})
+	checks := Run(context.Background(), o)
+	if c, ok := find(checks, "service", Note); !ok || c.Fix != "" || !strings.Contains(c.Detail, "not installed") {
+		t.Errorf("missing: %+v", checks)
+	}
+	if c, ok := find(checks, "daemon", Warn); !ok || c.Fix != hint.Command("service", "install") {
+		t.Errorf("daemon: %+v", c)
+	}
+
+	set(control.Service{Manager: "systemd", Unit: "layerdeck.service", State: "installed", Path: "/u/layerdeck.service"})
+	checks = Run(context.Background(), o)
+	if c, ok := find(checks, "service", Warn); !ok || c.Detail != "layerdeck.service (systemd), not running; /u/layerdeck.service" {
+		t.Errorf("stopped: %+v", checks)
+	}
+	if c, ok := find(checks, "daemon", Warn); !ok || !strings.Contains(c.Fix, hint.Command("service", "restart")) || !strings.Contains(c.Fix, "see why in /opt/ld/layerdeck_print.log") {
+		t.Errorf("daemon: %+v", c)
+	}
+
+	set(service.NoneStatus())
+	checks = Run(context.Background(), o)
+	if _, ok := find(checks, "service", Note); !ok {
+		t.Errorf("none: %+v", checks)
+	}
+	if c, ok := find(checks, "daemon", Warn); !ok || c.Fix != hint.Command("run") {
+		t.Errorf("daemon: %+v", c)
+	}
+
+	// A daemon started by hand, with no service: install is the fix.
+	fake := controltest.Start(t)
+	fake.SetStatus(control.Status{Daemon: control.Running, Config: problem.ConfigFile(), StateDir: state.Dir(),
+		Listener: control.Part{Name: "listener", State: listen.StateConnected}})
+	set(control.Service{Manager: "launchd", Unit: "app.layerdeck.layerdeck", State: "missing"})
+	checks = Run(context.Background(), o)
+	if c, ok := find(checks, "service", Note); !ok || c.Fix != "run it in the background with: "+hint.Command("service", "install") {
+		t.Errorf("by hand: %+v", checks)
+	}
+	set(control.Service{Manager: "launchd", Unit: "app.layerdeck.layerdeck", State: "managed", Running: true, Path: "/p.plist"})
+	checks = Run(context.Background(), o)
+	if c, ok := find(checks, "service", OK); !ok || c.Detail != "app.layerdeck.layerdeck (launchd, managed outside Layerdeck), running; /p.plist" {
+		t.Errorf("running: %+v", checks)
+	}
+	for _, c := range checks {
+		if c.Name == "service" && c.Level != OK {
+			t.Errorf("a second service check: %+v", c)
 		}
 	}
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/layerdeck/cli/internal/netx"
 	"github.com/layerdeck/cli/internal/outbox"
 	"github.com/layerdeck/cli/internal/problem"
+	"github.com/layerdeck/cli/internal/service"
 	"github.com/layerdeck/cli/internal/state"
 )
 
@@ -29,24 +30,43 @@ type Options struct {
 	Store   *outbox.Store
 	Version string        // this binary's version, for the report with no daemon
 	Timeout time.Duration // control.CallTimeout when 0
+	// Service is the background service that runs the daemon on this
+	// computer, as its manager reports it; nil is none.
+	Service func(context.Context) control.Service
+	Log     string // the daemon's log, named in a fix
+}
+
+// ServiceOf is o.Service's answer, or the service.None one.
+func ServiceOf(ctx context.Context, f func(context.Context) control.Service) control.Service {
+	if f == nil {
+		return service.NoneStatus()
+	}
+	return f(ctx)
 }
 
 // Collect is the daemon's report, with a Problem added when it reads
 // another config or keeps another state folder than this process; or,
-// when no daemon answers, Offline's. Printers and Problems are never nil,
+// when no daemon answers, Offline's, with the service's fix. Either way
+// with the service as this computer's manager reports it. Printers and Problems are never nil,
 // so the JSON shows them as arrays.
 func Collect(ctx context.Context, o Options) control.Status {
 	timeout := o.Timeout
 	if timeout == 0 {
 		timeout = control.CallTimeout
 	}
+	svc := ServiceOf(ctx, o.Service)
 	st, err := control.GetStatus(ctx, o.Dial, o.Socket, timeout)
 	switch {
 	case errors.Is(err, control.ErrNoDaemon):
-		return Offline(o, problem.NoDaemon())
+		st = Offline(o, problem.NotRunning(svc, o.Log))
+		st.Service = svc
+		return st
 	case err != nil:
-		return Offline(o, problem.NoAnswer(err))
+		st = Offline(o, problem.NoAnswer(err))
+		st.Service = svc
+		return st
 	}
+	st.Service = svc
 	if st.Printers == nil {
 		st.Printers = []control.Part{}
 	}
@@ -119,6 +139,13 @@ func Text(st control.Status) string {
 	} else {
 		row("Daemon", "not running")
 	}
+	if st.Service.Manager != "" {
+		text := ServiceText(st.Service)
+		if st.Service.Path != "" {
+			text += "; " + st.Service.Path
+		}
+		row("Service", text)
+	}
 	row("Server", fmt.Sprintf("%s (token %s)", st.Server, st.Token))
 	row("Config", st.Config)
 	row("Listener", partText(st.Listener, false))
@@ -145,6 +172,26 @@ func Text(st control.Status) string {
 		row("", "  fix: "+p.Fix)
 	}
 	return b.String()
+}
+
+// ServiceText is the service in a few words: its unit, its manager, and
+// whether it is installed, managed elsewhere, and running.
+func ServiceText(svc control.Service) string {
+	switch {
+	case svc.Manager == service.None:
+		return "no service manager on this computer"
+	case svc.State == service.Missing:
+		return "not installed (" + svc.Manager + ")"
+	}
+	text := svc.Unit + " (" + svc.Manager
+	if svc.State == service.Managed {
+		text += ", managed outside Layerdeck"
+	}
+	text += ")"
+	if svc.Running {
+		return text + ", running"
+	}
+	return text + ", not running"
 }
 
 func partText(p control.Part, named bool) string {

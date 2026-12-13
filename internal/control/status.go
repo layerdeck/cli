@@ -36,6 +36,7 @@ type Status struct {
 	Config    string       `json:"config"`
 	StateDir  string       `json:"state_dir"`
 	Socket    string       `json:"socket"`
+	Service   Service      `json:"service"`
 	Server    string       `json:"server"`
 	Token     Presence     `json:"token"`
 	Listener  Part         `json:"listener"`

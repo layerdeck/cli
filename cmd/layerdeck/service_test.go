@@ -127,3 +127,26 @@ func TestAskYesNoTakesTheDefaultOnAnEmptyAnswer(t *testing.T) {
 		}
 	}
 }
+
+func TestStatusAndDoctorShowTheService(t *testing.T) {
+	cfg, _ := isolate(t)
+	fake := fakeServices(t, "linux")
+	var out, errOut bytes.Buffer
+	if code := run([]string{"--config", cfg, "status", "--json"}, &out, &errOut); code != 1 {
+		t.Fatalf("exit %d, stderr %q", code, errOut.String())
+	}
+	if !strings.Contains(out.String(), `"service": {`) || !strings.Contains(out.String(), `"manager": "systemd"`) ||
+		!strings.Contains(out.String(), `"id": "service_missing"`) {
+		t.Errorf("status:\n%s", out.String())
+	}
+	if !strings.Contains(strings.Join(fake.Calls(), "\n"), "systemctl --user is-active layerdeck.service") {
+		t.Errorf("calls %q", fake.Calls())
+	}
+	out.Reset()
+	if code := run([]string{"--config", cfg, "doctor", "--offline"}, &out, &errOut); code != 1 {
+		t.Fatalf("doctor exit %d", code)
+	}
+	if !strings.Contains(out.String(), "service   not installed") || !strings.Contains(out.String(), "config.v2.json service install\n") {
+		t.Errorf("doctor:\n%s", out.String())
+	}
+}

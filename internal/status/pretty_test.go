@@ -55,3 +55,16 @@ func TestPrettyColoursByState(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestPrettyShowsTheService(t *testing.T) {
+	st := control.Status{Daemon: control.Running, Token: control.Set,
+		Service: control.Service{Manager: "systemd", Unit: "layerdeck.service", State: "installed", Running: true, Path: "/u/layerdeck.service"}}
+	got := Pretty(st, time.Now(), style.Terminal(false))
+	if !strings.Contains(got, "● Service   layerdeck.service (systemd), running  /u/layerdeck.service\n") {
+		t.Errorf("got\n%s", got)
+	}
+	st.Service = control.Service{}
+	if got := Pretty(st, time.Now(), style.Terminal(false)); strings.Contains(got, "Service") {
+		t.Errorf("a report without a service shows one:\n%s", got)
+	}
+}

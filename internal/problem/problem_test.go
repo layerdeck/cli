@@ -155,3 +155,32 @@ func TestFoldersNamesBoth(t *testing.T) {
 		}
 	}
 }
+
+func TestNotRunningNamesTheFixForThisComputersService(t *testing.T) {
+	defer hint.SetProgram("/opt/layerdeck/layerdeck")()
+	const log = "/opt/layerdeck/layerdeck_print.log"
+	for _, c := range []struct {
+		svc      control.Service
+		id, fix  string
+		inReason string
+	}{
+		{control.Service{}, DaemonNotRunning, "/opt/layerdeck/layerdeck run", "not running"},
+		{control.Service{Manager: "none", State: "missing"}, DaemonNotRunning, "/opt/layerdeck/layerdeck run", "not running"},
+		{control.Service{Manager: "systemd", Unit: "layerdeck.service", State: "missing"}, ServiceMissing,
+			"/opt/layerdeck/layerdeck service install", "no service starts it"},
+		{control.Service{Manager: "systemd", Unit: "layerdeck.service", State: "installed"}, ServiceStopped,
+			"start it with: /opt/layerdeck/layerdeck service restart; if it stops again, see why in " + log, "layerdeck.service is installed"},
+		{control.Service{Manager: "launchd", Unit: "app.layerdeck.layerdeck", State: "managed"}, ServiceStopped,
+			"/opt/layerdeck/layerdeck service restart", "app.layerdeck.layerdeck is installed"},
+		{control.Service{Manager: "systemd", Unit: "layerdeck.service", State: "installed", Running: true}, DaemonNotRunning,
+			"check again with: /opt/layerdeck/layerdeck status", "runs, but no daemon answers"},
+	} {
+		p := NotRunning(c.svc, log)
+		if p.ID != c.id || !strings.Contains(p.Fix, c.fix) || !strings.Contains(p.Summary, c.inReason) {
+			t.Errorf("%+v: %+v", c.svc, p)
+		}
+	}
+	if p := NotRunning(control.Service{Manager: "systemd", State: "installed"}, ""); strings.Contains(p.Fix, "see why") {
+		t.Errorf("no log, but %q", p.Fix)
+	}
+}

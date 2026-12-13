@@ -10,8 +10,10 @@ import (
 	"os/user"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/layerdeck/cli/internal/config"
+	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/hint"
 	"github.com/layerdeck/cli/internal/launch"
 	"github.com/layerdeck/cli/internal/problem"
@@ -98,6 +100,21 @@ func askYesNo(in *bufio.Reader, out io.Writer) func(string, bool) bool {
 // serviceManager is this computer's service manager, or nil.
 func serviceManager(stdout, stderr io.Writer) service.Manager {
 	return service.For(serviceGOOS, serviceEnv(stdout, stderr))
+}
+
+// serviceStatusTimeout bounds the service manager's answer for status
+// and doctor.
+const serviceStatusTimeout = 5 * time.Second
+
+// serviceStatus is the service as this computer's manager reports it.
+func serviceStatus(ctx context.Context) control.Service {
+	m := service.For(serviceGOOS, serviceEnv(io.Discard, io.Discard))
+	if m == nil {
+		return service.NoneStatus()
+	}
+	ctx, cancel := context.WithTimeout(ctx, serviceStatusTimeout)
+	defer cancel()
+	return m.Status(ctx)
 }
 
 // runService is layerdeck service install|uninstall|restart.

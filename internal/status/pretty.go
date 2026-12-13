@@ -37,6 +37,13 @@ func Pretty(st control.Status, now time.Time, s style.Style) string {
 	} else {
 		row(style.Bad, "Daemon", s.Red("not running"))
 	}
+	if svc := st.Service; svc.Manager != "" {
+		level := style.Warn
+		if svc.Running {
+			level = style.Good
+		}
+		row(level, "Service", s.Tone(level, ServiceText(svc)), style.Home(svc.Path))
+	}
 
 	tokenLevel, token := style.Good, "token set"
 	if st.Token != control.Set {

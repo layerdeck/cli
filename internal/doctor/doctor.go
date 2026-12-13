@@ -23,6 +23,7 @@ import (
 	"github.com/layerdeck/cli/internal/netx"
 	"github.com/layerdeck/cli/internal/outbox"
 	"github.com/layerdeck/cli/internal/problem"
+	"github.com/layerdeck/cli/internal/service"
 	"github.com/layerdeck/cli/internal/state"
 	"github.com/layerdeck/cli/internal/status"
 	"github.com/layerdeck/cli/internal/style"
@@ -54,6 +55,10 @@ type Options struct {
 	Socket  string
 	Store   *outbox.Store
 	Offline bool // do not ask the server about the token
+	// Service is the background service that runs the daemon on this
+	// computer, as its manager reports it; nil is none.
+	Service func(context.Context) control.Service
+	Log     string // the daemon's log, named in a fix
 }
 
 // Run makes every check, in the order a person fixes things.
@@ -67,8 +72,10 @@ func Run(ctx context.Context, o Options) []Check {
 	out = append(out, serverCheck(server, cfgErr))
 	usable := cfgErr == nil && token != "" && api.CheckServer(server) == nil
 	out = append(out, tokenCheck(ctx, o, server, token, usable))
+	svc := status.ServiceOf(ctx, o.Service)
 	st, err := control.GetStatus(ctx, o.Dial, o.Socket, control.CallTimeout)
-	out = append(out, daemonChecks(st, err)...)
+	out = append(out, serviceCheck(svc, err == nil))
+	out = append(out, daemonChecks(st, err, svc, o.Log)...)
 	return append(out, outboxCheck(o.Store))
 }
 
@@ -172,10 +179,31 @@ var checkedHere = map[string]bool{
 	problem.OtherFolders:     true,
 }
 
-func daemonChecks(st control.Status, err error) []Check {
+// serviceCheck is the background service. With no daemon running, the
+// daemon check carries the fix, so this one says only what is there.
+func serviceCheck(svc control.Service, daemonRuns bool) Check {
+	c := Check{Name: "service", Level: OK, Detail: status.ServiceText(svc)}
+	if svc.Path != "" {
+		c.Detail += "; " + svc.Path
+	}
+	switch {
+	case svc.Manager == service.None:
+		c.Level, c.Detail = Note, "no service manager on this computer, so the daemon runs only while it is started by hand or by your own supervisor"
+	case svc.State == service.Missing:
+		c.Level, c.Detail = Note, "not installed, so the daemon does not start by itself at login"
+		if daemonRuns {
+			c.Fix = "run it in the background with: " + hint.Command("service", "install")
+		}
+	case !svc.Running:
+		c.Level = Warn
+	}
+	return c
+}
+
+func daemonChecks(st control.Status, err error, svc control.Service, log string) []Check {
 	switch {
 	case errors.Is(err, control.ErrNoDaemon):
-		p := problem.NoDaemon()
+		p := problem.NotRunning(svc, log)
 		return []Check{{Name: "daemon", Level: Warn, Detail: p.Summary, Fix: p.Fix}}
 	case err != nil:
 		p := problem.NoAnswer(err)

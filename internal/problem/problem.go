@@ -12,6 +12,7 @@ import (
 	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/hint"
+	"github.com/layerdeck/cli/internal/service"
 )
 
 const (
@@ -23,6 +24,8 @@ const (
 	DaemonNotRunning   = "daemon_not_running"
 	DaemonNotAnswering = "daemon_not_answering"
 	OtherFolders       = "other_folders"
+	ServiceMissing     = "service_missing"
+	ServiceStopped     = "service_stopped"
 )
 
 // ConfigFile is the config's path, absolute when it can be made so.
@@ -85,12 +88,43 @@ func Full(waiting, max int) control.Problem {
 		Fix:     "let this computer reach the server; see what waits with: " + hint.Command("outbox")}
 }
 
-// NoDaemon: nothing serves the control socket. Plan 2c-2 changes the fix
-// to installing the service.
+// NoDaemon: nothing serves the control socket, and no service manager
+// here could start it.
 func NoDaemon() control.Problem {
 	return control.Problem{ID: DaemonNotRunning,
 		Summary: "the Layerdeck daemon is not running: nothing answers the website's Test button, and saved items go out only when the next slice sends them",
 		Fix:     hint.Command("run")}
+}
+
+// notRunning is what a daemon that is not running leaves undone.
+const notRunning = "nothing answers the website's Test button, and saved items go out only when the next slice sends them"
+
+// NotRunning: nothing serves the control socket. The fix depends on the
+// service (control.Service): with no service manager, run the daemon by
+// hand (NoDaemon); with no unit, install the service; with a unit,
+// start it, and see why it stopped in log (the daemon's log file).
+func NotRunning(svc control.Service, log string) control.Problem {
+	why := ""
+	if log != "" {
+		why = "; if it stops again, see why in " + log
+	}
+	switch {
+	case svc.Manager == "" || svc.Manager == service.None:
+		return NoDaemon()
+	case svc.State == service.Missing:
+		return control.Problem{ID: ServiceMissing,
+			Summary: "the Layerdeck daemon is not running, and no service starts it: " + notRunning,
+			Fix:     hint.Command("service", "install")}
+	case svc.Running:
+		// The unit runs, but its daemon does not answer here: it is still
+		// starting, or it serves another socket (another runtime folder).
+		return control.Problem{ID: DaemonNotRunning,
+			Summary: fmt.Sprintf("the Layerdeck service %s runs, but no daemon answers on this computer's control socket: it is still starting, or it runs with another runtime folder", svc.Unit),
+			Fix:     "wait a few seconds and check again with: " + hint.Command("status") + "; if it stays so, restart it with: " + hint.Command("service", "restart") + why}
+	}
+	return control.Problem{ID: ServiceStopped,
+		Summary: fmt.Sprintf("the Layerdeck service %s is installed, but its daemon is not running: %s", svc.Unit, notRunning),
+		Fix:     "start it with: " + hint.Command("service", "restart") + why}
 }
 
 // NoAnswer: something holds the control socket but did not answer.
