@@ -30,6 +30,9 @@ type systemdManager struct{ env Env }
 func (m *systemdManager) Name() string { return Systemd }
 func (m *systemdManager) Unit() string { return SystemdUnit }
 
+// systemdSystemWho is who manages a unit in a system-wide folder.
+const systemdSystemWho = "the system's own configuration: NixOS, or a system package"
+
 // SystemdDirs is systemd_user_dirs: ~/.config/systemd/user, then
 // $XDG_DATA_HOME/systemd/user (else ~/.local/share/systemd/user), which
 // takes the unit when the first cannot be written.
@@ -41,29 +44,101 @@ func SystemdDirs(env Env) []string {
 	return []string{filepath.Join(env.Home, ".config", "systemd", "user"), filepath.Join(data, "systemd", "user")}
 }
 
-// path is where the unit is: the first folder that holds it, as systemd
-// looks, else the first folder.
-func (m *systemdManager) path() string {
-	dirs := SystemdDirs(m.env)
-	for _, d := range dirs {
-		if p := filepath.Join(d, SystemdUnit); exists(p) {
+// unitDir is a folder systemd reads user units from.
+type unitDir struct {
+	path   string
+	system bool // system-wide: what is there is configured outside Layerdeck
+}
+
+// systemdLookup is the user unit search path, in systemd's order
+// (systemd.unit(5)), less the runtime folders systemd fills itself: the
+// two SystemdDirs, each followed by the system-wide folders it comes
+// before.
+func systemdLookup(env Env) []unitDir {
+	user := SystemdDirs(env)
+	dirs := []unitDir{{path: user[0]}}
+	system := func(paths ...string) {
+		for _, p := range paths {
+			dirs = append(dirs, unitDir{path: env.inRoot(p), system: true})
+		}
+	}
+	system(xdgDirs(env, "XDG_CONFIG_DIRS", "/etc/xdg")...)
+	system("/etc/systemd/user", "/run/systemd/user")
+	dirs = append(dirs, unitDir{path: user[1]})
+	system(xdgDirs(env, "XDG_DATA_DIRS", "/usr/local/share:/usr/share")...)
+	system("/usr/local/lib/systemd/user", "/usr/lib/systemd/user")
+	return dirs
+}
+
+// xdgDirs is each absolute folder in the list $name (else fallback), with
+// systemd/user added.
+func xdgDirs(env Env, name, fallback string) []string {
+	list := env.getenv(name)
+	if list == "" {
+		list = fallback
+	}
+	var out []string
+	for _, d := range strings.Split(list, ":") {
+		if strings.HasPrefix(d, "/") {
+			out = append(out, filepath.Join(d, "systemd", "user"))
+		}
+	}
+	return out
+}
+
+// find is where systemd takes the unit from: the first folder that holds
+// it. Empty when none does.
+func (m *systemdManager) find() unitDir {
+	for _, d := range systemdLookup(m.env) {
+		if p := filepath.Join(d.path, SystemdUnit); exists(p) {
+			return unitDir{path: p, system: d.system}
+		}
+	}
+	return unitDir{}
+}
+
+// systemUnit is the unit in the first system-wide folder that holds one,
+// else "".
+func (m *systemdManager) systemUnit() string {
+	for _, d := range systemdLookup(m.env) {
+		if p := filepath.Join(d.path, SystemdUnit); d.system && exists(p) {
 			return p
 		}
 	}
-	return filepath.Join(dirs[0], SystemdUnit)
+	return ""
+}
+
+// managed is whether the unit found is configured outside Layerdeck.
+func (u unitDir) managed() bool { return u.system || ManagedElsewhere(u.path) }
+
+func (u unitDir) who() string {
+	if u.system {
+		return systemdSystemWho
+	}
+	return systemdWho
 }
 
 var unsafeSystemd = regexp.MustCompile(`[\s"'\\;]`)
 
-// SystemdArg is _systemd_arg: one word of an ExecStart or Environment
-// line, its specifiers and variables escaped, in double quotes when it
+// SystemdArg is _systemd_arg: one word of an ExecStart line, its
+// specifiers (%) and variables ($) escaped, in double quotes when it
 // holds white space, a quote, a backslash or a semicolon, or nothing.
 func SystemdArg(arg string) string {
-	escaped := strings.NewReplacer("%", "%%", "$", "$$").Replace(arg)
-	if escaped == "" || unsafeSystemd.MatchString(escaped) {
-		escaped = `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(escaped) + `"`
+	return systemdQuote(strings.NewReplacer("%", "%%", "$", "$$").Replace(arg))
+}
+
+// SystemdEnv is one assignment of an Environment line. systemd expands
+// specifiers there but no variables, so % is doubled and $ stays as it
+// is; quoted as SystemdArg quotes.
+func SystemdEnv(assignment string) string {
+	return systemdQuote(strings.ReplaceAll(assignment, "%", "%%"))
+}
+
+func systemdQuote(word string) string {
+	if word == "" || unsafeSystemd.MatchString(word) {
+		return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(word) + `"`
 	}
-	return escaped
+	return word
 }
 
 func (m *systemdManager) execStart() string {
@@ -81,7 +156,7 @@ func (m *systemdManager) execStart() string {
 func (m *systemdManager) environment() []string {
 	lines := []string{"Environment=LAYERDECK_SERVICE=1"}
 	if x := m.env.getenv("XDG_STATE_HOME"); x != "" && filepath.IsAbs(x) {
-		lines = append(lines, "Environment="+SystemdArg("XDG_STATE_HOME="+x))
+		lines = append(lines, "Environment="+SystemdEnv("XDG_STATE_HOME="+x))
 	}
 	return lines
 }
@@ -124,12 +199,24 @@ func (m *systemdManager) session(ctx context.Context) error {
 }
 
 func (m *systemdManager) Install(ctx context.Context, o InstallOptions) error {
+	if err := m.env.refuseRoot("install"); err != nil {
+		return err
+	}
 	if err := m.session(ctx); err != nil {
 		return err
 	}
-	path := m.path()
-	if ManagedElsewhere(path) {
-		return m.installManaged(ctx, path, o)
+	found := m.find()
+	if found.path != "" && found.managed() {
+		return m.installManaged(ctx, found, o)
+	}
+	if sys := m.systemUnit(); sys != "" {
+		// found is Layerdeck's own copy, which overrides that one.
+		return fmt.Errorf("%s is configured outside Layerdeck (%s) at %s, and Layerdeck's own copy %s overrides it; remove that copy with: %s, then run: %s",
+			SystemdUnit, systemdSystemWho, sys, found.path, hint.Command("service", "uninstall"), hint.Command("service", "install"))
+	}
+	path := found.path
+	if path == "" {
+		path = filepath.Join(SystemdDirs(m.env)[0], SystemdUnit)
 	}
 	written, err := m.write(path)
 	if err != nil {
@@ -140,7 +227,11 @@ func (m *systemdManager) Install(ctx context.Context, o InstallOptions) error {
 		fmt.Fprintf(m.env.Stdout, "%s cannot be written, so the unit went to %s, where systemd also looks\n", filepath.Dir(path), written)
 	}
 	fmt.Fprintf(m.env.Stdout, "wrote %s\n", written)
-	steps := [][]string{{"daemon-reload"}, {"enable", SystemdUnit}}
+	enable := m.canEnable(written)
+	steps := [][]string{{"daemon-reload"}}
+	if enable {
+		steps = append(steps, []string{"enable", SystemdUnit})
+	}
 	if !o.NoStart {
 		// restart, not enable --now: a unit that runs already would keep
 		// its old definition.
@@ -151,13 +242,46 @@ func (m *systemdManager) Install(ctx context.Context, o InstallOptions) error {
 			return failed("set up "+SystemdUnit, err, m.logFix())
 		}
 	}
-	if o.NoStart {
-		fmt.Fprintf(m.env.Stdout, "%s starts at your next login\n", SystemdUnit)
-	} else {
+	switch {
+	case !o.NoStart:
 		fmt.Fprintf(m.env.Stdout, "started %s\n", SystemdUnit)
+	case enable:
+		fmt.Fprintf(m.env.Stdout, "%s starts at your next login\n", SystemdUnit)
+	}
+	if !enable {
+		m.notAtLogin(written, o.NoStart)
 	}
 	m.offerLinger(ctx, !o.NoStart, o.Linger)
 	return nil
+}
+
+// canEnable is whether `systemctl --user enable` can work: it makes the
+// unit's login link in ~/.config/systemd/user/default.target.wants, so
+// that folder must be one this user can write, whichever folder holds
+// the unit.
+func (m *systemdManager) canEnable(unit string) bool {
+	dir := SystemdDirs(m.env)[0]
+	if filepath.Dir(unit) == dir {
+		return true
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return false
+	}
+	return writable(dir) == nil
+}
+
+// notAtLogin says that the unit, in the data folder, does not start at
+// login, and how to make it.
+func (m *systemdManager) notAtLogin(unit string, noStart bool) {
+	dir := SystemdDirs(m.env)[0]
+	now := "It runs now, but it"
+	if noStart {
+		now = "It"
+	}
+	fmt.Fprintf(m.env.Stderr, "%s will not start at login by itself: `systemctl --user enable` makes its login link in %s, which this user cannot write, so Layerdeck did not run it. %s starts only with: %s\n"+
+		"That folder is read-only when home-manager manages it. To start it at login, add this line to your home-manager config and switch:\n"+
+		"  xdg.configFile.\"systemd/user/default.target.wants/%s\".source = config.lib.file.mkOutOfStoreSymlink %q;\n",
+		SystemdUnit, dir, now, hint.Command("service", "restart"), SystemdUnit, unit)
 }
 
 // logFix is where to see why the unit failed.
@@ -187,46 +311,41 @@ func (m *systemdManager) write(path string) (string, error) {
 
 // installManaged leaves a unit managed elsewhere as it is, says what to
 // put in it, and restarts it when it runs this program.
-func (m *systemdManager) installManaged(ctx context.Context, path string, o InstallOptions) error {
+func (m *systemdManager) installManaged(ctx context.Context, unit unitDir, o InstallOptions) error {
 	fmt.Fprintf(m.env.Stderr, "%s is managed outside Layerdeck (%s): %s%s. Layerdeck will not replace it. To run this layerdeck, give it these lines where it is configured:\n  %s\n",
-		SystemdUnit, systemdWho, path, linkTarget(path), strings.Join(append([]string{m.execStart()}, m.environment()...), "\n  "))
+		SystemdUnit, unit.who(), unit.path, linkTarget(unit.path), strings.Join(append([]string{m.execStart()}, m.environment()...), "\n  "))
 	if o.NoStart {
 		return nil
 	}
-	if !RunsProgram(m.unitArgv(ctx, path), m.env.Program) {
-		return notRunning(SystemdUnit, path, m.env.Program)
+	if !m.runsProgram(ctx, unit.path) {
+		return notRunning(SystemdUnit, unit.path, m.env.Program)
 	}
-	if err := m.restartManaged(ctx, "restart"); err != nil {
-		return err
+	if _, err := m.systemctl(ctx, "daemon-reload"); err != nil {
+		return failed("reload the systemd user units", err, m.logFix())
+	}
+	if _, err := m.systemctl(ctx, "restart", SystemdUnit); err != nil {
+		return failed("restart "+SystemdUnit, err, m.logFix())
 	}
 	fmt.Fprintf(m.env.Stdout, "restarted %s, which runs %s\n", SystemdUnit, m.env.Program)
 	m.offerLinger(ctx, true, o.Linger)
 	return nil
 }
 
-func (m *systemdManager) restartManaged(ctx context.Context, how ...string) error {
-	if _, err := m.systemctl(ctx, "daemon-reload"); err != nil {
-		return failed("reload the systemd user units", err, m.logFix())
-	}
-	if _, err := m.systemctl(ctx, append(how, SystemdUnit)...); err != nil {
-		return failed("restart "+SystemdUnit, err, m.logFix())
-	}
-	return nil
-}
-
-// unitArgv is what the unit runs: systemd's own view of it, or, when it
-// is not loaded yet, its file's ExecStart with %h expanded.
-func (m *systemdManager) unitArgv(ctx context.Context, path string) []string {
+// runsProgram is whether the unit runs this program: as systemd sees it,
+// or, when that does not show it (the unit is not loaded yet, or a word
+// of its argv[] holds a space), as its file's ExecStart says, %h
+// expanded.
+func (m *systemdManager) runsProgram(ctx context.Context, path string) bool {
 	if out, err := m.systemctl(ctx, "show", "-p", "ExecStart", "--value", SystemdUnit); err == nil {
-		if argv := ExecStartArgv(out); len(argv) > 0 {
-			return argv
+		if RunsProgram(ExecStartArgv(out), m.env.Program) {
+			return true
 		}
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil
+		return false
 	}
-	return ExecStartArgv(strings.ReplaceAll(string(raw), "%h", m.env.Home))
+	return RunsProgram(ExecStartArgv(strings.ReplaceAll(string(raw), "%h", m.env.Home)), m.env.Program)
 }
 
 // offerLinger is _offer_linger: a user service stops when its user logs
@@ -255,14 +374,18 @@ func (m *systemdManager) offerLinger(ctx context.Context, started, linger bool) 
 }
 
 func (m *systemdManager) Uninstall(ctx context.Context) error {
-	path := m.path()
-	if !exists(path) {
+	if err := m.env.refuseRoot("uninstall"); err != nil {
+		return err
+	}
+	found := m.find()
+	switch {
+	case found.path == "":
 		fmt.Fprintf(m.env.Stdout, "%s is not installed; nothing to remove\n", SystemdUnit)
 		return nil
+	case found.managed():
+		return refuseDelete(SystemdUnit, found.who(), found.path)
 	}
-	if ManagedElsewhere(path) {
-		return refuseDelete(SystemdUnit, systemdWho, path)
-	}
+	path := found.path
 	if _, err := m.systemctl(ctx, "disable", "--now", SystemdUnit); err != nil {
 		return failed("stop "+SystemdUnit, err, "the unit file "+path+" is left in place; once the service is stopped, delete it by hand")
 	}
@@ -273,39 +396,68 @@ func (m *systemdManager) Uninstall(ctx context.Context) error {
 	// failure here changes nothing.
 	_, _ = m.systemctl(ctx, "daemon-reload")
 	fmt.Fprintf(m.env.Stdout, "removed %s\n", path)
+	if sys := m.systemUnit(); sys != "" {
+		fmt.Fprintf(m.env.Stdout, "%s is still configured outside Layerdeck (%s) at %s; remove it there\n", SystemdUnit, systemdSystemWho, sys)
+	}
 	return nil
 }
 
+// Restart restarts the unit, and starts it when it is stopped or failed:
+// try-restart would leave those as they are. It queues the job and does
+// not wait for it (--no-block); status shows how the start went.
 func (m *systemdManager) Restart(ctx context.Context) error {
-	path := m.path()
-	if !exists(path) {
-		return ErrNotInstalled
-	}
-	if ManagedElsewhere(path) && !RunsProgram(m.unitArgv(ctx, path), m.env.Program) {
-		return notRunning(SystemdUnit, path, m.env.Program)
-	}
-	if err := m.restartManaged(ctx, "try-restart", "--no-block"); err != nil {
+	if err := m.env.refuseRoot("restart"); err != nil {
 		return err
 	}
-	fmt.Fprintf(m.env.Stdout, "restarted %s\n", SystemdUnit)
+	found := m.find()
+	if found.path == "" {
+		return ErrNotInstalled
+	}
+	if err := m.session(ctx); err != nil {
+		return err
+	}
+	if found.managed() && !m.runsProgram(ctx, found.path) {
+		return notRunning(SystemdUnit, found.path, m.env.Program)
+	}
+	out, _ := m.systemctl(ctx, "is-active", SystemdUnit)
+	was := strings.TrimSpace(out)
+	if _, err := m.systemctl(ctx, "daemon-reload"); err != nil {
+		return failed("reload the systemd user units", err, m.logFix())
+	}
+	// A unit that failed too often in a row refuses to start until its
+	// failure is reset; one that has not failed is left as it is.
+	_, _ = m.systemctl(ctx, "reset-failed", SystemdUnit)
+	if _, err := m.systemctl(ctx, "restart", "--no-block", SystemdUnit); err != nil {
+		return failed("restart "+SystemdUnit, err, m.logFix())
+	}
+	switch was {
+	case "active", "activating", "reloading", "refreshing":
+		fmt.Fprintf(m.env.Stdout, "restarted %s\n", SystemdUnit)
+	case "failed":
+		fmt.Fprintf(m.env.Stdout, "started %s, which had failed; if it fails again, %s\n", SystemdUnit, m.logFix())
+	default:
+		fmt.Fprintf(m.env.Stdout, "started %s, which was stopped\n", SystemdUnit)
+	}
 	return nil
 }
 
+// Status is the unit as systemd reports it. With systemctl here but no
+// user session (su, a container) nothing can start the unit, so it is
+// NoneStatus, whose fix is to run the daemon by hand.
 func (m *systemdManager) Status(ctx context.Context) control.Service {
 	if !m.env.Run.Has("systemctl") {
 		return NoneStatus()
 	}
+	if _, err := m.systemctl(ctx, "show-environment"); err != nil {
+		return NoneStatus()
+	}
 	st := control.Service{Manager: Systemd, Unit: SystemdUnit, State: Missing}
-	path := m.path()
-	switch {
-	case !exists(path):
-		if _, err := m.systemctl(ctx, "show-environment"); err != nil {
-			return NoneStatus() // no user session: nothing can run a unit
-		}
-	case ManagedElsewhere(path):
-		st.State, st.Path = Managed, path
+	switch found := m.find(); {
+	case found.path == "":
+	case found.managed():
+		st.State, st.Path = Managed, found.path
 	default:
-		st.State, st.Path = Installed, path
+		st.State, st.Path = Installed, found.path
 	}
 	out, err := m.systemctl(ctx, "is-active", SystemdUnit)
 	st.Running = err == nil && strings.TrimSpace(out) == "active"

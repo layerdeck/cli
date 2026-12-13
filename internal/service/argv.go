@@ -10,7 +10,8 @@ import (
 )
 
 var (
-	showArgv     = regexp.MustCompile(`argv\[\]=([^;]*)`)
+	showPath     = regexp.MustCompile(`path=(.*?) ; argv\[\]=`)
+	showArgv     = regexp.MustCompile(`argv\[\]=(.*?)(?: ; [a-z_]+=| \}|$)`)
 	execStartRow = regexp.MustCompile(`(?m)^ExecStart=[-@:+!]*(.*)$`)
 )
 
@@ -18,9 +19,21 @@ var (
 // ExecStart, from `systemctl --user show -p ExecStart --value` ("{ path=…
 // ; argv[]=/x/layerdeck run --config /c ; … }") or from the unit file's
 // text. Nil when there is none.
+//
+// systemctl joins argv[] with spaces and no quotes, so it cannot be split
+// back where a word holds a space. The program comes whole from path=,
+// and the rest of argv[] is split on spaces: a caller that does not find
+// what it looks for there reads the unit file too.
 func ExecStartArgv(text string) []string {
-	if m := showArgv.FindStringSubmatch(text); m != nil {
-		return strings.Fields(m[1])
+	if m := showPath.FindStringSubmatch(text); m != nil {
+		program, args := m[1], ""
+		if a := showArgv.FindStringSubmatch(text); a != nil {
+			args = a[1]
+		}
+		if rest, ok := strings.CutPrefix(args, program); ok && (rest == "" || rest[0] == ' ') {
+			args = rest
+		}
+		return append([]string{program}, strings.Fields(args)...)
 	}
 	m := execStartRow.FindStringSubmatch(text)
 	if m == nil {

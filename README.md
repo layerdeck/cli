@@ -42,8 +42,10 @@ never written: the daemon logs once which lines to add.
 `layerdeck service install` runs it
 in the background as your own user: a systemd user unit, a launchd agent,
 or a scheduled task that starts it through `layerdeck-bg.exe`, which must
-sit next to `layerdeck.exe`. A unit that home-manager or nix-darwin
-manages is never replaced; install prints the line to put in it. `layerdeck status`
+sit next to `layerdeck.exe` and starts it again a minute after a crash. A
+unit that home-manager, NixOS or nix-darwin manages (a link into the Nix
+store, `/etc/systemd/user`, `/Library/LaunchAgents`) is never replaced;
+install prints the lines to put in it. Run it as yourself, not with sudo. `layerdeck status`
 says what it does and what is wrong, with the fix; `layerdeck doctor`
 checks the whole setup and changes nothing. Neither ever shows a token.
 

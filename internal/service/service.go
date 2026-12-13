@@ -8,8 +8,12 @@
 // binary, so a test can never start, stop or remove a real service.
 //
 // A unit file Layerdeck did not write, a symlink (home-manager and
-// nix-darwin link into /nix/store) or a file this user cannot write, is
-// managed elsewhere: it is never replaced or deleted.
+// nix-darwin link into /nix/store), a file this user cannot write, or a
+// file in a system-wide folder (/etc/systemd/user, /Library/LaunchAgents),
+// is managed elsewhere: it is never replaced, overridden or deleted.
+//
+// The unit is this user's, so install, uninstall and restart refuse to
+// run as root: root may write any file, a managed one too.
 package service
 
 import (
@@ -144,6 +148,14 @@ type Env struct {
 	// terminal.
 	Ask   func(question string, yes bool) bool
 	Sleep func(time.Duration)
+	// Root is the folder the system-wide unit folders are under (/etc,
+	// /usr/lib, /Library): "" is /. Tests set a temporary folder, so
+	// they never read this computer's own.
+	Root string
+	// DaemonRuns reports whether a daemon holds this computer's control
+	// socket. Task Scheduler gives a task's state only in the language
+	// of Windows, so a task's Running is this; nil is false.
+	DaemonRuns func(context.Context) bool
 }
 
 // Argv is what the unit runs: this binary's daemon with this config.

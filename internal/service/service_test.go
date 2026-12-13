@@ -50,6 +50,12 @@ func TestExecStartArgvFromSystemctlShowAndFromTheFile(t *testing.T) {
 	}{
 		{"{ path=/nix/store/abc-layerdeck/bin/layerdeck ; argv[]=/nix/store/abc-layerdeck/bin/layerdeck run --config /home/me/.config/layerdeck/config.v2.json ; ignore_errors=no ; start_time=[n/a] }",
 			[]string{"/nix/store/abc-layerdeck/bin/layerdeck", "run", "--config", "/home/me/.config/layerdeck/config.v2.json"}},
+		// argv[] is joined with no quotes: the program comes whole from
+		// path=, the rest is split on spaces.
+		{"{ path=/home/me/my apps/layerdeck ; argv[]=/home/me/my apps/layerdeck run --config /home/me/c.json ; ignore_errors=no ; start_time=[n/a] }",
+			[]string{"/home/me/my apps/layerdeck", "run", "--config", "/home/me/c.json"}},
+		{"{ path=/opt/a;b/layerdeck ; argv[]=/opt/a;b/layerdeck run ; ignore_errors=no }",
+			[]string{"/opt/a;b/layerdeck", "run"}},
 		{"[Unit]\nDescription=x\n\n[Service]\nExecStart=/opt/layerdeck run --config /c.json\n",
 			[]string{"/opt/layerdeck", "run", "--config", "/c.json"}},
 		{"[Service]\nExecStart=-\"/home/me/my apps/layerdeck\" run --config \"/home/me/a \\\"b\\\".json\"\n",

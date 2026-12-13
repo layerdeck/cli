@@ -18,9 +18,10 @@ import (
 func fakeServices(t *testing.T, goos string) *servicetest.Fake {
 	t.Helper()
 	fake := servicetest.New()
-	oldGOOS, oldRunner := serviceGOOS, serviceRunner
-	serviceGOOS, serviceRunner = goos, fake
-	t.Cleanup(func() { serviceGOOS, serviceRunner = oldGOOS, oldRunner })
+	oldGOOS, oldRunner, oldRoot, oldUID := serviceGOOS, serviceRunner, serviceRoot, serviceUID
+	serviceGOOS, serviceRunner, serviceRoot = goos, fake, t.TempDir()
+	serviceUID = func() int { return 501 }
+	t.Cleanup(func() { serviceGOOS, serviceRunner, serviceRoot, serviceUID = oldGOOS, oldRunner, oldRoot, oldUID })
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)

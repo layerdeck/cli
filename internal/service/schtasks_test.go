@@ -129,8 +129,41 @@ func TestTaskInstallStagesTheXMLInUTF16AndRunsTheTask(t *testing.T) {
 	if err := g.manager("windows").Install(context.Background(), service.InstallOptions{NoStart: true}); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(g.calls(), "/Run") || !strings.Contains(g.stdout.String(), "starts at your next sign-in") {
-		t.Errorf("calls %q, stdout %q", g.calls(), g.stdout)
+	// --no-start leaves a daemon that runs alone: /End would stop it.
+	if strings.Contains(g.calls(), "/Run") || strings.Contains(g.calls(), "/End") {
+		t.Errorf("calls %q", g.calls())
+	}
+	if want := "registered the task Layerdeck; it starts at your next sign-in, and a daemon it runs now keeps running until then; to start the new one now, run: " +
+		hint.Command("service", "restart"); !strings.Contains(g.stdout.String(), want) {
+		t.Errorf("stdout %q, want %q", g.stdout, want)
+	}
+}
+
+// The task's state is never read from schtasks' text, which is in the
+// language of Windows: whether it is there is /Query's exit code, and
+// whether it runs is whether its daemon answers.
+func TestTaskStatusDoesNotReadTranslatedText(t *testing.T) {
+	f := windowsFixture(t)
+	german := "\r\nOrdner: \\\r\nHostname:      DESK\r\nAufgabenname:  \\Layerdeck\r\nStatus:        Wird ausgeführt\r\n"
+	f.run.On("schtasks /Query /TN Layerdeck", servicetest.Result{Out: german})
+	f.run.On("schtasks /Query /TN Layerdeck /V /FO LIST", servicetest.Result{Out: german})
+	for _, runs := range []bool{true, false} {
+		asked := 0
+		f.env.DaemonRuns = func(context.Context) bool { asked++; return runs }
+		want := control.Service{Manager: "task scheduler", Unit: "Layerdeck", State: "installed", Running: runs}
+		if st := f.manager("windows").Status(context.Background()); st != want || asked != 1 {
+			t.Errorf("status %+v (asked %d), want %+v", st, asked, want)
+		}
+	}
+	// No task: the daemon is not asked, whatever runs.
+	g := windowsFixture(t)
+	g.run.On("schtasks /Query /TN Layerdeck", servicetest.Result{Code: 1, Stderr: "FEHLER: Das System kann die angegebene Datei nicht finden."})
+	g.env.DaemonRuns = func(context.Context) bool { t.Error("the daemon was asked with no task"); return true }
+	if st := g.manager("windows").Status(context.Background()); st.State != service.Missing || st.Running {
+		t.Errorf("status %+v", st)
+	}
+	if strings.Contains(f.calls()+g.calls(), "/V") {
+		t.Errorf("the verbose list was read:\n%s", f.calls())
 	}
 }
 
@@ -177,7 +210,6 @@ func TestTaskUninstallRestartAndStatus(t *testing.T) {
 	if err := m.Uninstall(context.Background()); err != nil || !strings.Contains(f.stdout.String(), "not installed; nothing to remove") {
 		t.Fatalf("uninstall: %v %q", err, f.stdout)
 	}
-	f.run.On("schtasks /Query /TN Layerdeck /V /FO LIST", servicetest.Result{Code: 1})
 	if st := m.Status(context.Background()); st != (control.Service{Manager: "task scheduler", Unit: "Layerdeck", State: "missing"}) {
 		t.Errorf("status %+v", st)
 	}
@@ -187,9 +219,8 @@ func TestTaskUninstallRestartAndStatus(t *testing.T) {
 	if err := m.Install(context.Background(), service.InstallOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	g.run.On("schtasks /Query /TN Layerdeck /V /FO LIST", servicetest.Result{Out: "\r\nFolder: \\\r\nHostName:      DESK\r\nTaskName:      \\Layerdeck\r\nStatus:        Running\r\n"})
-	if st := m.Status(context.Background()); st != (control.Service{Manager: "task scheduler", Unit: "Layerdeck", State: "installed", Running: true}) {
-		t.Errorf("status %+v", st)
+	if st := m.Status(context.Background()); st != (control.Service{Manager: "task scheduler", Unit: "Layerdeck", State: "installed"}) {
+		t.Errorf("status with no daemon %+v", st)
 	}
 	before := len(g.run.Calls())
 	if err := m.Restart(context.Background()); err != nil {

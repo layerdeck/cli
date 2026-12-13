@@ -21,6 +21,9 @@ const LaunchdLabel = "app.layerdeck.layerdeck"
 
 const launchdWho = "nix-darwin, home-manager or a system package"
 
+// launchdSystemWho is who manages an agent in /Library/LaunchAgents.
+const launchdSystemWho = "the system's own configuration: nix-darwin, or a system package"
+
 // bootstrapTries bounds the bootstraps after a bootout: launchd may
 // still be removing the old job for a moment.
 const bootstrapTries = 3
@@ -32,6 +35,39 @@ func (m *launchdManager) Unit() string { return LaunchdLabel }
 
 func (m *launchdManager) path() string {
 	return filepath.Join(m.env.Home, "Library", "LaunchAgents", LaunchdLabel+".plist")
+}
+
+// systemPath is the agent in /Library/LaunchAgents, which launchd loads
+// into every user's session: where nix-darwin puts its user agents.
+func (m *launchdManager) systemPath() string {
+	return filepath.Join(m.env.inRoot("/Library/LaunchAgents"), LaunchdLabel+".plist")
+}
+
+// agent is a plist with our name that launchd loads.
+type agent struct {
+	path   string
+	system bool // in /Library/LaunchAgents
+}
+
+func (a agent) managed() bool { return a.system || ManagedElsewhere(a.path) }
+
+func (a agent) who() string {
+	if a.system {
+		return launchdSystemWho
+	}
+	return launchdWho
+}
+
+// find is the agent: this user's, else the system-wide one. Empty when
+// there is neither.
+func (m *launchdManager) find() agent {
+	if p := m.path(); exists(p) {
+		return agent{path: p}
+	}
+	if p := m.systemPath(); exists(p) {
+		return agent{path: p, system: true}
+	}
+	return agent{}
 }
 
 // LaunchdLog is where the agent's output goes.
@@ -91,12 +127,21 @@ func (m *launchdManager) plist(path string) Plist {
 }
 
 func (m *launchdManager) Install(ctx context.Context, o InstallOptions) error {
+	if err := m.env.refuseRoot("install"); err != nil {
+		return err
+	}
 	if !m.env.Run.Has("launchctl") {
 		return errors.New("no background service here: launchctl is not on this computer; run the daemon by hand instead, and keep it running: " + hint.Command("run"))
 	}
+	found := m.find()
+	if found.path != "" && found.managed() {
+		return m.installManaged(ctx, found, o)
+	}
 	path := m.path()
-	if ManagedElsewhere(path) {
-		return m.installManaged(ctx, path, o)
+	if sys := m.systemPath(); exists(sys) {
+		// found is Layerdeck's own agent, with the same label.
+		return fmt.Errorf("%s is configured outside Layerdeck (%s) at %s, and Layerdeck's own agent %s has the same label; remove that agent with: %s, then run: %s",
+			LaunchdLabel, launchdSystemWho, sys, path, hint.Command("service", "uninstall"), hint.Command("service", "install"))
 	}
 	if err := os.MkdirAll(filepath.Dir(LaunchdLog(m.env)), 0o755); err != nil {
 		return fmt.Errorf("could not make the log folder %s (%w); make it a folder this user can write, then run: %s",
@@ -136,15 +181,15 @@ func (m *launchdManager) bootstrap(ctx context.Context, path string) error {
 	return failed("start "+LaunchdLabel, err, m.logFix())
 }
 
-func (m *launchdManager) installManaged(ctx context.Context, path string, o InstallOptions) error {
+func (m *launchdManager) installManaged(ctx context.Context, a agent, o InstallOptions) error {
 	fmt.Fprintf(m.env.Stderr, "%s is managed outside Layerdeck (%s): %s%s. Layerdeck will not replace it. To run this layerdeck, give it these ProgramArguments where it is configured: %s; and the environment variable LAYERDECK_SERVICE=1\n",
-		filepath.Base(path), launchdWho, path, linkTarget(path), hint.JoinPOSIX(m.env.Argv()))
+		filepath.Base(a.path), a.who(), a.path, linkTarget(a.path), hint.JoinPOSIX(m.env.Argv()))
 	if o.NoStart {
 		return nil
 	}
-	p := m.plist(path)
+	p := m.plist(a.path)
 	if !RunsProgram(p.ProgramArguments, m.env.Program) {
-		return notRunning(filepath.Base(path), path, m.env.Program)
+		return notRunning(filepath.Base(a.path), a.path, m.env.Program)
 	}
 	if _, err := m.launchctl(ctx, "kickstart", "-k", m.target(p.Label)); err != nil {
 		return failed("restart "+p.Label, err, m.logFix())
@@ -154,35 +199,63 @@ func (m *launchdManager) installManaged(ctx context.Context, path string, o Inst
 }
 
 func (m *launchdManager) Uninstall(ctx context.Context) error {
-	path := m.path()
-	if !exists(path) {
+	if err := m.env.refuseRoot("uninstall"); err != nil {
+		return err
+	}
+	found := m.find()
+	switch {
+	case found.path == "":
 		fmt.Fprintf(m.env.Stdout, "%s is not installed; nothing to remove\n", LaunchdLabel)
 		return nil
+	case found.managed():
+		return refuseDelete(filepath.Base(found.path), found.who(), found.path)
 	}
-	if ManagedElsewhere(path) {
-		return refuseDelete(filepath.Base(path), launchdWho, path)
+	path := found.path
+	sys := m.systemPath()
+	// The job loaded under the label may be the system-wide agent's, which
+	// stays; launchctl print names the plist it came from. An agent that
+	// is not loaded makes bootout fail; it is stopped either way.
+	if !exists(sys) || m.loadedFrom(ctx, path) {
+		_, _ = m.launchctl(ctx, "bootout", m.target(LaunchdLabel))
 	}
-	// An agent that is not loaded makes bootout fail; it is stopped
-	// either way.
-	_, _ = m.launchctl(ctx, "bootout", m.target(LaunchdLabel))
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("stopped %s, but could not delete %s (%w); delete it by hand", LaunchdLabel, path, err)
 	}
 	fmt.Fprintf(m.env.Stdout, "removed %s\n", path)
+	if exists(sys) {
+		fmt.Fprintf(m.env.Stdout, "%s is still configured outside Layerdeck (%s) at %s; remove it there\n", LaunchdLabel, launchdSystemWho, sys)
+	}
 	return nil
 }
 
+// loadedFrom is whether the job loaded under our label came from path.
+func (m *launchdManager) loadedFrom(ctx context.Context, path string) bool {
+	out, err := m.launchctl(ctx, "print", m.target(LaunchdLabel))
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "path = "); ok && v == path {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *launchdManager) Restart(ctx context.Context) error {
-	path := m.path()
-	if !exists(path) {
+	if err := m.env.refuseRoot("restart"); err != nil {
+		return err
+	}
+	found := m.find()
+	if found.path == "" {
 		return ErrNotInstalled
 	}
 	label := LaunchdLabel
-	managed := ManagedElsewhere(path)
+	managed := found.managed()
 	if managed {
-		p := m.plist(path)
+		p := m.plist(found.path)
 		if !RunsProgram(p.ProgramArguments, m.env.Program) {
-			return notRunning(filepath.Base(path), path, m.env.Program)
+			return notRunning(filepath.Base(found.path), found.path, m.env.Program)
 		}
 		label = p.Label
 	}
@@ -191,7 +264,7 @@ func (m *launchdManager) Restart(ctx context.Context) error {
 			return failed("restart "+label, err, m.logFix())
 		}
 		// Not loaded (booted out by hand): loading it starts it.
-		if err := m.bootstrap(ctx, path); err != nil {
+		if err := m.bootstrap(ctx, found.path); err != nil {
 			return err
 		}
 	}
@@ -204,15 +277,14 @@ func (m *launchdManager) Status(ctx context.Context) control.Service {
 		return NoneStatus()
 	}
 	st := control.Service{Manager: Launchd, Unit: LaunchdLabel, State: Missing}
-	path := m.path()
 	label := LaunchdLabel
-	switch {
-	case !exists(path):
-	case ManagedElsewhere(path):
-		st.State, st.Path = Managed, path
-		label = m.plist(path).Label
+	switch found := m.find(); {
+	case found.path == "":
+	case found.managed():
+		st.State, st.Path = Managed, found.path
+		label = m.plist(found.path).Label
 	default:
-		st.State, st.Path = Installed, path
+		st.State, st.Path = Installed, found.path
 	}
 	out, err := m.launchctl(ctx, "print", m.target(label))
 	st.Running = err == nil && strings.Contains(out, "state = running")

@@ -51,9 +51,11 @@ func (m *taskManager) logFix() string { return "see why in " + m.log() }
 var taskEscape = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
 
 // TaskXML is Python's _task_xml: started at this user's sign-in, as this
-// user with least privilege, restarted every minute after a failure,
-// never stopped for batteries or a time limit. It starts the launcher
-// with `run --config <config>`.
+// user with least privilege, never stopped for batteries or a time
+// limit. It starts the launcher with `run --config <config>`.
+// RestartOnFailure tries again every minute when the task fails to
+// launch; it does not see the program's exit code, so the launcher
+// starts a daemon that crashed again itself.
 func TaskXML(env Env) string {
 	user := strings.Trim(env.getenv("USERDOMAIN")+`\`+env.getenv("USERNAME"), `\`)
 	userLine := ""
@@ -146,15 +148,18 @@ func (m *taskManager) Install(ctx context.Context, o InstallOptions) error {
 			path, err, filepath.Dir(path), hint.Command("service", "install"))
 	}
 	fmt.Fprintf(m.env.Stdout, "wrote %s\n", path)
-	// A task that runs keeps its old program: with IgnoreNew, /Run would
-	// do nothing. One that does not run, or does not exist, makes /End
-	// fail, which is fine.
-	_, _ = m.schtasks(ctx, "/End", "/TN", TaskName)
+	if !o.NoStart {
+		// A task that runs keeps its old program: with IgnoreNew, /Run
+		// would do nothing. One that does not run, or does not exist,
+		// makes /End fail, which is fine.
+		_, _ = m.schtasks(ctx, "/End", "/TN", TaskName)
+	}
 	if _, err := m.schtasks(ctx, "/Create", "/TN", TaskName, "/XML", path, "/F"); err != nil {
 		return failed("register the task "+TaskName, err, "check that this user may make scheduled tasks, then run: "+hint.Command("service", "install"))
 	}
 	if o.NoStart {
-		fmt.Fprintf(m.env.Stdout, "the task %s starts at your next sign-in\n", TaskName)
+		fmt.Fprintf(m.env.Stdout, "registered the task %s; it starts at your next sign-in, and a daemon it runs now keeps running until then; to start the new one now, run: %s\n",
+			TaskName, hint.Command("service", "restart"))
 		return nil
 	}
 	if _, err := m.schtasks(ctx, "/Run", "/TN", TaskName); err != nil {
@@ -201,22 +206,20 @@ func (m *taskManager) Restart(ctx context.Context) error {
 	return nil
 }
 
+// Status is the task as Task Scheduler and the daemon report it. The
+// task's own state is in the language of Windows (`Status: Running` in
+// English only), so it is never read: the exit code of /Query says
+// whether the task is there, and the control socket whether its daemon
+// runs.
 func (m *taskManager) Status(ctx context.Context) control.Service {
 	if !m.env.Run.Has("schtasks") {
 		return NoneStatus()
 	}
 	st := control.Service{Manager: TaskScheduler, Unit: TaskName, State: Missing}
-	out, err := m.schtasks(ctx, "/Query", "/TN", TaskName, "/V", "/FO", "LIST")
-	if err != nil {
+	if !m.installed(ctx) {
 		return st
 	}
 	st.State = Installed
-	for _, line := range strings.Split(out, "\n") {
-		name, value, ok := strings.Cut(line, ":")
-		if ok && strings.TrimSpace(name) == "Status" {
-			st.Running = strings.TrimSpace(value) == "Running"
-			break
-		}
-	}
+	st.Running = m.env.DaemonRuns != nil && m.env.DaemonRuns(ctx)
 	return st
 }

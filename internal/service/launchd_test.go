@@ -210,3 +210,90 @@ func TestLaunchdUninstallAndRestart(t *testing.T) {
 		t.Errorf("uninstall again: %v %q", err, f.stdout)
 	}
 }
+
+// systemAgent writes the agent in /Library/LaunchAgents under the
+// fixture's root, as nix-darwin's launchd.user.agents does.
+func systemAgent(t *testing.T, f *fixture, program string) string {
+	t.Helper()
+	path := filepath.Join(f.env.Root, "Library", "LaunchAgents", "app.layerdeck.layerdeck.plist")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	other := service.Env{Home: f.env.Home, Program: program, Config: "/etc/layerdeck.json"}
+	if err := os.WriteFile(path, service.LaunchdPlist(other), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestLaunchdLeavesANixDarwinSystemAgentAndNeverBootsItOut(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("launchd's folders are POSIX ones")
+	}
+	f := newFixture(t)
+	sys := systemAgent(t, f, f.env.Program)
+	m := f.manager("darwin")
+	if err := m.Install(context.Background(), service.InstallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(agentPath(f)); err == nil {
+		t.Error("a user agent was written beside the system-wide one")
+	}
+	if f.calls() != "launchctl kickstart -k gui/501/app.layerdeck.layerdeck" {
+		t.Errorf("calls:\n%s", f.calls())
+	}
+	if !strings.Contains(f.stderr.String(), "managed outside Layerdeck (the system's own configuration: nix-darwin, or a system package): "+sys) {
+		t.Errorf("stderr %q", f.stderr)
+	}
+	if st := m.Status(context.Background()); st.State != service.Managed || st.Path != sys {
+		t.Errorf("status %+v", st)
+	}
+	if err := m.Uninstall(context.Background()); err == nil || !strings.Contains(err.Error(), sys) || !strings.Contains(err.Error(), "remove it where it is configured") {
+		t.Errorf("uninstall: %v", err)
+	}
+	if strings.Contains(f.calls(), "bootout") {
+		t.Errorf("calls:\n%s", f.calls())
+	}
+}
+
+func TestLaunchdOwnAgentBesideASystemWideOne(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("launchd's folders are POSIX ones")
+	}
+	f := newFixture(t)
+	m := f.manager("darwin")
+	if err := m.Install(context.Background(), service.InstallOptions{NoStart: true}); err != nil {
+		t.Fatal(err)
+	}
+	sys := systemAgent(t, f, "/run/current-system/sw/bin/layerdeck")
+	if err := m.Install(context.Background(), service.InstallOptions{}); err == nil || !strings.Contains(err.Error(), "configured outside Layerdeck (the system's own configuration: nix-darwin, or a system package) at "+sys) {
+		t.Errorf("install: %v", err)
+	}
+	// The loaded job is the system-wide one: it is not booted out.
+	f.run.On("launchctl print gui/501/app.layerdeck.layerdeck", servicetest.Result{Out: "app.layerdeck.layerdeck = {\n\tpath = " + sys + "\n\tstate = running\n}\n"})
+	if err := m.Uninstall(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(f.calls(), "bootout") {
+		t.Errorf("calls:\n%s", f.calls())
+	}
+	if _, err := os.Lstat(agentPath(f)); err == nil {
+		t.Error("the own agent is still there")
+	}
+	if !strings.Contains(f.stdout.String(), "is still configured outside Layerdeck (the system's own configuration: nix-darwin, or a system package) at "+sys+"; remove it there") {
+		t.Errorf("stdout %q", f.stdout)
+	}
+	// The loaded job is the own agent's: it is booted out.
+	g := newFixture(t)
+	if err := g.manager("darwin").Install(context.Background(), service.InstallOptions{NoStart: true}); err != nil {
+		t.Fatal(err)
+	}
+	systemAgent(t, g, "/run/current-system/sw/bin/layerdeck")
+	g.run.On("launchctl print gui/501/app.layerdeck.layerdeck", servicetest.Result{Out: "app.layerdeck.layerdeck = {\n\tpath = " + agentPath(g) + "\n}\n"})
+	if err := g.manager("darwin").Uninstall(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(g.calls(), "launchctl bootout gui/501/app.layerdeck.layerdeck") {
+		t.Errorf("calls:\n%s", g.calls())
+	}
+}

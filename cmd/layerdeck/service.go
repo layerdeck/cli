@@ -16,6 +16,7 @@ import (
 	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/hint"
 	"github.com/layerdeck/cli/internal/launch"
+	"github.com/layerdeck/cli/internal/netx"
 	"github.com/layerdeck/cli/internal/problem"
 	"github.com/layerdeck/cli/internal/service"
 	"github.com/layerdeck/cli/internal/version"
@@ -33,20 +34,25 @@ unit runs this binary with this config, given as --config.
 
 install     write the unit and start it, replacing the one installed before.
             A unit managed elsewhere (a link into /nix/store from
-            home-manager or nix-darwin, or a file you cannot write) is left
-            as it is: install shows what to put in it, and restarts it when
-            it runs this binary.
+            home-manager or nix-darwin, a file you cannot write, or one in
+            a system-wide folder such as /etc/systemd/user or
+            /Library/LaunchAgents) is left as it is: install shows what to
+            put in it, and restarts it when it runs this binary.
   --linger    Linux: keep it running while you are logged out
               (loginctl enable-linger), without asking
   --no-start  start it at the next login only
 uninstall   stop it and remove its unit.
-restart     restart it, after an update or a change to its unit.
+restart     restart it, after an update or a change to its unit; start it
+            when it is stopped or has failed.
 `
 
-// The service manager and the commands it runs; tests replace them.
+// The service manager, the commands it runs, the folder the system-wide
+// unit folders are under, and the user id; tests replace them.
 var (
 	serviceGOOS                  = runtime.GOOS
 	serviceRunner service.Runner = service.Exec{}
+	serviceRoot                  = ""
+	serviceUID                   = os.Getuid
 )
 
 // serviceEnv is this computer as a service.Manager sees it.
@@ -57,13 +63,20 @@ func serviceEnv(stdout, stderr io.Writer) service.Env {
 	}
 	env := service.Env{
 		Run: serviceRunner, Home: home, Program: hint.Program(), Config: problem.ConfigFile(),
-		Getenv: os.Getenv, UID: os.Getuid(), User: loginName(), Version: version.Version,
-		Stdout: stdout, Stderr: stderr,
+		Getenv: os.Getenv, UID: serviceUID(), User: loginName(), Version: version.Version,
+		Stdout: stdout, Stderr: stderr, Root: serviceRoot, DaemonRuns: daemonRuns,
 	}
 	if launch.IsTerminal(os.Stdin) {
 		env.Ask = askYesNo(bufio.NewReader(os.Stdin), stdout)
 	}
 	return env
+}
+
+// daemonRuns is whether a daemon holds this computer's control socket:
+// one that answers, or one that holds it and does not answer in time.
+func daemonRuns(ctx context.Context) bool {
+	_, err := control.GetStatus(ctx, netx.Dial(), control.Path(), control.CallTimeout)
+	return !errors.Is(err, control.ErrNoDaemon)
 }
 
 // loginName is getpass.getuser(): the login name from the environment,

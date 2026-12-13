@@ -25,6 +25,20 @@ func (e Env) sleep(d time.Duration) {
 	time.Sleep(d)
 }
 
+// refuseRoot refuses a change made as root. The unit is the person's
+// own, in their home, and root passes access(2) on a read-only file, so
+// a unit managed elsewhere would look like Layerdeck's own.
+func (e Env) refuseRoot(action string) error {
+	if e.UID != 0 {
+		return nil
+	}
+	return fmt.Errorf("this runs as root, but the Layerdeck service is a per-user one: it runs as your own user, from your home; run it as that user, without sudo: %s",
+		hint.Command("service", action))
+}
+
+// inRoot is a system-wide folder under e.Root.
+func (e Env) inRoot(dir string) string { return filepath.Join(e.Root, dir) }
+
 // exists is true for a path that is there, a symlink to nowhere too.
 func exists(path string) bool {
 	_, err := os.Lstat(path)

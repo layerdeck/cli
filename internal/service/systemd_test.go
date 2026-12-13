@@ -40,6 +40,8 @@ func newFixture(t *testing.T) *fixture {
 		UID:     501, User: "me", Version: "2.0.0-alpha.9",
 		Stdout: f.stdout, Stderr: f.stderr,
 		Sleep: func(time.Duration) {},
+		// The system-wide unit folders, empty: never this computer's.
+		Root: t.TempDir(),
 	}
 	// Commands in messages name the program the unit runs.
 	t.Cleanup(hint.SetProgram(f.env.Program))
@@ -89,9 +91,25 @@ func TestSystemdArgQuotesAsPythonDoes(t *testing.T) {
 	}
 }
 
+// systemd expands specifiers in Environment= but not variables, so a $
+// stays one there.
+func TestSystemdEnvQuotesForAnEnvironmentLine(t *testing.T) {
+	for in, want := range map[string]string{
+		"XDG_STATE_HOME=/home/me/state":     "XDG_STATE_HOME=/home/me/state",
+		"XDG_STATE_HOME=/home/me/$x":        "XDG_STATE_HOME=/home/me/$x",
+		"XDG_STATE_HOME=/home/me/my $x 50%": `"XDG_STATE_HOME=/home/me/my $x 50%%"`,
+		`XDG_STATE_HOME=/home/me/a "b" \c`:  `"XDG_STATE_HOME=/home/me/a \"b\" \\c"`,
+		"XDG_STATE_HOME=/home/me/a;b":       `"XDG_STATE_HOME=/home/me/a;b"`,
+	} {
+		if got := service.SystemdEnv(in); got != want {
+			t.Errorf("SystemdEnv(%q) = %s, want %s", in, got, want)
+		}
+	}
+}
+
 func TestSystemdInstallWritesTheUnitAndStartsIt(t *testing.T) {
 	f := newFixture(t)
-	f.vars["XDG_STATE_HOME"] = filepath.Join(f.env.Home, "state 100%")
+	f.vars["XDG_STATE_HOME"] = filepath.Join(f.env.Home, "state $1 100%")
 	f.run.On("loginctl show-user me --property=Linger --value", servicetest.Result{Out: "yes\n"})
 	m := f.manager("linux")
 	if m.Name() != service.Systemd || m.Unit() != "layerdeck.service" {
@@ -110,7 +128,7 @@ func TestSystemdInstallWritesTheUnitAndStartsIt(t *testing.T) {
 		"Type=simple\n" +
 		`ExecStart="` + home + `/my apps/layerdeck" run --config ` + home + "/.config/layerdeck/config.v2.json\n" +
 		"Environment=LAYERDECK_SERVICE=1\n" +
-		`Environment="XDG_STATE_HOME=` + home + `/state 100%%"` + "\n" +
+		`Environment="XDG_STATE_HOME=` + home + `/state $1 100%%"` + "\n" +
 		"Restart=on-failure\n" +
 		"RestartSec=60\n" +
 		"\n" +
@@ -156,11 +174,13 @@ func TestSystemdInstallWithoutAUserSessionRefusesAndSaysHowToRunByHand(t *testin
 	}
 }
 
-func TestSystemdInstallFallsBackToTheDataFolder(t *testing.T) {
+// readOnlyConfigFolder makes ~/.config/systemd/user a folder this user
+// cannot write, as home-manager leaves it.
+func readOnlyConfigFolder(t *testing.T, f *fixture) string {
+	t.Helper()
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("needs a folder this user cannot write")
 	}
-	f := newFixture(t)
 	dir := filepath.Dir(userUnit(f))
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -169,9 +189,16 @@ func TestSystemdInstallFallsBackToTheDataFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	return dir
+}
+
+func TestSystemdInstallFallsBackToTheDataFolderWithoutEnablingIt(t *testing.T) {
+	f := newFixture(t)
+	dir := readOnlyConfigFolder(t, f)
 	f.vars["XDG_DATA_HOME"] = filepath.Join(f.env.Home, "data")
+	f.run.On("loginctl show-user me --property=Linger --value", servicetest.Result{Out: "yes\n"})
 	m := f.manager("linux")
-	if err := m.Install(context.Background(), service.InstallOptions{NoStart: true}); err != nil {
+	if err := m.Install(context.Background(), service.InstallOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	fallback := filepath.Join(f.env.Home, "data", "systemd", "user", "layerdeck.service")
@@ -181,9 +208,44 @@ func TestSystemdInstallFallsBackToTheDataFolder(t *testing.T) {
 	if !strings.Contains(f.stdout.String(), dir+" cannot be written, so the unit went to "+fallback) {
 		t.Errorf("stdout %q", f.stdout)
 	}
+	// enable would fail: its link goes in the folder that cannot be
+	// written. The unit is started, and the person told.
+	want := "systemctl --user show-environment\n" +
+		"systemctl --user daemon-reload\n" +
+		"systemctl --user restart layerdeck.service\n" +
+		"loginctl show-user me --property=Linger --value"
+	if f.calls() != want {
+		t.Errorf("calls:\n%s\nwant:\n%s", f.calls(), want)
+	}
+	if !strings.Contains(f.stdout.String(), "started layerdeck.service") {
+		t.Errorf("stdout %q", f.stdout)
+	}
+	for _, line := range []string{
+		"layerdeck.service will not start at login by itself",
+		"makes its login link in " + dir + ", which this user cannot write",
+		"It runs now, but it starts only with: " + hint.Command("service", "restart"),
+		`xdg.configFile."systemd/user/default.target.wants/layerdeck.service".source = config.lib.file.mkOutOfStoreSymlink "` + fallback + `";`,
+	} {
+		if !strings.Contains(f.stderr.String(), line) {
+			t.Errorf("stderr lacks %q:\n%s", line, f.stderr)
+		}
+	}
 	// Lookup finds it there, as systemd does.
 	if st := m.Status(context.Background()); st.State != service.Installed || st.Path != fallback {
 		t.Errorf("status %+v", st)
+	}
+
+	// With --no-start, nothing is started, and nothing says it is.
+	g := newFixture(t)
+	readOnlyConfigFolder(t, g)
+	if err := g.manager("linux").Install(context.Background(), service.InstallOptions{NoStart: true}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(g.calls(), "enable") || strings.Contains(g.calls(), "restart") || strings.Contains(g.stdout.String(), "starts at your next login") {
+		t.Errorf("calls:\n%s\nstdout %q", g.calls(), g.stdout)
+	}
+	if !strings.Contains(g.stderr.String(), "It starts only with: ") {
+		t.Errorf("stderr %q", g.stderr)
 	}
 }
 
@@ -354,6 +416,37 @@ func TestSystemdLeavesAManagedUnitThatRunsAnotherProgramAlone(t *testing.T) {
 	}
 }
 
+func TestSystemdFindsThisProgramInAManagedUnitWhenItsPathHasASpace(t *testing.T) {
+	f := newFixture(t) // the program is ~/my apps/layerdeck
+	if err := os.MkdirAll(filepath.Dir(f.env.Program), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(f.env.Program, []byte("bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link, target := managedUnit(t, f, `"%h/my apps/layerdeck" run`)
+	show := "systemctl --user show -p ExecStart --value layerdeck.service"
+	for _, answer := range []string{
+		// systemd's view: path= holds the program whole.
+		"{ path=" + f.env.Program + " ; argv[]=" + f.env.Program + " run ; ignore_errors=no }\n",
+		// No path= to go by: the unit file is read, %h expanded.
+		"{ argv[]=" + f.env.Program + " run }\n",
+	} {
+		g := *f
+		g.run = servicetest.New()
+		g.env.Run = g.run
+		g.run.On(show, servicetest.Result{Out: answer})
+		g.run.On("loginctl show-user me --property=Linger --value", servicetest.Result{Out: "yes\n"})
+		if err := g.manager("linux").Restart(context.Background()); err != nil {
+			t.Errorf("%q: %v", answer, err)
+		}
+		if !strings.Contains(g.calls(), "restart --no-block layerdeck.service") {
+			t.Errorf("%q: calls\n%s", answer, g.calls())
+		}
+	}
+	stillLinked(t, link, target)
+}
+
 func TestSystemdInstallWithNoStartOnlyExplainsAManagedUnit(t *testing.T) {
 	f := newFixture(t)
 	link, target := managedUnit(t, f, "/elsewhere/layerdeck run")
@@ -397,7 +490,7 @@ func TestSystemdUninstall(t *testing.T) {
 	}
 }
 
-func TestSystemdRestart(t *testing.T) {
+func TestSystemdRestartStartsAStoppedOrFailedUnitAndSaysWhich(t *testing.T) {
 	f := newFixture(t)
 	m := f.manager("linux")
 	if err := m.Restart(context.Background()); !errors.Is(err, service.ErrNotInstalled) {
@@ -406,12 +499,53 @@ func TestSystemdRestart(t *testing.T) {
 	if err := m.Install(context.Background(), service.InstallOptions{NoStart: true}); err != nil {
 		t.Fatal(err)
 	}
-	before := len(f.run.Calls())
-	if err := m.Restart(context.Background()); err != nil {
+	isActive := "systemctl --user is-active layerdeck.service"
+	f.run.On(isActive, servicetest.Result{Out: "active\n"}, servicetest.Result{Out: "inactive\n", Code: 3}, servicetest.Result{Out: "failed\n", Code: 3})
+	for _, want := range []string{
+		"restarted layerdeck.service\n",
+		"started layerdeck.service, which was stopped\n",
+		"started layerdeck.service, which had failed; if it fails again, see why with: journalctl --user -u layerdeck.service\n",
+	} {
+		f.stdout.Reset()
+		before := len(f.run.Calls())
+		if err := m.Restart(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		calls := "systemctl --user show-environment\n" + isActive + "\n" +
+			"systemctl --user daemon-reload\n" +
+			"systemctl --user reset-failed layerdeck.service\n" +
+			"systemctl --user restart --no-block layerdeck.service"
+		if got := strings.Join(f.run.Calls()[before:], "\n"); got != calls {
+			t.Errorf("calls:\n%s\nwant:\n%s", got, calls)
+		}
+		if f.stdout.String() != want {
+			t.Errorf("stdout %q, want %q", f.stdout, want)
+		}
+	}
+	f.run.On("systemctl --user restart --no-block layerdeck.service", servicetest.Result{Code: 1, Stderr: "Unit layerdeck.service is masked."})
+	if err := m.Restart(context.Background()); err == nil || !strings.Contains(err.Error(), "could not restart layerdeck.service") || !strings.Contains(err.Error(), "is masked") {
+		t.Errorf("a failed restart: %v", err)
+	}
+}
+
+func TestSystemdWithoutAUserSessionSaysToRunTheDaemonByHand(t *testing.T) {
+	f := newFixture(t)
+	m := f.manager("linux")
+	if err := m.Install(context.Background(), service.InstallOptions{NoStart: true}); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(f.run.Calls()[before:], "\n"); got != "systemctl --user daemon-reload\nsystemctl --user try-restart --no-block layerdeck.service" {
-		t.Errorf("calls:\n%s", got)
+	// su - keeps systemctl and the unit file, but has no user session.
+	f.run.On("systemctl --user show-environment", servicetest.Result{Code: 1, Stderr: "Failed to connect to bus: No medium found"})
+	if st := m.Status(context.Background()); st != service.NoneStatus() {
+		t.Errorf("status %+v, want none", st)
+	}
+	before := len(f.run.Calls())
+	err := m.Restart(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "no systemd user session") || !strings.Contains(err.Error(), "keep it running: "+hint.Command("run")) {
+		t.Errorf("restart: %v", err)
+	}
+	if got := f.run.Calls()[before:]; len(got) != 1 {
+		t.Errorf("calls %q", got)
 	}
 }
 
@@ -438,5 +572,116 @@ func TestSystemdStatus(t *testing.T) {
 	want := control.Service{Manager: "systemd", Unit: "layerdeck.service", Path: userUnit(h), State: "installed", Running: true}
 	if st := h.manager("linux").Status(context.Background()); st != want {
 		t.Errorf("status %+v, want %+v", st, want)
+	}
+}
+
+// systemUnitAt writes layerdeck.service in a system-wide folder under the
+// fixture's root, read-only as NixOS leaves /etc.
+func systemUnitAt(t *testing.T, f *fixture, dir, execStart string) string {
+	t.Helper()
+	path := filepath.Join(f.env.Root, dir, "layerdeck.service")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("[Service]\nExecStart="+execStart+"\n"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestSystemdLeavesASystemWideUnitAndWritesNoCopyThatOverridesIt(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("systemd's folders are POSIX ones")
+	}
+	for _, dir := range []string{"/etc/systemd/user", "/usr/lib/systemd/user", "/nix/cfg/systemd/user"} {
+		t.Run(dir, func(t *testing.T) {
+			f := newFixture(t)
+			f.vars["XDG_CONFIG_DIRS"] = "/nix/cfg:relative"
+			sys := systemUnitAt(t, f, dir, service.SystemdArg(f.env.Program)+" run")
+			f.run.On("loginctl show-user me --property=Linger --value", servicetest.Result{Out: "yes\n"})
+			m := f.manager("linux")
+			if err := m.Install(context.Background(), service.InstallOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Lstat(userUnit(f)); err == nil {
+				t.Error("a user copy was written over the system-wide unit")
+			}
+			if !strings.Contains(f.stderr.String(), "layerdeck.service is managed outside Layerdeck (the system's own configuration: NixOS, or a system package): "+sys) ||
+				!strings.Contains(f.stderr.String(), "\n  ExecStart=") {
+				t.Errorf("stderr %q", f.stderr)
+			}
+			if strings.Contains(f.calls(), "enable") || !strings.Contains(f.calls(), "systemctl --user restart layerdeck.service") {
+				t.Errorf("calls:\n%s", f.calls())
+			}
+			if st := m.Status(context.Background()); st.State != service.Managed || st.Path != sys {
+				t.Errorf("status %+v", st)
+			}
+			err := m.Uninstall(context.Background())
+			if err == nil || !strings.Contains(err.Error(), sys) || !strings.Contains(err.Error(), "remove it where it is configured") {
+				t.Errorf("uninstall: %v", err)
+			}
+		})
+	}
+	// One that runs another program is left alone, and no copy written.
+	g := newFixture(t)
+	systemUnitAt(t, g, "/etc/systemd/user", "/run/current-system/sw/bin/layerdeck run")
+	if err := g.manager("linux").Install(context.Background(), service.InstallOptions{}); err == nil || !strings.Contains(err.Error(), "leaves it alone") {
+		t.Errorf("another program: %v", err)
+	}
+	if _, err := os.Lstat(userUnit(g)); err == nil {
+		t.Error("a user copy was written over the system-wide unit")
+	}
+}
+
+func TestSystemdOwnCopyOverASystemWideUnit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("systemd's folders are POSIX ones")
+	}
+	f := newFixture(t)
+	m := f.manager("linux")
+	if err := m.Install(context.Background(), service.InstallOptions{NoStart: true}); err != nil {
+		t.Fatal(err)
+	}
+	sys := systemUnitAt(t, f, "/usr/lib/systemd/user", "/usr/bin/layerdeck run")
+	// install does not write the copy that hides it again.
+	err := m.Install(context.Background(), service.InstallOptions{})
+	if err == nil || !strings.Contains(err.Error(), "configured outside Layerdeck (the system's own configuration: NixOS, or a system package) at "+sys) ||
+		!strings.Contains(err.Error(), "remove that copy with: "+hint.Command("service", "uninstall")) {
+		t.Errorf("install: %v", err)
+	}
+	f.stdout.Reset()
+	if err := m.Uninstall(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(userUnit(f)); err == nil {
+		t.Error("the own copy is still there")
+	}
+	if want := "layerdeck.service is still configured outside Layerdeck (the system's own configuration: NixOS, or a system package) at " + sys + "; remove it there"; !strings.Contains(f.stdout.String(), want) {
+		t.Errorf("stdout %q, want %q", f.stdout, want)
+	}
+}
+
+func TestTheServiceRefusesToRunAsRoot(t *testing.T) {
+	for _, goos := range []string{"linux", "darwin"} {
+		f := newFixture(t)
+		f.env.UID = 0
+		m := f.manager(goos)
+		for action, do := range map[string]func() error{
+			"install":   func() error { return m.Install(context.Background(), service.InstallOptions{}) },
+			"uninstall": func() error { return m.Uninstall(context.Background()) },
+			"restart":   func() error { return m.Restart(context.Background()) },
+		} {
+			err := do()
+			if err == nil || !strings.Contains(err.Error(), "this runs as root, but the Layerdeck service is a per-user one") ||
+				!strings.Contains(err.Error(), "run it as that user, without sudo: "+hint.Command("service", action)) {
+				t.Errorf("%s %s: %v", goos, action, err)
+			}
+		}
+		if f.calls() != "" {
+			t.Errorf("%s calls:\n%s", goos, f.calls())
+		}
+		if entries, _ := os.ReadDir(f.env.Home); len(entries) != 0 {
+			t.Errorf("%s wrote in the home: %v", goos, entries)
+		}
 	}
 }
