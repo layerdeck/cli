@@ -675,6 +675,23 @@ func TestNameAndFingerprint(t *testing.T) {
 	}
 }
 
+// A rename on the website, which the account merge writes into the
+// config, does not restart the watcher: the name is left out of the
+// fingerprint. Any other change still does.
+func TestARenameDoesNotChangeTheFingerprint(t *testing.T) {
+	p := printerConfig()
+	renamed := p
+	renamed.Name = "Garage"
+	if New(newFakeDriver(), p, Deps{}).Fingerprint() != New(newFakeDriver(), renamed, Deps{}).Fingerprint() {
+		t.Error("a new name changes the fingerprint")
+	}
+	other := p
+	other.PrinterID = "another"
+	if New(newFakeDriver(), p, Deps{}).Fingerprint() == New(newFakeDriver(), other, Deps{}).Fingerprint() {
+		t.Error("a new printer_id leaves the fingerprint as it was")
+	}
+}
+
 func writeFile(path string) error { return os.WriteFile(path, []byte("x"), 0o600) }
 
 func TestEachRunHasItsOwnInstance(t *testing.T) {

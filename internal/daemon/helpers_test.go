@@ -40,6 +40,10 @@ type fakeAPI struct {
 	// beforePrint, when set, runs on each request to /v1/prints, with its
 	// token, before the answer.
 	beforePrint func(token string)
+	// printers is the answer to GET /v1/bridge/printers; reads counts
+	// those requests, answered or not.
+	printers []map[string]string
+	reads    int
 }
 
 func newAPI(t *testing.T, tokens ...string) *fakeAPI {
@@ -55,9 +59,13 @@ func (a *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	a.mu.Lock()
 	down, ok, cut, before := a.down, a.tokens[token], a.cut, a.beforePrint
-	if r.URL.Path == "/v1/prints" {
+	switch r.URL.Path {
+	case "/v1/prints":
 		a.tries++
+	case "/v1/bridge/printers":
+		a.reads++
 	}
+	printers := a.printers
 	a.mu.Unlock()
 	if before != nil && r.URL.Path == "/v1/prints" {
 		before(token)
@@ -91,6 +99,11 @@ func (a *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 		a.mu.Unlock()
 		w.WriteHeader(http.StatusCreated)
 		_, _ = io.WriteString(w, "{}")
+	case "/v1/bridge/printers":
+		if printers == nil {
+			printers = []map[string]string{}
+		}
+		_ = json.NewEncoder(w).Encode(printers)
 	default:
 		w.WriteHeader(http.StatusNotFound)
 	}
@@ -112,6 +125,19 @@ func (a *fakeAPI) setBeforePrint(f func(token string)) {
 	a.mu.Lock()
 	a.beforePrint = f
 	a.mu.Unlock()
+}
+
+// setPrinters is the account's printer list from now on.
+func (a *fakeAPI) setPrinters(printers ...map[string]string) {
+	a.mu.Lock()
+	a.printers = printers
+	a.mu.Unlock()
+}
+
+func (a *fakeAPI) printerReads() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.reads
 }
 
 func (a *fakeAPI) setDown(down bool) {

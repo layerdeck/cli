@@ -61,6 +61,10 @@ func TestNoOutputShowsATokenOrAnAccessCode(t *testing.T) {
 			_, _ = io.WriteString(w, "{}")
 			return
 		}
+		if r.URL.Path == "/v1/bridge/printers" { // the account's printers: this one
+			_, _ = io.WriteString(w, `[{"id":"`+printerID+`","name":"Bench","serial":"`+serial+`","local_ip":"","model":"P1S"}]`)
+			return
+		}
 		_, _ = io.WriteString(w, "[]")
 	}))
 	t.Cleanup(srv.Close)

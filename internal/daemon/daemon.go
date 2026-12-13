@@ -1,10 +1,12 @@
 // Package daemon is `layerdeck run`: the one background process per
 // computer. It serves the control socket, holds the website's event
 // stream open (the listener), runs the outbox loop, and supervises the
-// printer watchers. One part failing never
-// stops the others. It reads the config every few seconds and on
-// config.reload, and restarts only the parts a change affects. It never
-// writes the config.
+// printer watchers. One part failing never stops the others. It reads the
+// config every few seconds and on config.reload, and restarts only the
+// parts a change affects. Its account part rereads the account's printers
+// every few minutes and writes them into the config, under the config's
+// lock (config.Update); once the server has answered, only those printers
+// are followed.
 package daemon
 
 import (
@@ -14,10 +16,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/layerdeck/cli/internal/account"
 	"github.com/layerdeck/cli/internal/api"
 	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/control"
@@ -56,6 +62,11 @@ type Options struct {
 	Wait    func(ctx context.Context, d time.Duration) bool // the listener's sleep between connections
 	Launch  func() launch.Info                              // launch.Current
 	OnReady func()                                          // called once the socket is served and the parts started
+
+	// Account reads the account's printers (account.Fetch); nil runs no
+	// account part, and every printer of the config is followed.
+	Account      func(ctx context.Context, server, token string) ([]account.Remote, error)
+	AccountEvery time.Duration // between reads of the account's printers: 5 min
 }
 
 // Daemon is one run of `layerdeck run`.
@@ -75,6 +86,9 @@ type Daemon struct {
 	lastTest  time.Time
 	nextTry   time.Time
 	lastError string
+	// account is the account's serials as the server gave them last; nil
+	// until it has answered once.
+	account map[string]bool
 }
 
 // New is a daemon with o's defaults filled in. Nothing runs until Run.
@@ -96,6 +110,9 @@ func New(o Options) *Daemon {
 	}
 	if o.RestartMax == 0 {
 		o.RestartMax = 5 * time.Minute
+	}
+	if o.AccountEvery <= 0 {
+		o.AccountEvery = 5 * time.Minute
 	}
 	return &Daemon{o: o, runID: control.NewRunID(), started: time.Now(),
 		sup:  NewSupervisor(o.RestartFirst, o.RestartMax),
@@ -189,7 +206,8 @@ func tokenDigest(token string) string {
 }
 
 // load reads the config and returns its digest: what the server, the
-// token and the printers are, and whether it could be read.
+// token, the printers and the account's printers are, and whether it could
+// be read.
 func (d *Daemon) load() string {
 	cfg, err := config.Load()
 	d.mu.Lock()
@@ -197,17 +215,38 @@ func (d *Daemon) load() string {
 	if err == nil {
 		d.good = cfg
 	}
+	followed := "every printer"
+	if d.account != nil {
+		followed = strings.Join(slices.Sorted(maps.Keys(d.account)), ",")
+	}
 	d.mu.Unlock()
 	token, tokenErr := cfg.TokenValue()
 	printers, _ := json.Marshal(cfg.Printers)
-	return digest(fmt.Sprint(err), cfg.ServerOrDefault(), token, fmt.Sprint(tokenErr), string(printers))
+	return digest(fmt.Sprint(err), cfg.ServerOrDefault(), token, fmt.Sprint(tokenErr), string(printers), followed)
+}
+
+// followAccount follows only serials from now on, and reads the config at
+// once: the account part may have just written a new printer into it.
+func (d *Daemon) followAccount(serials map[string]bool) {
+	d.mu.Lock()
+	d.account = serials
+	d.mu.Unlock()
+	d.Reload()
+}
+
+// accountKnown says whether the server has given the account's printers.
+func (d *Daemon) accountKnown() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.account != nil
 }
 
 // workers is what should run for the config load read last. A config that
 // cannot be read changes the listener only, which says so: the printer
 // watchers keep the last good config's printers, so that a config saved
 // half-written, or broken by hand, does not stop them and lose the job
-// events they have not yet saved.
+// events they have not yet saved. Once the server has given the account's
+// printers, only those are followed.
 func (d *Daemon) workers() []Worker {
 	d.mu.Lock()
 	cfg, err := d.cfg, d.cfgErr
@@ -215,12 +254,24 @@ func (d *Daemon) workers() []Worker {
 	if err != nil {
 		watched.Printers = d.good.Printers
 	}
+	if d.account != nil {
+		var followed []config.Printer
+		for _, p := range watched.Printers {
+			if d.account[p.Serial] {
+				followed = append(followed, p)
+			}
+		}
+		watched.Printers = followed
+	}
 	d.mu.Unlock()
 	token, tokenErr := cfg.TokenValue()
 	ws := []Worker{
 		&listenerWorker{d: d, token: tokenDigest(token),
 			fp: digest(fmt.Sprint(err), cfg.ServerOrDefault(), token, fmt.Sprint(tokenErr))},
 		&outboxWorker{d: d},
+	}
+	if d.o.Account != nil {
+		ws = append(ws, &accountWorker{d: d, fp: digest(cfg.ServerOrDefault(), tokenDigest(token))})
 	}
 	return append(ws, d.o.Watchers.Workers(watched)...)
 }
@@ -337,9 +388,10 @@ func (d *Daemon) Status() control.Status {
 		switch p.Name {
 		case ListenerName:
 			st.Listener = p
-		case OutboxName:
 		default:
-			st.Printers = append(st.Printers, p)
+			if strings.HasPrefix(p.Name, "printer/") {
+				st.Printers = append(st.Printers, p)
+			}
 		}
 	}
 	st.Listener.LastTest = stamp(lastTest)

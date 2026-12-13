@@ -153,10 +153,14 @@ func New(drv driver.Driver, p config.Printer, d Deps) *Watcher {
 func (w *Watcher) Name() string { return "printer/" + w.printer.Serial }
 
 // Fingerprint changes when the printer's settings change, or previews are
-// turned on or off, which restarts the watcher. It is a hash: the settings
-// hold the access code.
+// turned on or off, which restarts the watcher. The name is left out: the
+// account merge writes a rename on the website into the config, and a
+// rename must not cut a connection. It is a hash: the settings hold the
+// access code.
 func (w *Watcher) Fingerprint() string {
-	data, _ := json.Marshal(w.printer)
+	p := w.printer
+	p.Name = ""
+	data, _ := json.Marshal(p)
 	head := w.drv.Family() + "\n"
 	if w.deps.NoPreviews {
 		head += "no previews\n"

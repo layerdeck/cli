@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/layerdeck/cli/internal/account"
 	"github.com/layerdeck/cli/internal/api"
 	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/daemon"
@@ -36,8 +37,9 @@ Runs the Layerdeck daemon in the foreground until it is stopped (Ctrl-C,
 or the service manager). It answers the website's Test button, sends saved
 items, follows each printer of the account listed in the config (its jobs,
 their progress, and what its slots hold), and serves the control socket
-that status, doctor and the slicer hook talk to. One runs per computer: a
-second one stops at once.
+that status, doctor and the slicer hook talk to. Every 5 minutes it
+rereads the account's printers and writes them into the config. One runs
+per computer: a second one stops at once.
 `
 
 const statusUsage = `usage: layerdeck status [--json]
@@ -97,6 +99,9 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 	d = daemon.New(daemon.Options{
 		Client: client, Store: store, Script: printhook.ScriptName,
 		Version: version.Version, Stderr: stderr, Socket: socket, Watchers: watchers,
+		Account: func(ctx context.Context, server, token string) ([]account.Remote, error) {
+			return account.Fetch(ctx, client, server, token)
+		},
 		OnReady: func() {
 			started = true
 			fmt.Fprintf(stderr, "%s %s daemon running (run %s); Ctrl-C to stop\n", printhook.ScriptName, version.Version, d.RunID())
