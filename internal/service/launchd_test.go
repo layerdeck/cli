@@ -184,11 +184,13 @@ func TestLaunchdUninstallAndRestart(t *testing.T) {
 	if err := m.Restart(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if f.calls() != "launchctl kickstart -k gui/501/app.layerdeck.layerdeck" {
+	// Booted out and loaded again, never kickstart -k: that waits out the
+	// agent's 60 s ThrottleInterval right after a start.
+	if want := "launchctl bootout gui/501/app.layerdeck.layerdeck\nlaunchctl bootstrap gui/501 " + agentPath(f); f.calls() != want {
 		t.Errorf("calls:\n%s", f.calls())
 	}
-	// Not loaded: kickstart fails, and loading it starts it.
-	f.run.On("launchctl kickstart -k gui/501/app.layerdeck.layerdeck", servicetest.Result{Code: 113, Stderr: "Could not find service"})
+	// Not loaded: bootout fails, and loading it starts it.
+	f.run.On("launchctl bootout gui/501/app.layerdeck.layerdeck", servicetest.Result{Code: 3, Stderr: "No such process"})
 	if err := m.Restart(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +198,6 @@ func TestLaunchdUninstallAndRestart(t *testing.T) {
 		t.Errorf("calls:\n%s", f.calls())
 	}
 	// bootout fails when the agent is not loaded; it is removed anyway.
-	f.run.On("launchctl bootout gui/501/app.layerdeck.layerdeck", servicetest.Result{Code: 3, Stderr: "No such process"})
 	if err := m.Uninstall(context.Background()); err != nil {
 		t.Fatal(err)
 	}

@@ -259,11 +259,16 @@ func (m *launchdManager) Restart(ctx context.Context) error {
 		}
 		label = p.Label
 	}
-	if _, err := m.launchctl(ctx, "kickstart", "-k", m.target(label)); err != nil {
-		if managed {
+	if managed {
+		if _, err := m.launchctl(ctx, "kickstart", "-k", m.target(label)); err != nil {
 			return failed("restart "+label, err, m.logFix())
 		}
-		// Not loaded (booted out by hand): loading it starts it.
+	} else {
+		// Our own agent is booted out and loaded again, as install does.
+		// kickstart -k would wait out ThrottleInterval (60 s) when the job
+		// started less than a minute ago, past CommandTimeout. bootout fails
+		// when the agent is not loaded, which is fine: loading it starts it.
+		_, _ = m.launchctl(ctx, "bootout", m.target(LaunchdLabel))
 		if err := m.bootstrap(ctx, found.path); err != nil {
 			return err
 		}
