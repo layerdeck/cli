@@ -1,0 +1,169 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/user"
+	"runtime"
+	"strings"
+
+	"github.com/layerdeck/cli/internal/config"
+	"github.com/layerdeck/cli/internal/hint"
+	"github.com/layerdeck/cli/internal/launch"
+	"github.com/layerdeck/cli/internal/problem"
+	"github.com/layerdeck/cli/internal/service"
+	"github.com/layerdeck/cli/internal/version"
+)
+
+const serviceUsage = `usage: layerdeck service install [--linger] [--no-start]
+       layerdeck service uninstall
+       layerdeck service restart
+
+Runs the daemon (layerdeck run) in the background as your own user, never
+as root: a systemd user unit on Linux (layerdeck.service), a launchd agent
+on macOS (app.layerdeck.layerdeck), a scheduled task on Windows
+(Layerdeck, started through layerdeck-bg.exe beside layerdeck.exe). The
+unit runs this binary with this config, given as --config.
+
+install     write the unit and start it, replacing the one installed before.
+            A unit managed elsewhere (a link into /nix/store from
+            home-manager or nix-darwin, or a file you cannot write) is left
+            as it is: install shows what to put in it, and restarts it when
+            it runs this binary.
+  --linger    Linux: keep it running while you are logged out
+              (loginctl enable-linger), without asking
+  --no-start  start it at the next login only
+uninstall   stop it and remove its unit.
+restart     restart it, after an update or a change to its unit.
+`
+
+// The service manager and the commands it runs; tests replace them.
+var (
+	serviceGOOS                  = runtime.GOOS
+	serviceRunner service.Runner = service.Exec{}
+)
+
+// serviceEnv is this computer as a service.Manager sees it.
+func serviceEnv(stdout, stderr io.Writer) service.Env {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		home = "."
+	}
+	env := service.Env{
+		Run: serviceRunner, Home: home, Program: hint.Program(), Config: problem.ConfigFile(),
+		Getenv: os.Getenv, UID: os.Getuid(), User: loginName(), Version: version.Version,
+		Stdout: stdout, Stderr: stderr,
+	}
+	if launch.IsTerminal(os.Stdin) {
+		env.Ask = askYesNo(bufio.NewReader(os.Stdin), stdout)
+	}
+	return env
+}
+
+// loginName is getpass.getuser(): the login name from the environment,
+// else from the user database.
+func loginName() string {
+	for _, name := range []string{"LOGNAME", "USER", "LNAME", "USERNAME"} {
+		if v := os.Getenv(name); v != "" {
+			return v
+		}
+	}
+	if u, err := user.Current(); err == nil {
+		return u.Username
+	}
+	return ""
+}
+
+// askYesNo is ask_yes_no: an empty answer is the default.
+func askYesNo(in *bufio.Reader, out io.Writer) func(string, bool) bool {
+	return func(question string, yes bool) bool {
+		choices := "y/N"
+		if yes {
+			choices = "Y/n"
+		}
+		fmt.Fprintf(out, "%s [%s] ", question, choices)
+		line, err := in.ReadString('\n')
+		answer := strings.ToLower(strings.TrimSpace(line))
+		if answer == "" {
+			return yes && (err == nil || line != "")
+		}
+		return answer == "y" || answer == "yes"
+	}
+}
+
+// serviceManager is this computer's service manager, or nil.
+func serviceManager(stdout, stderr io.Writer) service.Manager {
+	return service.For(serviceGOOS, serviceEnv(stdout, stderr))
+}
+
+// runService is layerdeck service install|uninstall|restart.
+func runService(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprint(stderr, serviceUsage)
+		return 2
+	}
+	action, opts := args[0], service.InstallOptions{}
+	if action == "-h" || action == "--help" {
+		fmt.Fprint(stdout, serviceUsage)
+		return 0
+	}
+	for _, a := range args[1:] {
+		switch {
+		case a == "-h" || a == "--help":
+			fmt.Fprint(stdout, serviceUsage)
+			return 0
+		case action == "install" && a == "--linger":
+			opts.Linger = true
+		case action == "install" && a == "--no-start":
+			opts.NoStart = true
+		default:
+			fmt.Fprintf(stderr, "layerdeck service %s: unknown argument %q\n%s", action, a, serviceUsage)
+			return 2
+		}
+	}
+	if action != "install" && action != "uninstall" && action != "restart" {
+		fmt.Fprintf(stderr, "layerdeck service: unknown action %q\n%s", action, serviceUsage)
+		return 2
+	}
+	m := serviceManager(stdout, stderr)
+	if m == nil {
+		fmt.Fprintf(stderr, "layerdeck service: no background service on %s; run the daemon under your own supervisor with: %s\n",
+			serviceGOOS, hint.Command("run"))
+		return 2
+	}
+	var err error
+	switch action {
+	case "install":
+		warnBeforeInstall(stderr)
+		if err = m.Install(ctx, opts); err == nil && !opts.NoStart {
+			fmt.Fprintf(stdout, "see what it does with: %s\n", hint.Command("status"))
+		}
+	case "uninstall":
+		err = m.Uninstall(ctx)
+	case "restart":
+		err = m.Restart(ctx)
+		if errors.Is(err, service.ErrNotInstalled) {
+			err = fmt.Errorf("%w; install it with: %s", err, hint.Command("service", "install"))
+		}
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "layerdeck service %s: %v\n", action, err)
+		return 1
+	}
+	return 0
+}
+
+// warnBeforeInstall says what keeps the daemon from sending anything
+// yet: a config it cannot use, or no link. Neither stops the install:
+// the daemon reads the config again within seconds, so a link made later
+// needs no restart.
+func warnBeforeInstall(stderr io.Writer) {
+	cfg, err := config.LoadReadOnly()
+	for _, p := range problem.ForConfig(cfg, err) {
+		fmt.Fprintf(stderr, "warning: %s; fix: %s. The service is installed anyway and picks up the change by itself.\n", p.Summary, p.Fix)
+	}
+}

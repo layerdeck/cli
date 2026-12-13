@@ -35,6 +35,7 @@ const usage = `layerdeck — Layerdeck's client in one file.
     layerdeck run                         # the daemon: the website's Test button and saved items
     layerdeck status [--json]             # what the daemon does, and what is wrong with its fix
     layerdeck doctor [--offline]          # check the setup, changing nothing
+    layerdeck service install | uninstall | restart   # run the daemon in the background
     layerdeck listen                      # the Test button and saved items, when no daemon runs
     layerdeck outbox [flush | clear --rejected | clear --other-servers]   # what waits to be sent
     layerdeck printers [--seconds N] [--json]   # printers here: LAN-only or cloud, bound or not
@@ -46,17 +47,17 @@ Every command takes --config FILE (default: config.v2.json in the config folder)
 // Commands of later phases. They are known names, so they are never taken
 // for a G-code path.
 var later = map[string]bool{
-	"ams": true, "service": true, "update": true, "verify": true, "install": true,
+	"ams": true, "update": true, "verify": true, "install": true,
 	"init": true, "logs": true, "config": true,
 }
 
 // The later commands the Python bundle has today.
-var python = map[string]bool{"ams": true, "service": true, "update": true, "verify": true, "install": true}
+var python = map[string]bool{"ams": true, "update": true, "verify": true, "install": true}
 
 // known is every first argument that names a command, never a G-code path.
 func known(name string) bool {
 	switch name {
-	case "help", "-h", "--help", "version", "--version", "link", "listen", "print", "outbox", "printers", "run", "status", "doctor":
+	case "help", "-h", "--help", "version", "--version", "link", "listen", "print", "outbox", "printers", "run", "status", "doctor", "service":
 		return true
 	}
 	return later[name]
@@ -147,6 +148,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runDoctor(context.Background(), args[1:], stdout, stderr)
 	case command == "printers":
 		return runPrinters(args[1:], stdout, stderr)
+	case command == "service":
+		return runService(context.Background(), args[1:], stdout, stderr)
 	}
 	// Any other first argument is a G-code path, or an option before one:
 	// the slicer's call.

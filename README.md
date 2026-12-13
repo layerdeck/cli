@@ -17,6 +17,7 @@ On its first run the binary copies the pyz's settings into
     layerdeck run                   # the daemon, in the foreground
     layerdeck status [--json]
     layerdeck doctor [--offline]
+    layerdeck service install [--linger] [--no-start] | uninstall | restart
     layerdeck listen
     layerdeck outbox
     layerdeck printers [--seconds N] [--json]   # LAN-only or cloud, bound or not
@@ -37,8 +38,11 @@ Every 5 minutes it rereads your account's printers and writes each one's
 Layerdeck id, name and address into the config (a new printer gets a new
 entry; nothing is removed), then follows only those. A read-only config is
 never written: the daemon logs once which lines to add.
-Run it under your own supervisor
-for now; a later pre-release installs it as a service. `layerdeck status`
+`layerdeck service install` runs it
+in the background as your own user: a systemd user unit, a launchd agent,
+or a scheduled task that starts it through `layerdeck-bg.exe`, which must
+sit next to `layerdeck.exe`. A unit that home-manager or nix-darwin
+manages is never replaced; install prints the line to put in it. `layerdeck status`
 says what it does and what is wrong, with the fix; `layerdeck doctor`
 checks the whole setup and changes nothing. Neither ever shows a token.
 

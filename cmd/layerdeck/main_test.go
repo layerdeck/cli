@@ -52,7 +52,7 @@ func TestHelpListsTheCommands(t *testing.T) {
 		if code := run([]string{arg}, &out, &errOut); code != 0 {
 			t.Fatalf("%s: exit %d", arg, code)
 		}
-		for _, want := range []string{"layerdeck PATH.gcode", "layerdeck link", "layerdeck run", "layerdeck status", "layerdeck doctor", "layerdeck listen", "layerdeck outbox", "layerdeck printers", "layerdeck version", "--config FILE"} {
+		for _, want := range []string{"layerdeck PATH.gcode", "layerdeck link", "layerdeck run", "layerdeck status", "layerdeck doctor", "layerdeck listen", "layerdeck outbox", "layerdeck printers", "layerdeck service install", "layerdeck version", "--config FILE"} {
 			if !strings.Contains(out.String(), want) {
 				t.Errorf("%s: help lacks %q", arg, want)
 			}
@@ -189,7 +189,7 @@ func TestAKnownCommandIsNeverAGCodePath(t *testing.T) {
 		{[]string{"link"}, false}, {[]string{"listen"}, false}, {[]string{"outbox"}, false},
 		{[]string{"outbox", "x.gcode"}, false}, {[]string{"print"}, false}, {[]string{"version"}, false}, {[]string{"--version"}, false},
 		{[]string{"help"}, false}, {[]string{"verify"}, false}, {[]string{"link", "--bogus"}, false},
-		{[]string{"printers"}, false}, {[]string{"printers", "x.gcode"}, false},
+		{[]string{"printers"}, false}, {[]string{"printers", "x.gcode"}, false}, {[]string{"service"}, false},
 		{[]string{"print", "x.gcode"}, true}, {[]string{"x.gcode"}, true}, {[]string{"--dry-run", "x.gcode"}, true},
 		{[]string{"--unknown", "foo"}, false}, {nil, false},
 	} {
