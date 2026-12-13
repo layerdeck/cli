@@ -2,7 +2,7 @@
 // CLI and the slicer hook. JSON lines; the first message each way is a
 // handshake with the protocol version and a run id, so an old client and a
 // new daemon never misread each other. Nothing that crosses it holds a
-// token or an access code. In phase 1 only tests run the server side.
+// token or an access code: a secret shows only as a Presence.
 package control
 
 import (
@@ -14,20 +14,23 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
 	"github.com/layerdeck/cli/internal/logx"
 	"github.com/layerdeck/cli/internal/netx"
-	"github.com/layerdeck/cli/internal/state"
 )
 
 const (
 	ProtocolVersion = 1
 	// PokeTimeout bounds the hook's whole poke: connect, handshake, answer.
 	PokeTimeout = 200 * time.Millisecond
+	// CallTimeout bounds a command's question to the daemon: its status,
+	// or a reload.
+	CallTimeout = 2 * time.Second
+	// maxReply bounds one line a client reads: a status with every
+	// printer fits well under it.
+	maxReply = 1 << 20
 )
 
 var (
@@ -35,27 +38,32 @@ var (
 	ErrAlreadyRunning = errors.New("another Layerdeck daemon already serves the control socket")
 )
 
-// Message is every message on the socket. Only plain fields: a secret
-// cannot ride along.
+// Message is every message on the socket. Status is set only on the
+// daemon's answer to status.get, and every field in it is plain text or a
+// number (TestNoMessageCanCarryASecret).
 type Message struct {
-	Type    string `json:"type"`
-	Version int    `json:"version,omitempty"`
-	RunID   string `json:"run_id,omitempty"`
-	Error   string `json:"error,omitempty"`
+	Type    string  `json:"type"`
+	Version int     `json:"version,omitempty"`
+	RunID   string  `json:"run_id,omitempty"`
+	Error   string  `json:"error,omitempty"`
+	Status  *Status `json:"status,omitempty"`
 }
 
-// Handler is what the daemon does for a message.
+// Handler is what every daemon does: outbox.poke, send the outbox now.
 type Handler interface {
-	Poke() // outbox.poke: send the outbox now
+	Poke()
 }
 
-// Path is $XDG_RUNTIME_DIR/layerdeck/control.sock, else the state
-// folder's control.sock.
-func Path() string {
-	if x := os.Getenv("XDG_RUNTIME_DIR"); x != "" && filepath.IsAbs(x) {
-		return filepath.Join(x, "layerdeck", "control.sock")
-	}
-	return filepath.Join(state.Dir(), "control.sock")
+// StatusHandler answers status.get. A Handler without it answers that it
+// does not report its status.
+type StatusHandler interface {
+	Status() Status
+}
+
+// ReloadHandler answers config.reload: read the config again now, not at
+// the next look.
+type ReloadHandler interface {
+	Reload()
 }
 
 // NewRunID is 16 random hex characters naming one process's run.
@@ -69,7 +77,7 @@ func NewRunID() string {
 type Server struct {
 	ln      net.Listener
 	runID   string
-	uid     int
+	uid     int // the user a Unix socket serves; unused on Windows
 	handler Handler
 	mu      sync.Mutex
 	closed  bool
@@ -123,13 +131,8 @@ func (s *Server) handle(conn net.Conn) {
 			logx.Warnf("a control connection handler panicked (%T); that connection was closed", r)
 		}
 	}()
-	uid, err := peerUID(conn)
-	if err != nil {
-		logx.Warnf("refused a control connection from an unknown user (%v); only this user (%d) may connect", err, s.uid)
-		return
-	}
-	if uid != s.uid {
-		logx.Warnf("refused a control connection from user %d; only this user (%d) may connect", uid, s.uid)
+	if err := s.checkPeer(conn); err != nil {
+		logx.Warnf("%v", err)
 		return
 	}
 	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
@@ -157,19 +160,125 @@ func (s *Server) handle(conn net.Conn) {
 			_ = send(conn, Message{Type: "error", Error: "not a JSON message"})
 			return
 		}
-		switch m.Type {
-		case "outbox.poke":
-			s.handler.Poke()
-			_ = send(conn, Message{Type: "ok"})
-		default: // never repeat what the client sent: it could be anything
-			_ = send(conn, Message{Type: "error", Error: "unknown message type"})
+		if send(conn, s.answer(m)) != nil {
+			return
 		}
 	}
+}
+
+// answer is the reply to one message after the handshake.
+func (s *Server) answer(m Message) Message {
+	switch m.Type {
+	case "outbox.poke":
+		s.handler.Poke()
+		return Message{Type: "ok"}
+	case "status.get":
+		h, ok := s.handler.(StatusHandler)
+		if !ok {
+			return Message{Type: "error", Error: "this daemon does not report its status"}
+		}
+		st := h.Status()
+		return Message{Type: "status", Status: &st}
+	case "config.reload":
+		h, ok := s.handler.(ReloadHandler)
+		if !ok {
+			return Message{Type: "error", Error: "this daemon does not read its config again on request"}
+		}
+		h.Reload()
+		return Message{Type: "ok"}
+	}
+	// Never repeat what the client sent: it could be anything.
+	return Message{Type: "error", Error: "unknown message type"}
+}
+
+// Call asks a running daemon one thing within timeout: it connects,
+// exchanges handshakes and, when m.Type is not "", sends m and returns
+// the answer. With an empty m it returns the daemon's handshake (its run
+// id). An error wrapping ErrNoDaemon means nothing listens; an answer of
+// type "error" is returned with an error that quotes it.
+func Call(ctx context.Context, dial netx.DialFunc, path string, timeout time.Duration, m Message) (Message, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	conn, err := dialControl(ctx, dial, path)
+	if err != nil {
+		return Message{}, err
+	}
+	defer func() { _ = conn.Close() }()
+	deadline, _ := ctx.Deadline()
+	_ = conn.SetDeadline(deadline)
+	in := bufio.NewScanner(conn)
+	in.Buffer(make([]byte, 0, 4096), maxReply)
+	read := func() (Message, error) {
+		if !in.Scan() {
+			if err := in.Err(); err != nil {
+				return Message{}, err
+			}
+			return Message{}, errors.New("the daemon closed the connection")
+		}
+		var reply Message
+		err := json.Unmarshal(in.Bytes(), &reply)
+		return reply, err
+	}
+	if err := send(conn, Message{Type: "handshake", Version: ProtocolVersion, RunID: NewRunID()}); err != nil {
+		return Message{}, err
+	}
+	hello, err := read()
+	if err != nil {
+		return Message{}, err
+	}
+	if hello.Type != "handshake" || hello.Version != ProtocolVersion {
+		return Message{}, fmt.Errorf("the daemon refused the handshake: %s", hello.Error)
+	}
+	if m.Type == "" {
+		return hello, nil
+	}
+	if err := send(conn, m); err != nil {
+		return Message{}, err
+	}
+	reply, err := read()
+	if err != nil {
+		return Message{}, err
+	}
+	if reply.Type == "error" {
+		return reply, fmt.Errorf("the daemon refused %s: %s", m.Type, reply.Error)
+	}
+	return reply, nil
 }
 
 // Poke asks a running daemon to send the outbox now. Any error means the
 // caller sends it itself: ErrNoDaemon when nothing listens, another error
 // when the daemon did not answer in time or speaks another version.
 func Poke(ctx context.Context, dial netx.DialFunc, path string, timeout time.Duration) error {
-	return poke(ctx, dial, path, timeout)
+	reply, err := Call(ctx, dial, path, timeout, Message{Type: "outbox.poke"})
+	if err != nil {
+		return err
+	}
+	if reply.Type != "ok" {
+		return fmt.Errorf("the daemon did not take the poke: %s", reply.Error)
+	}
+	return nil
+}
+
+// Reload asks a running daemon to read the config again now.
+func Reload(ctx context.Context, dial netx.DialFunc, path string, timeout time.Duration) error {
+	reply, err := Call(ctx, dial, path, timeout, Message{Type: "config.reload"})
+	if err != nil {
+		return err
+	}
+	if reply.Type != "ok" {
+		return fmt.Errorf("the daemon did not take the reload: %s", reply.Error)
+	}
+	return nil
+}
+
+// GetStatus is a running daemon's status.
+func GetStatus(ctx context.Context, dial netx.DialFunc, path string, timeout time.Duration) (Status, error) {
+	reply, err := Call(ctx, dial, path, timeout, Message{Type: "status.get"})
+	if err != nil {
+		return Status{}, err
+	}
+	if reply.Type != "status" || reply.Status == nil {
+		return Status{}, errors.New("the daemon answered status.get without a status")
+	}
+	return *reply.Status, nil
 }

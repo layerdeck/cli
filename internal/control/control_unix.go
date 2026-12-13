@@ -3,62 +3,45 @@
 package control
 
 import (
-	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"os"
 	"path/filepath"
 	"syscall"
-	"time"
 
 	"github.com/layerdeck/cli/internal/fsx"
 	"github.com/layerdeck/cli/internal/netx"
+	"github.com/layerdeck/cli/internal/state"
 )
 
-func poke(ctx context.Context, dial netx.DialFunc, path string, timeout time.Duration) error {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
+// Path is $XDG_RUNTIME_DIR/layerdeck/control.sock, else the state
+// folder's control.sock.
+func Path() string {
+	if x := os.Getenv("XDG_RUNTIME_DIR"); x != "" && filepath.IsAbs(x) {
+		return filepath.Join(x, "layerdeck", "control.sock")
+	}
+	return filepath.Join(state.Dir(), "control.sock")
+}
+
+func dialControl(ctx context.Context, dial netx.DialFunc, path string) (net.Conn, error) {
 	conn, err := dial(ctx, "unix", path)
 	if err != nil {
-		return fmt.Errorf("%w (%w)", ErrNoDaemon, err)
+		return nil, fmt.Errorf("%w (%w)", ErrNoDaemon, err)
 	}
-	defer func() { _ = conn.Close() }()
-	deadline, _ := ctx.Deadline()
-	_ = conn.SetDeadline(deadline)
-	in := bufio.NewScanner(conn)
-	in.Buffer(make([]byte, 0, 4096), 64*1024)
-	read := func() (Message, error) {
-		if !in.Scan() {
-			if err := in.Err(); err != nil {
-				return Message{}, err
-			}
-			return Message{}, errors.New("the daemon closed the connection")
-		}
-		var m Message
-		err := json.Unmarshal(in.Bytes(), &m)
-		return m, err
-	}
-	if err := send(conn, Message{Type: "handshake", Version: ProtocolVersion, RunID: NewRunID()}); err != nil {
-		return err
-	}
-	reply, err := read()
+	return conn, nil
+}
+
+// checkPeer accepts only a process of this user: SO_PEERCRED on Linux,
+// LOCAL_PEERCRED (getpeereid) on macOS.
+func (s *Server) checkPeer(conn net.Conn) error {
+	uid, err := peerUID(conn)
 	if err != nil {
-		return err
+		return fmt.Errorf("refused a control connection from an unknown user (%w); only this user (%d) may connect", err, s.uid)
 	}
-	if reply.Type != "handshake" || reply.Version != ProtocolVersion {
-		return fmt.Errorf("the daemon refused the handshake: %s", reply.Error)
-	}
-	if err := send(conn, Message{Type: "outbox.poke"}); err != nil {
-		return err
-	}
-	if reply, err = read(); err != nil {
-		return err
-	}
-	if reply.Type != "ok" {
-		return fmt.Errorf("the daemon did not take the poke: %s", reply.Error)
+	if uid != s.uid {
+		return fmt.Errorf("refused a control connection from user %d; only this user (%d) may connect", uid, s.uid)
 	}
 	return nil
 }

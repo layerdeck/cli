@@ -6,20 +6,31 @@ import (
 	"context"
 	"errors"
 	"net"
-	"time"
+	"os"
+	"path/filepath"
 
 	"github.com/layerdeck/cli/internal/netx"
+	"github.com/layerdeck/cli/internal/state"
 )
 
-// The named pipe is deferred to phase 2: the daemon will serve
-// \\.\pipe\layerdeck-<SID> with the DACL D:P(A;;GA;;;<SID>), through
-// go-winio, and check each client's SID. Until then there is no daemon to
-// poke, and the hook flushes itself. Phase 2 replaces this file only.
-func poke(context.Context, netx.DialFunc, string, time.Duration) error { return ErrNoDaemon }
+// Until Task 2 of plan 2c-1 there is no pipe: no daemon can be asked, and
+// the hook sends the outbox itself.
 
-// Listen is not in phase 1 on Windows.
+// Path is phase 1's: Task 2 makes it the named pipe.
+func Path() string {
+	if x := os.Getenv("XDG_RUNTIME_DIR"); x != "" && filepath.IsAbs(x) {
+		return filepath.Join(x, "layerdeck", "control.sock")
+	}
+	return filepath.Join(state.Dir(), "control.sock")
+}
+
+func dialControl(context.Context, netx.DialFunc, string) (net.Conn, error) { return nil, ErrNoDaemon }
+
+// Listen is not served on Windows until the named pipe.
 func Listen(string, string, Handler) (*Server, error) {
 	return nil, errors.New("the Windows control pipe comes with the phase 2 daemon")
 }
 
-func peerUID(net.Conn) (int, error) { return -1, errors.New("no peer check on Windows until phase 2") }
+func (s *Server) checkPeer(net.Conn) error {
+	return errors.New("no peer check on Windows until the named pipe")
+}

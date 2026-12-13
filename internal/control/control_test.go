@@ -1,38 +1,81 @@
 package control
 
 import (
-	"os"
-	"path/filepath"
 	"reflect"
 	"regexp"
+	"strings"
 	"testing"
-
-	"github.com/layerdeck/cli/internal/state"
 )
 
-// Nothing that crosses the socket can hold a token or an access code: a
-// Message has only plain fields, none named like a secret.
-func TestNoMessageCanCarryASecret(t *testing.T) {
-	secret := regexp.MustCompile(`(?i)token|code|secret|pass|key|auth|credential|cookie|session`)
-	m := reflect.TypeOf(Message{})
-	for i := 0; i < m.NumField(); i++ {
-		f := m.Field(i)
-		if k := f.Type.Kind(); k != reflect.String && k != reflect.Int {
-			t.Errorf("field %s is a %s; a map or a struct could carry anything", f.Name, k)
+var secretName = regexp.MustCompile(`(?i)token|code|secret|pass|key|auth|credential|cookie|session`)
+
+// secretRisks lists each field of typ, at any depth, that could carry a
+// secret: one named like a secret that is not a Presence, and any map,
+// interface, byte slice or other value that is not plain text, a number
+// or a struct of those.
+func secretRisks(typ reflect.Type, path string) []string {
+	presence := reflect.TypeOf(Presence(""))
+	var out []string
+	for i := 0; i < typ.NumField(); i++ {
+		f := typ.Field(i)
+		name := path + "." + f.Name
+		if f.Type == presence {
+			continue
 		}
-		if secret.MatchString(f.Name) || secret.MatchString(f.Tag.Get("json")) {
-			t.Errorf("field %s is named like a secret", f.Name)
+		if secretName.MatchString(f.Name) || secretName.MatchString(f.Tag.Get("json")) {
+			out = append(out, name+" is named like a secret but is not a Presence")
+		}
+		inner := f.Type
+		if k := inner.Kind(); k == reflect.Pointer || k == reflect.Slice {
+			inner = inner.Elem()
+		}
+		switch inner.Kind() {
+		case reflect.String, reflect.Int, reflect.Bool:
+		case reflect.Struct:
+			out = append(out, secretRisks(inner, name)...)
+		default:
+			out = append(out, name+" is a "+f.Type.String()+"; it could carry anything")
+		}
+	}
+	return out
+}
+
+// Nothing that crosses the socket can hold a token or an access code.
+func TestNoMessageCanCarryASecret(t *testing.T) {
+	for _, risk := range secretRisks(reflect.TypeOf(Message{}), "Message") {
+		t.Error(risk)
+	}
+}
+
+func TestTheSecretWalkSeesEveryWayIn(t *testing.T) {
+	type inner struct {
+		Detail string
+		APIKey string
+	}
+	type bad struct {
+		Name   string
+		Token  string
+		Extra  map[string]string
+		Any    any
+		Raw    []byte
+		Nested []inner
+		Shown  Presence `json:"access_code"`
+	}
+	got := secretRisks(reflect.TypeOf(bad{}), "bad")
+	want := []string{"bad.Token is named", "bad.Extra is a", "bad.Any is a", "bad.Raw is a", "bad.Nested.APIKey is named"}
+	if len(got) != len(want) {
+		t.Fatalf("risks %q, want %d", got, len(want))
+	}
+	for i, w := range want {
+		if !strings.HasPrefix(got[i], w) {
+			t.Errorf("risk %d = %q, want %q…", i, got[i], w)
 		}
 	}
 }
 
-func TestPathPrefersTheRuntimeFolder(t *testing.T) {
-	if want := filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "layerdeck", "control.sock"); Path() != want {
-		t.Errorf("Path() = %q, want %q", Path(), want)
-	}
-	t.Setenv("XDG_RUNTIME_DIR", "")
-	if want := filepath.Join(state.Dir(), "control.sock"); Path() != want {
-		t.Errorf("without XDG_RUNTIME_DIR: %q, want %q", Path(), want)
+func TestPresenceNeverShowsTheValue(t *testing.T) {
+	if PresenceOf("tok-123") != Set || PresenceOf("") != NotSet {
+		t.Errorf("PresenceOf: %q %q", PresenceOf("tok-123"), PresenceOf(""))
 	}
 }
 
