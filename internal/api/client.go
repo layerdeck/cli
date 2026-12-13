@@ -261,6 +261,9 @@ func JSONOrEmpty(raw []byte) map[string]any {
 	return out
 }
 
+// answerLimit bounds an answer the client reads.
+const answerLimit = 1 << 20
+
 // Do sends one request with a compact JSON body (when body is not nil) and
 // the token (when it is not ""). A json.RawMessage body is sent byte for
 // byte, never re-encoded: an outbox item's body is printhook.Encode's
@@ -271,27 +274,63 @@ func JSONOrEmpty(raw []byte) map[string]any {
 // or not: a link's claim_secret and the token that comes back are as
 // secret as a bearer.
 func (c *Client) Do(ctx context.Context, method, server, path string, body any, token string) (int, map[string]any, error) {
-	to, err := target(server, path, "")
+	var data []byte
+	if raw, ok := body.(json.RawMessage); ok {
+		data = raw
+	} else if body != nil {
+		var err error
+		if data, err = encode(body); err != nil {
+			return 0, nil, err
+		}
+	}
+	status, header, raw, err := c.send(ctx, method, server, path, body != nil, data, token, answerLimit)
 	if err != nil {
 		return 0, nil, err
 	}
+	answer := JSONOrEmpty(raw)
+	if status < 200 || status > 299 {
+		return status, answer, &HTTPError{Status: status, Body: answer, Header: header}
+	}
+	return status, answer, nil
+}
+
+// GetRaw is a GET with the token (when it is not "") that returns the
+// answer as it is, for an answer that is not a JSON object (a list). An
+// answer over 1 MiB is an error; a status outside 2xx is an *HTTPError.
+// The address is checked first, as in Do.
+func (c *Client) GetRaw(ctx context.Context, server, path, token string) ([]byte, error) {
+	status, header, raw, err := c.send(ctx, http.MethodGet, server, path, false, nil, token, answerLimit+1)
+	if err != nil {
+		return nil, err
+	}
+	if status < 200 || status > 299 {
+		return nil, &HTTPError{Status: status, Body: JSONOrEmpty(raw), Header: header}
+	}
+	if len(raw) > answerLimit {
+		return nil, fmt.Errorf("the answer of %s%s is larger than 1 MiB", Shown(server), path)
+	}
+	return raw, nil
+}
+
+// send is one request to path on server, with body as JSON when hasBody,
+// and the token when it is not "". It returns the status, the headers and
+// at most limit bytes of the answer.
+func (c *Client) send(ctx context.Context, method, server, path string, hasBody bool, body []byte, token string, limit int64) (int, http.Header, []byte, error) {
+	to, err := target(server, path, "")
+	if err != nil {
+		return 0, nil, nil, err
+	}
 	var reader io.Reader
-	if raw, ok := body.(json.RawMessage); ok {
-		reader = bytes.NewReader(raw)
-	} else if body != nil {
-		data, err := encode(body)
-		if err != nil {
-			return 0, nil, err
-		}
-		reader = bytes.NewReader(data)
+	if hasBody {
+		reader = bytes.NewReader(body)
 	}
 	ctx, cancel := context.WithTimeout(ctx, requestLimit)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, method, to, reader)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, nil, err
 	}
-	if body != nil {
+	if hasBody {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("User-Agent", c.UserAgent)
@@ -300,20 +339,16 @@ func (c *Client) Do(ctx context.Context, method, server, path string, body any, 
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, nil, err
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit))
 	if cerr := resp.Body.Close(); err == nil && cerr != nil {
 		err = cerr
 	}
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, nil, err
 	}
-	answer := JSONOrEmpty(raw)
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return resp.StatusCode, answer, &HTTPError{Status: resp.StatusCode, Body: answer, Header: resp.Header}
-	}
-	return resp.StatusCode, answer, nil
+	return resp.StatusCode, resp.Header, raw, nil
 }
 
 // GetJSON fetches a public JSON document (versions.json), over https or

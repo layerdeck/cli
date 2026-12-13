@@ -350,3 +350,55 @@ func TestQuoteSegmentEscapesAllButUnreserved(t *testing.T) {
 		}
 	}
 }
+
+func TestGetRawReadsTheAnswerAsItIsWithTheToken(t *testing.T) {
+	var got *http.Request
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r
+		_, _ = io.WriteString(w, `[{"id":"p1"}]`)
+	}))
+	t.Cleanup(srv.Close)
+	raw, err := NewClient("layerdeck/test", netx.Dial()).GetRaw(context.Background(), srv.URL, "/v1/bridge/printers", "mat_abc")
+	if err != nil || string(raw) != `[{"id":"p1"}]` {
+		t.Fatalf("GetRaw = %q, %v", raw, err)
+	}
+	if got.Method != http.MethodGet || got.URL.Path != "/v1/bridge/printers" ||
+		got.Header.Get("Authorization") != "Bearer mat_abc" || got.Header.Get("User-Agent") != "layerdeck/test" {
+		t.Errorf("request %s %s %v", got.Method, got.URL.Path, got.Header)
+	}
+}
+
+func TestGetRawGivesAnErrorStatusAsAnHTTPError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = io.WriteString(w, `{"error":{"code":"NOT_FOUND"}}`)
+	}))
+	t.Cleanup(srv.Close)
+	raw, err := NewClient("t", netx.Dial()).GetRaw(context.Background(), srv.URL, "/v1/bridge/printers", "tok")
+	var he *HTTPError
+	if !errors.As(err, &he) || he.Status != 404 || raw != nil {
+		t.Fatalf("GetRaw = %q, %v", raw, err)
+	}
+	if code := he.Body["error"].(map[string]any)["code"]; code != "NOT_FOUND" {
+		t.Errorf("body %v", he.Body)
+	}
+}
+
+func TestGetRawRefusesAnAnswerOverOneMiB(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(strings.Repeat(" ", 1<<20+1)))
+	}))
+	t.Cleanup(srv.Close)
+	if raw, err := NewClient("t", netx.Dial()).GetRaw(context.Background(), srv.URL, "/v1/bridge/printers", "tok"); err == nil ||
+		!strings.Contains(err.Error(), "1 MiB") {
+		t.Errorf("GetRaw = %d bytes, %v", len(raw), err)
+	}
+}
+
+func TestGetRawNeverSendsTheTokenToARemotePlainHTTPServer(t *testing.T) {
+	_, err := NewClient("t", netx.Dial()).GetRaw(context.Background(), "http://layerdeck.example", "/v1/bridge/printers", "tok")
+	var insecure *InsecureServerError
+	if !errors.As(err, &insecure) {
+		t.Errorf("err %v", err)
+	}
+}

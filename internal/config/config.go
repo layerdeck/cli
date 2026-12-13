@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/layerdeck/cli/internal/fsx"
 	"github.com/layerdeck/cli/internal/logx"
@@ -367,7 +368,7 @@ func removePending(claimed string) error {
 func SavePending(c *Config) error { return savePending(c, "") }
 
 func savePending(c *Config, claimed string) error {
-	err := Save(*c)
+	err := lockedSave(*c)
 	var ro *ReadOnlyError
 	switch {
 	case err == nil:
@@ -539,7 +540,7 @@ func SaveToken(c *Config, token string) error {
 	c.PendingLink = nil
 	if c.TokenFile == "" {
 		c.Token = token
-		if err := Save(*c); err != nil {
+		if err := lockedSave(*c); err != nil {
 			return err
 		}
 		return removePending(claimed)
@@ -553,4 +554,80 @@ func SaveToken(c *Config, token string) error {
 		return err
 	}
 	return savePending(c, claimed)
+}
+
+// lockWait is how long Update, SavePending and SaveToken wait for another
+// process that changes the config; tests shorten it.
+var lockWait = 2 * time.Second
+
+// LockPath is the lock file beside the config, taken by every change that
+// loads, changes and saves it.
+func LockPath() string { return Path() + ".lock" }
+
+// lock takes LockPath. The default folder is Layerdeck's own and is made
+// private; a --config file's folder is made when missing and otherwise left
+// as it is.
+func lock() (*fsx.Lock, error) {
+	path := LockPath()
+	mu.RLock()
+	shared := override != ""
+	mu.RUnlock()
+	var l *fsx.Lock
+	var err error
+	if shared {
+		if err = os.MkdirAll(filepath.Dir(path), 0o700); err == nil {
+			l, err = fsx.LockForeign(path, lockWait)
+		}
+	} else {
+		l, err = fsx.TryLock(path, lockWait)
+	}
+	if errors.Is(err, fsx.ErrBusy) {
+		return nil, fmt.Errorf("the config %s is being changed by another Layerdeck process (its lock %s is %w); try again in a moment",
+			Path(), path, err)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("cannot lock the config %s through %s (%w)", Path(), path, err)
+	}
+	return l, nil
+}
+
+// lockedSave is Save under the config's lock. A config that must not be
+// written is refused before the lock is taken, so no lock file is made
+// beside it.
+func lockedSave(c Config) error {
+	if why := ReadOnly(); why != "" {
+		return &ReadOnlyError{Path: Path(), Reason: why}
+	}
+	l, err := lock()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = l.Unlock() }() // the save's own error is the one that counts
+	return Save(c)
+}
+
+// Update loads the config, lets change change it and saves it when change
+// says it did, all under the config's lock, so that two processes never
+// save over each other's change. A config that must not be written is the
+// *ReadOnlyError, before change runs. A config that cannot be read is
+// Load's error, and is never written. An error from change is returned and
+// nothing is saved.
+func Update(change func(c *Config) (changed bool, err error)) error {
+	if why := ReadOnly(); why != "" {
+		return &ReadOnlyError{Path: Path(), Reason: why}
+	}
+	l, err := lock()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = l.Unlock() }()
+	c, err := Load()
+	if err != nil {
+		return err
+	}
+	changed, err := change(&c)
+	if err != nil || !changed {
+		return err
+	}
+	return Save(c)
 }
