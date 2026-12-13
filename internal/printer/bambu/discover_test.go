@@ -111,6 +111,7 @@ func TestDiscoverListsWhatItHeardBySerial(t *testing.T) {
 		t.Skipf("cannot bind a UDP port here: %v", err)
 	}
 	defer func() { _ = l.Close() }()
+	l.accept = func(net.Addr, driver.Found) bool { return true } // the test sends from loopback
 	for _, a := range [][]byte{
 		announcement("SN2", "192.168.1.78", ""), []byte("noise"), announcement("SN1", "192.168.1.77", ""),
 	} {
@@ -130,7 +131,11 @@ func TestDiscoverListsWhatItHeardBySerial(t *testing.T) {
 // Listen hears every announcement until its context ends. The test binds
 // port 0, never 2021.
 func TestListenHearsAnnouncementsUntilItsContextEnds(t *testing.T) {
-	d := &Driver{DiscoveryPort: "0"}
+	// The test sends from loopback; the datagrams count as sent from
+	// 192.168.1.77, so only an announcement of that address is heard.
+	d := &Driver{DiscoveryPort: "0", accept: func(_ net.Addr, f driver.Found) bool {
+		return fromItself(&net.UDPAddr{IP: net.IPv4(192, 168, 1, 77), Port: 2021}, f)
+	}}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	ports := make(chan string, 1)
@@ -152,7 +157,7 @@ func TestListenHearsAnnouncementsUntilItsContextEnds(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = conn.Close() }()
-	for _, a := range [][]byte{[]byte("noise"), announcement("SN1", "192.168.1.77", "")} {
+	for _, a := range [][]byte{[]byte("noise"), announcement("SN2", "192.168.1.78", ""), announcement("SN1", "192.168.1.77", "")} {
 		if _, err := conn.Write(a); err != nil {
 			t.Fatal(err)
 		}
@@ -185,3 +190,25 @@ func TestListenFailsOnAPortItCannotBind(t *testing.T) {
 }
 
 var _ driver.Listener = (*Driver)(nil)
+
+// Anything on the network can send an announcement, but not from another
+// address than its own: one whose Location is not where it came from is
+// ignored.
+func TestAnAnnouncementCountsOnlyFromTheAddressItNames(t *testing.T) {
+	f := driver.Found{Serial: "SN1", Address: "192.168.1.77"}
+	for _, c := range []struct {
+		src  net.Addr
+		want bool
+	}{
+		{&net.UDPAddr{IP: net.IPv4(192, 168, 1, 77), Port: 2021}, true},
+		{&net.UDPAddr{IP: net.ParseIP("::ffff:192.168.1.77"), Port: 2021}, true},
+		{&net.UDPAddr{IP: net.IPv4(192, 168, 1, 78), Port: 2021}, false},
+		{&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 2021}, false},
+		{&net.TCPAddr{IP: net.IPv4(192, 168, 1, 77), Port: 2021}, false},
+		{nil, false},
+	} {
+		if got := fromItself(c.src, f); got != c.want {
+			t.Errorf("fromItself(%v) = %v", c.src, got)
+		}
+	}
+}

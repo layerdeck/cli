@@ -15,10 +15,12 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"net/netip"
 	"os"
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -130,6 +132,9 @@ type Watcher struct {
 	firmware string
 	// address is where the open session connected, "" while none is open.
 	address string
+	// tried is why each address of the last round of connect failed, by
+	// addressKey.
+	tried map[string]error
 	// loads holds finished filament loads through their settle time;
 	// inJob is whether the last event said a job may hold the printer.
 	loads loadSettler
@@ -186,9 +191,11 @@ func (w *Watcher) Fingerprint() string {
 // settings change restarts it. A missing or refused access code, or a CA
 // file that cannot be used, also ends the wait when what access_code_file
 // or ca_file holds changes, as the fix may be made in that file, which the
-// settings only name. A printer with no address at all also wakes when it
-// announces itself. Run ends the preview fetches it started before it
-// returns: their context is ctx, and it waits for them.
+// settings only name. A printer with no address at all, or one whose
+// configured address answers with another certificate or as another
+// printer, also wakes when it announces itself from an address not tried
+// yet: it may have moved. Run ends the preview fetches it started before
+// it returns: their context is ctx, and it waits for them.
 func (w *Watcher) Run(ctx context.Context, report func(state, detail string)) error {
 	defer w.previews.wait()
 	for {
@@ -209,15 +216,23 @@ func (w *Watcher) Run(ctx context.Context, report func(state, detail string)) er
 			return nil
 		}
 		if state, detail, stuck := w.stuck(err); stuck {
+			if wakesOnAnnouncement(state) {
+				if address, ok := w.untried(); ok {
+					logx.Infof("%s: the printer announced itself at %s; trying it there", w.printer.Serial, address)
+					continue
+				}
+			}
 			logx.Warnf("%s", detail)
 			report(state, detail)
 			if wakesOnFiles(state) && w.filesChange(ctx) {
 				logx.Infof("%s: the access code or the CA file changed; connecting again", w.printer.Serial)
 				continue
 			}
-			if state == StateNoAddress && w.announces(ctx) {
-				logx.Infof("%s: the printer announced itself; connecting", w.printer.Serial)
-				continue
+			if wakesOnAnnouncement(state) {
+				if address, ok := w.announces(ctx); ok {
+					logx.Infof("%s: the printer announced itself at %s; trying it there", w.printer.Serial, address)
+					continue
+				}
 			}
 			<-ctx.Done()
 			return nil
@@ -226,27 +241,88 @@ func (w *Watcher) Run(ctx context.Context, report func(state, detail string)) er
 	}
 }
 
-// candidate is an address to try the printer at, and where it came from,
-// for the log.
-type candidate struct{ address, from string }
+// candidate is an address to try the printer at, where it came from, for
+// the log, and whether it is the configured address (written the same way
+// or not).
+type candidate struct {
+	address, from string
+	configured    bool
+}
 
 // addresses is where to try the printer, in order and without repeats: the
 // address it announced within the last hour, the one where it proved
-// itself before, and the configured one.
+// itself before, and the configured one. Addresses are compared as IP
+// addresses (sameAddress).
 func (w *Watcher) addresses() []candidate {
 	var out []candidate
-	add := func(address, from string) {
-		if address == "" || slices.ContainsFunc(out, func(c candidate) bool { return c.address == address }) {
+	add := func(address, from string, configured bool) {
+		if address == "" {
 			return
 		}
-		out = append(out, candidate{address: address, from: from})
+		if i := slices.IndexFunc(out, func(c candidate) bool { return sameAddress(c.address, address) }); i >= 0 {
+			out[i].configured = out[i].configured || configured
+			return
+		}
+		out = append(out, candidate{address: address, from: from, configured: configured})
 	}
 	if f, _, ok := w.deps.Heard.Fresh(w.printer.Serial, w.deps.Now()); ok {
-		add(f.Address, "the address it announced")
+		add(f.Address, "the address it announced", false)
 	}
-	add(w.deps.Book.Get(w.printer.Serial), "where it was found before")
-	add(w.printer.IP, "its configured address")
+	add(w.deps.Book.Get(w.printer.Serial), "where it was found before", false)
+	add(w.printer.IP, "its configured address", true)
 	return out
+}
+
+// sameAddress is true when a and b name one address: equal as IP
+// addresses (an IPv4-mapped IPv6 one as its IPv4 one, sameIP), or, when
+// neither is one, equal host names without regard to case.
+func sameAddress(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	return addressKey(a) == addressKey(b)
+}
+
+// addressKey is an address in one spelling: an IP address as netip writes
+// it, else the host name in lower case, marked so it never equals an IP.
+func addressKey(address string) string {
+	if ip, ok := canonicalIP(address); ok {
+		return ip.String()
+	}
+	return "host " + strings.ToLower(address)
+}
+
+// canonicalIP reads an IP address. An IPv4 address may write a part with
+// leading zeros when that part reads the same in decimal and in octal
+// (192.168.001.110): getaddrinfo reads such a part as octal, a person as
+// decimal, and 010 is 8 to one and 10 to the other, so it is not read.
+func canonicalIP(address string) (netip.Addr, bool) {
+	if ip, err := netip.ParseAddr(address); err == nil {
+		return ip.Unmap(), true
+	}
+	parts := strings.Split(address, ".")
+	if len(parts) != 4 {
+		return netip.Addr{}, false
+	}
+	var b [4]byte
+	for i, part := range parts {
+		trimmed := strings.TrimLeft(part, "0")
+		switch {
+		case part == "" || len(part) > 3 || strings.Trim(part, "0123456789") != "":
+			return netip.Addr{}, false
+		case trimmed == "":
+			b[i] = 0
+		case len(trimmed) != len(part) && (len(trimmed) > 1 || trimmed[0] > '7'):
+			return netip.Addr{}, false
+		default:
+			n, err := strconv.Atoi(trimmed)
+			if err != nil || n > 255 {
+				return netip.Addr{}, false
+			}
+			b[i] = byte(n)
+		}
+	}
+	return netip.AddrFrom4(b), true
 }
 
 // connect opens a session at the first address that works. Anything on
@@ -255,28 +331,32 @@ func (w *Watcher) addresses() []candidate {
 // answer) is skipped with an info line, never reported as the printer's
 // problem. The configured address's error is the one returned. With no
 // configured address, a skipped one gives a plain error the supervisor
-// retries, and no address at all is driver.ErrNoAddress.
+// retries, and no address at all is driver.ErrNoAddress. A CA file that
+// cannot be used is returned at once: it fails at every address. Why each
+// address failed is kept in w.tried.
 func (w *Watcher) connect(ctx context.Context, p driver.Printer, report func(state, detail string)) (driver.Session, error) {
 	serial := w.printer.Serial
 	var configured, skipped error
+	w.tried = map[string]error{}
 	for _, c := range w.addresses() {
 		p.Address = c.address
 		report(StateConnecting, c.address)
 		sess, err := w.drv.Connect(ctx, p)
 		if err == nil {
-			w.learn(c.address)
+			w.learn(c)
 			w.address = c.address
 			detail := ""
-			if c.address != w.printer.IP {
+			if !c.configured {
 				detail = "at " + c.address + ", " + c.from
 			}
 			report(StateConnected, detail)
 			return sess, nil
 		}
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || errors.Is(err, driver.ErrCAFile) {
 			return nil, err
 		}
-		if c.address == w.printer.IP {
+		w.tried[addressKey(c.address)] = err
+		if c.configured {
 			configured = err
 			continue
 		}
@@ -296,15 +376,15 @@ func (w *Watcher) connect(ctx context.Context, p driver.Printer, report func(sta
 	return nil, driver.ErrNoAddress
 }
 
-// learn keeps address as where the printer is, now that its certificate
-// and access code worked there. The configured address forgets what was
-// learned: the config is right again.
-func (w *Watcher) learn(address string) {
-	book, serial := w.deps.Book, w.printer.Serial
+// learn keeps c's address as where the printer is, now that its
+// certificate and access code worked there. The configured address (a host
+// name too) forgets what was learned: the config is right again.
+func (w *Watcher) learn(c candidate) {
+	book, serial, address := w.deps.Book, w.printer.Serial, c.address
 	if book == nil {
 		return
 	}
-	if address == w.printer.IP {
+	if c.configured {
 		if old := book.Get(serial); old != "" {
 			if err := book.Forget(serial); err != nil {
 				logx.Warnf("printer %s answers at its configured address %s again, but %s could not be forgotten (%v)",
@@ -326,30 +406,61 @@ func (w *Watcher) learn(address string) {
 	logx.Warnf("printer %s is now at %s", serial, address)
 }
 
-// announces waits for the printer to announce itself, reading the table
-// every filePoll, and is true once it has. It is false when ctx ends
-// first, or when the watcher hears no announcements.
-func (w *Watcher) announces(ctx context.Context) bool {
+// announces waits for the printer to announce itself from an address not
+// tried in the last round, reading the table every filePoll, and gives
+// that address once it has. It is false when ctx ends first, or when the
+// watcher hears no announcements.
+func (w *Watcher) announces(ctx context.Context) (string, bool) {
 	if w.deps.Heard == nil {
-		return false
+		return "", false
 	}
 	poll := time.NewTicker(w.filePoll)
 	defer poll.Stop()
 	for {
 		select {
 		case <-ctx.Done():
-			return false
+			return "", false
 		case <-poll.C:
-			if _, _, ok := w.deps.Heard.Fresh(w.printer.Serial, w.deps.Now()); ok {
-				return true
+			if address, ok := w.untried(); ok {
+				return address, true
 			}
 		}
 	}
 }
 
+// untried is the printer's fresh announced address when the last round
+// did not try it.
+func (w *Watcher) untried() (string, bool) {
+	f, _, ok := w.deps.Heard.Fresh(w.printer.Serial, w.deps.Now())
+	if !ok {
+		return "", false
+	}
+	if _, tried := w.tried[addressKey(f.Address)]; tried {
+		return "", false
+	}
+	return f.Address, true
+}
+
+// announcedElsewhere is the printer's fresh announced address when it is
+// not the configured one, and why it failed in the last round (nil when it
+// was not tried).
+func (w *Watcher) announcedElsewhere() (address string, why error, ok bool) {
+	f, _, ok := w.deps.Heard.Fresh(w.printer.Serial, w.deps.Now())
+	if !ok || sameAddress(f.Address, w.printer.IP) {
+		return "", nil, false
+	}
+	return f.Address, w.tried[addressKey(f.Address)], true
+}
+
 // wakesOnFiles: a state whose fix may be made in a file the settings name.
 func wakesOnFiles(state string) bool {
 	return state == StateNoAccessCode || state == StateAccessRefused || state == StateCAFile
+}
+
+// wakesOnAnnouncement: a state an announcement from a new address may end,
+// as the printer may be there.
+func wakesOnAnnouncement(state string) bool {
+	return state == StateNoAddress || state == StateCertificateChanged || state == StateWrongPrinter
 }
 
 func (w *Watcher) driverPrinter() (driver.Printer, error) {
@@ -427,10 +538,17 @@ func (w *Watcher) stuck(err error) (state, detail string, ok bool) {
 		return StateNotTrusted, "the certificate of printer " + serial + " is not trusted yet (sha256 " + trust.Presented +
 			"); trust it with " + hint.Command("ams", "--serial", serial, "--trust-new-cert", trust.Presented), true
 	case errors.As(err, &trust) && errors.Is(err, driver.ErrCertificateChanged):
-		return StateCertificateChanged, "printer " + serial + " presented a different certificate than before (sha256 " +
-			trust.Presented + "), so the access code was not sent. If you replaced or reset the printer, run " +
+		head := "printer " + serial + " presented a different certificate than before (sha256 " +
+			trust.Presented + "), so the access code was not sent"
+		if elsewhere, ok := w.elsewhere(entry); ok {
+			return StateCertificateChanged, head + " at " + w.printer.IP + ". " + elsewhere, true
+		}
+		return StateCertificateChanged, head + ". If you replaced or reset the printer, run " +
 			hint.Command("ams", "--serial", serial, "--repin"), true
 	case errors.Is(err, driver.ErrWrongPrinter):
+		if elsewhere, ok := w.elsewhere(entry); ok {
+			return StateWrongPrinter, err.Error() + ". " + elsewhere, true
+		}
 		// The CA file is fine: the address or the serial is not.
 		return StateWrongPrinter, err.Error() + "; put the address of printer " + serial + " as " + config.Line("ip", "ADDRESS") +
 			" " + entry + ", or, if the printer at that address is the one you mean, its serial as " + config.Line("serial", "SERIAL"), true
@@ -445,6 +563,21 @@ func (w *Watcher) stuck(err error) (state, detail string, ok bool) {
 		return StateAccessRefused, "printer " + serial + " refused the LAN access code; check the code on the printer's screen and " + fix, true
 	}
 	return "", "", false
+}
+
+// elsewhere says where the printer announced itself, when that is not its
+// configured address: something else may answer there now, so the person
+// is not told to trust what it presents.
+func (w *Watcher) elsewhere(entry string) (string, bool) {
+	address, why, ok := w.announcedElsewhere()
+	switch {
+	case !ok:
+		return "", false
+	case why == nil:
+		return "The printer announced itself at " + address + ", and is being tried there", true
+	}
+	return "The printer announced itself at " + address + ", but did not connect there either (" + why.Error() +
+		"); if that is the printer, put " + config.Line("ip", address) + " " + entry, true
 }
 
 // noAccessCode is the detail for a missing access code. An entry that names
@@ -732,15 +865,18 @@ func validFirmware(v string) bool { return firmwareShape.MatchString(v) }
 // announced LAN-only mode and binding with when they were heard. Anything
 // on the network can announce any serial, so an announcement counts only
 // within the last hour and from the address the watcher is connected to,
-// where the pinned certificate and the access code worked. A fact not
-// known is left out, and the server keeps what it has for it.
+// where the pinned certificate and the access code worked, compared as IP
+// addresses. A session opened at a configured host name gets no announced
+// facts: those need an IP address as "ip", or an announced or learned
+// address. A fact not known is left out, and the server keeps what it has
+// for it.
 func (w *Watcher) device(now time.Time) map[string]any {
 	device := map[string]any{}
 	if validFirmware(w.firmware) {
 		device["firmware"] = w.firmware
 	}
 	f, at, ok := w.deps.Heard.Fresh(w.printer.Serial, now)
-	if !ok || w.address == "" || f.Address != w.address {
+	if !ok || !sameAddress(f.Address, w.address) {
 		return device
 	}
 	device["announced_at"] = utc(at)

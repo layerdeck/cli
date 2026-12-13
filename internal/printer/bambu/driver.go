@@ -37,6 +37,10 @@ type Driver struct {
 	Now func() time.Time
 	// ConnectTimeout, Resnapshot and VersionGrace override the defaults.
 	ConnectTimeout, Resnapshot, VersionGrace time.Duration
+
+	// accept overrides fromItself (tests: their datagrams come from
+	// loopback).
+	accept func(src net.Addr, f driver.Found) bool
 }
 
 var _ driver.Driver = (*Driver)(nil)

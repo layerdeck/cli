@@ -32,7 +32,7 @@ var serialShape = regexp.MustCompile(`^[A-Za-z0-9]{1,40}$`)
 // printers heard, by serial. A port it cannot bind is an error: Bambu Studio
 // on this computer may hold it.
 func (d *Driver) Discover(ctx context.Context, wait time.Duration) ([]driver.Found, error) {
-	l, err := openListener(ctx, d.announcePort())
+	l, err := d.openListener(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +51,7 @@ func (d *Driver) Listen(ctx context.Context, heard func(driver.Found)) error {
 
 // listen is Listen; bound, when set, is told the port once it is bound.
 func (d *Driver) listen(ctx context.Context, heard func(driver.Found), bound func(port string)) error {
-	l, err := openListener(ctx, d.announcePort())
+	l, err := d.openListener(ctx)
 	if err != nil {
 		return err
 	}
@@ -64,14 +64,14 @@ func (d *Driver) listen(ctx context.Context, heard func(driver.Found), bound fun
 	defer stop()
 	buf := make([]byte, announcementMax)
 	for {
-		n, _, err := l.pc.ReadFrom(buf)
+		n, src, err := l.pc.ReadFrom(buf)
 		if ctx.Err() != nil {
 			return nil
 		}
 		if err != nil {
 			return fmt.Errorf("stopped listening for printer announcements on UDP %s: %w", l.Port(), err)
 		}
-		if f, ok := parseAnnouncement(buf[:n]); ok {
+		if f, ok := l.parse(buf[:n], src); ok {
 			heard(f)
 		}
 	}
@@ -139,8 +139,12 @@ var (
 	bindings    = map[string]string{"occupied": "yes", "free": "no"}
 )
 
-// listener hears announcements on one UDP port.
-type listener struct{ pc net.PacketConn }
+// listener hears announcements on one UDP port. accept says whether an
+// announcement counts, given where its datagram came from.
+type listener struct {
+	pc     net.PacketConn
+	accept func(src net.Addr, f driver.Found) bool
+}
 
 // openListener binds the port with address reuse, as Python does, so it can
 // share it with Bambu Studio where the OS allows.
@@ -151,7 +155,38 @@ func openListener(ctx context.Context, port string) (*listener, error) {
 		return nil, fmt.Errorf("could not listen for printer announcements on UDP %s "+
 			"(Bambu Studio on this computer may hold it; close it and try again): %w", port, err)
 	}
-	return &listener{pc: pc}, nil
+	return &listener{pc: pc, accept: fromItself}, nil
+}
+
+// openListener is the driver's port, with its accept.
+func (d *Driver) openListener(ctx context.Context) (*listener, error) {
+	l, err := openListener(ctx, d.announcePort())
+	if err == nil && d.accept != nil {
+		l.accept = d.accept
+	}
+	return l, err
+}
+
+// parse is the announcement in data, sent from src, when it counts.
+func (l *listener) parse(data []byte, src net.Addr) (driver.Found, bool) {
+	f, ok := parseAnnouncement(data)
+	if !ok || !l.accept(src, f) {
+		return driver.Found{}, false
+	}
+	return f, true
+}
+
+// fromItself is true when the datagram came from the address the
+// announcement names. Any host can send any announcement; this keeps one
+// from naming another host's address.
+func fromItself(src net.Addr, f driver.Found) bool {
+	udp, ok := src.(*net.UDPAddr)
+	if !ok || udp == nil {
+		return false
+	}
+	from, ok := netip.AddrFromSlice(udp.IP)
+	named, err := netip.ParseAddr(f.Address)
+	return ok && err == nil && from.Unmap() == named.Unmap()
 }
 
 func (l *listener) Port() string {
@@ -170,7 +205,7 @@ func (l *listener) collect(ctx context.Context, d time.Duration, want string) ma
 	buf := make([]byte, announcementMax)
 	for ctx.Err() == nil && time.Now().Before(deadline) {
 		_ = l.pc.SetReadDeadline(minTime(deadline, time.Now().Add(250*time.Millisecond)))
-		n, _, err := l.pc.ReadFrom(buf)
+		n, src, err := l.pc.ReadFrom(buf)
 		var ne net.Error
 		if errors.As(err, &ne) && ne.Timeout() {
 			continue
@@ -178,7 +213,7 @@ func (l *listener) collect(ctx context.Context, d time.Duration, want string) ma
 		if err != nil {
 			break
 		}
-		if f, ok := parseAnnouncement(buf[:n]); ok {
+		if f, ok := l.parse(buf[:n], src); ok {
 			seen[f.Serial] = f
 			if want != "" && strings.EqualFold(f.Serial, want) {
 				break

@@ -3,6 +3,7 @@ package watcher
 import (
 	"context"
 	"errors"
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -12,6 +13,10 @@ import (
 
 // fresh is how long an announcement is believed (Python's DISCOVERY_FRESH).
 const fresh = time.Hour
+
+// announceMax is how many serials the table keeps. Any host on the network
+// can announce any serial; past this, the one heard longest ago goes.
+const announceMax = 256
 
 // DiscoveryName is the daemon's part that listens for announcements.
 const DiscoveryName = "discovery"
@@ -36,14 +41,28 @@ type heard struct {
 // NewAnnouncements is an empty table.
 func NewAnnouncements() *Announcements { return &Announcements{seen: map[string]heard{}} }
 
-// Heard records f, heard at at.
+// Heard records f, heard at at. What is no longer fresh at at is dropped,
+// and a new serial past announceMax pushes out the one heard longest ago.
 func (a *Announcements) Heard(f driver.Found, at time.Time) {
 	if a == nil {
 		return
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.seen[strings.ToUpper(f.Serial)] = heard{found: f, at: at}
+	key := strings.ToUpper(f.Serial)
+	if _, known := a.seen[key]; !known {
+		maps.DeleteFunc(a.seen, func(_ string, h heard) bool { return at.Sub(h.at) >= fresh })
+		if len(a.seen) >= announceMax {
+			oldest := ""
+			for k, h := range a.seen {
+				if oldest == "" || h.at.Before(a.seen[oldest].at) {
+					oldest = k
+				}
+			}
+			delete(a.seen, oldest)
+		}
+	}
+	a.seen[key] = heard{found: f, at: at}
 }
 
 // Fresh is the last announcement of serial (any case) and when it was

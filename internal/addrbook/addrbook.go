@@ -8,6 +8,7 @@ package addrbook
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/netip"
 	"os"
@@ -36,6 +37,10 @@ type Book struct {
 	path   string
 	mu     sync.Mutex
 	warned bool // a broken file was logged
+	// unreadable: a file that could not be read was logged; it is said
+	// again only after a read works.
+	unreadable bool
+	readFile   func(string) ([]byte, error) // nil is os.ReadFile; tests swap it
 }
 
 // Open is the book at path. Nothing is read until it is used.
@@ -58,30 +63,38 @@ func (b *Book) Get(serial string) string {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.read().Printers[key(serial)].Address
+	f, _ := b.read()
+	return f.Printers[key(serial)].Address
 }
 
-// Set keeps address as where serial was reached at at.
+// Set keeps address as where serial was reached at at. A file that exists
+// but cannot be read is not written.
 func (b *Book) Set(serial, address string, at time.Time) error {
 	if b == nil {
 		return nil
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	f := b.read()
+	f, err := b.read()
+	if err != nil {
+		return err
+	}
 	f.Printers[key(serial)] = entry{Address: address, LearnedAt: at.UTC().Format("2006-01-02T15:04:05Z")}
 	return b.write(f)
 }
 
-// Forget drops what was learned for serial. With nothing learned, the file
-// is not written.
+// Forget drops what was learned for serial. With nothing learned, or a
+// file that exists but cannot be read, the file is not written.
 func (b *Book) Forget(serial string) error {
 	if b == nil {
 		return nil
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	f := b.read()
+	f, err := b.read()
+	if err != nil {
+		return err
+	}
 	if _, ok := f.Printers[key(serial)]; !ok {
 		return nil
 	}
@@ -92,18 +105,33 @@ func (b *Book) Forget(serial string) error {
 // key is a serial without regard to case, as announcements are matched.
 func key(serial string) string { return strings.ToUpper(serial) }
 
-// read is the file's contents. A missing file is empty; so is one that
-// cannot be read or is not the book, which is logged once.
-func (b *Book) read() file {
+// read is the file's contents. A missing file is empty; so is one that is
+// not the book, which is logged once, and which the next write replaces. A
+// file that exists but cannot be read (EACCES, EIO) is empty with an
+// error: it may hold every learned address, so it must not be written
+// over. That is logged once, and read again on the next call.
+func (b *Book) read() (file, error) {
 	empty := file{Version: version, Printers: map[string]entry{}}
-	raw, err := os.ReadFile(b.path)
+	readFile := b.readFile
+	if readFile == nil {
+		readFile = os.ReadFile
+	}
+	raw, err := readFile(b.path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return empty
+		b.unreadable = false
+		return empty, nil
 	}
+	if err != nil {
+		if !b.unreadable {
+			b.unreadable = true
+			logx.Warnf("cannot read the learned printer addresses in %s (%v); not using or changing them until it can be read",
+				b.path, err)
+		}
+		return empty, fmt.Errorf("cannot read the learned printer addresses in %s (%w)", b.path, err)
+	}
+	b.unreadable = false
 	var f file
-	if err == nil {
-		err = json.Unmarshal(raw, &f)
-	}
+	err = json.Unmarshal(raw, &f)
 	if err == nil && f.Version != version {
 		err = errors.New("it is not version 1")
 	}
@@ -119,12 +147,12 @@ func (b *Book) read() file {
 			logx.Warnf("cannot use the learned printer addresses in %s (%v); starting from none, and the file is replaced "+
 				"once a printer is found", b.path, err)
 		}
-		return empty
+		return empty, nil
 	}
 	if f.Printers == nil {
 		f.Printers = map[string]entry{}
 	}
-	return f
+	return f, nil
 }
 
 func (b *Book) write(f file) error {

@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -109,5 +111,47 @@ func TestSetsFromManyWatchersAllLand(t *testing.T) {
 		if got := Open(path).Get(fmt.Sprintf("SN%d", i)); got != fmt.Sprintf("192.168.1.%d", 10+i) {
 			t.Fatalf("SN%d = %q", i, got)
 		}
+	}
+}
+
+// A file that exists but cannot be read now (EACCES, EIO) is not an empty
+// book: writing would drop every address learned. Nothing is written; the
+// failure is logged once, and the next call reads the file again.
+func TestAFileThatCannotBeReadIsNeverOverwritten(t *testing.T) {
+	var log bytes.Buffer
+	t.Cleanup(logx.SetOutput(&log))
+	path := filepath.Join(t.TempDir(), "addresses.json")
+	b := Open(path)
+	if err := b.Set("SN1", "192.168.1.77", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.readFile = func(string) ([]byte, error) {
+		return nil, &fs.PathError{Op: "open", Path: path, Err: syscall.EACCES}
+	}
+	if err := b.Set("SN2", "192.168.1.78", time.Now()); err == nil {
+		t.Fatal("Set over a file it could not read")
+	}
+	if err := b.Forget("SN1"); err == nil {
+		t.Fatal("Forget in a file it could not read")
+	}
+	if got := b.Get("SN1"); got != "" {
+		t.Fatalf("Get = %q from a file it could not read", got)
+	}
+	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(after, before) {
+		t.Fatalf("the file changed: %s, %v", after, err)
+	}
+	if n := strings.Count(log.String(), "cannot read the learned printer addresses"); n != 1 {
+		t.Fatalf("logged %d times:\n%s", n, log.String())
+	}
+	b.readFile = nil
+	if got := b.Get("SN1"); got != "192.168.1.77" {
+		t.Fatalf("Get = %q once the file reads again", got)
+	}
+	if err := b.Set("SN2", "192.168.1.78", time.Now()); err != nil || b.Get("SN1") != "192.168.1.77" {
+		t.Fatalf("Set once the file reads again: %v; SN1 %q", err, b.Get("SN1"))
 	}
 }

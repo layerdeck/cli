@@ -3,7 +3,9 @@ package watcher
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -39,6 +41,38 @@ func TestAnAnnouncementIsFreshForAnHour(t *testing.T) {
 	none.Heard(driver.Found{Serial: "X"}, at)
 	if _, _, ok := none.Fresh("X", at); ok {
 		t.Fatal("a nil table heard something")
+	}
+}
+
+// Any host on the network can announce any serial, so the table keeps
+// only what is fresh, and at most announceMax serials: the oldest go first.
+func TestTheAnnouncementTableIsBounded(t *testing.T) {
+	a := NewAnnouncements()
+	at := time.Unix(1764500000, 0)
+	serial := func(i int) string { return fmt.Sprintf("SN%05d", i) }
+	for i := range announceMax + 44 {
+		a.Heard(driver.Found{Serial: serial(i), Address: announced}, at.Add(time.Duration(i)*time.Second))
+	}
+	now := at.Add(time.Duration(announceMax+44) * time.Second)
+	if n := len(a.seen); n != announceMax {
+		t.Fatalf("%d serials kept, want %d", n, announceMax)
+	}
+	if _, _, ok := a.Fresh(serial(43), now); ok {
+		t.Fatal("the oldest serials were kept")
+	}
+	if _, _, ok := a.Fresh(serial(44), now); !ok {
+		t.Fatal("a serial within the cap was dropped")
+	}
+	// A serial heard again is not new: it stays, and pushes nothing out.
+	a.Heard(driver.Found{Serial: serial(44), Address: announced}, now)
+	if _, _, ok := a.Fresh(serial(45), now); !ok || len(a.seen) != announceMax {
+		t.Fatalf("hearing a known serial again dropped another; %d kept", len(a.seen))
+	}
+	// An hour later, everything older is gone.
+	later := now.Add(fresh)
+	a.Heard(driver.Found{Serial: "LATE", Address: announced}, later)
+	if n := len(a.seen); n != 1 {
+		t.Fatalf("%d serials kept after an hour, want 1", n)
 	}
 }
 
@@ -334,5 +368,144 @@ func TestAnAnnouncementOlderThanAnHourIsNotSent(t *testing.T) {
 	device, _ := r.srv.seen("POST", "/ams")[1].Body["device"].(map[string]any)
 	if want := map[string]any{"firmware": "01.02.00.00"}; !maps.Equal(device, want) {
 		t.Fatalf("device = %v, want %v", device, want)
+	}
+}
+
+// Something else answers TLS at the configured address now: its
+// certificate is not the pinned one, or names another printer. The
+// watcher waits for a person, but when the printer announces itself from
+// an address not tried yet, it tries that one; the pin still guards the
+// access code, and the address that works is learned.
+func TestAMovedPrinterIsFoundFromAStuckState(t *testing.T) {
+	for _, c := range []struct {
+		state string
+		err   error
+	}{
+		{StateCertificateChanged, &driver.TrustError{Err: driver.ErrCertificateChanged, Presented: "cd"}},
+		{StateWrongPrinter, fmt.Errorf("%w: the certificate at %s names \"X\"", driver.ErrWrongPrinter, configured)},
+	} {
+		t.Run(c.state, func(t *testing.T) {
+			r, _ := addressRig(t, configured)
+			r.drv.at = func(address string) error {
+				if address == configured {
+					return c.err
+				}
+				return nil
+			}
+			r.run()
+			r.state(c.state)
+			r.announce(announced)
+			r.session()
+			if detail := r.state(StateConnected); !strings.Contains(detail, announced) {
+				t.Fatalf("connected detail = %q", detail)
+			}
+			if got := r.w.deps.Book.Get(r.w.printer.Serial); got != announced {
+				t.Fatalf("learned %q", got)
+			}
+		})
+	}
+}
+
+// While the printer has announced itself at another address, the person is
+// not told to repin the certificate at the configured one: that may be
+// another device's.
+func TestAStuckWatcherWithAnAnnouncementElsewhereDoesNotSayRepin(t *testing.T) {
+	r, _ := addressRig(t, configured)
+	r.drv.at = func(address string) error {
+		if address == configured {
+			return &driver.TrustError{Err: driver.ErrCertificateChanged, Presented: "cd"}
+		}
+		return errors.New("dial tcp: connection refused")
+	}
+	r.announce(announced)
+	r.run()
+	detail := r.state(StateCertificateChanged)
+	if strings.Contains(detail, "--repin") || !strings.Contains(detail, "announced itself at "+announced) {
+		t.Fatalf("detail = %q", detail)
+	}
+	if got := r.drv.addresses(); !slices.Equal(got, []string{announced, configured}) {
+		t.Fatalf("tried %v", got)
+	}
+}
+
+// A CA file that cannot be used is the printer's problem whatever its
+// address: with no configured address, it is not reported as a missing one.
+func TestABrokenCAFileIsReportedWithoutAConfiguredAddress(t *testing.T) {
+	p := printerConfig()
+	p.IP, p.CertSHA256, p.CAFile = "", "", filepath.Join(t.TempDir(), "ca.pem")
+	r := newRig(t, p)
+	r.w.deps.Heard = NewAnnouncements()
+	r.announce(announced)
+	r.run()
+	if detail := r.state(StateCAFile); !strings.Contains(detail, "ca.pem") {
+		t.Fatalf("detail = %q", detail)
+	}
+	if err := os.WriteFile(p.CAFile, []byte(goodCA), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.session()
+	r.state(StateConnected)
+}
+
+// Addresses are compared as IP addresses: a configured 192.168.001.110 is
+// the announced 192.168.1.110, tried once, never learned, and the facts
+// announced from it are the printer's.
+func TestAnAddressWrittenWithLeadingZerosIsTheSame(t *testing.T) {
+	r, log := addressRig(t, "192.168.001.110")
+	r.announceFacts(driver.Found{Address: configured, Connection: "lan"})
+	device := firstDevice(t, r, "")
+	if got := r.drv.addresses(); !slices.Equal(got, []string{configured}) {
+		t.Fatalf("tried %v", got)
+	}
+	if r.w.deps.Book.Get(r.w.printer.Serial) != "" || strings.Contains(log.String(), "is now at") {
+		t.Fatalf("learned the configured address:\n%s", log.String())
+	}
+	if device["connection"] != "lan" {
+		t.Fatalf("device = %v", device)
+	}
+}
+
+// A configured host name that answers is the configured address: what was
+// learned is forgotten.
+func TestAConfiguredHostNameThatAnswersForgetsTheLearnedAddress(t *testing.T) {
+	r, _ := addressRig(t, "printer.lan")
+	if err := r.w.deps.Book.Set(r.w.printer.Serial, announced, r.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	r.drv.at = func(address string) error {
+		if address == announced {
+			return errors.New("dial tcp 192.168.1.77:8883: connect: no route to host")
+		}
+		return nil
+	}
+	r.run()
+	r.session()
+	if detail := r.state(StateConnected); detail != "" {
+		t.Fatalf("connected detail = %q", detail)
+	}
+	if got := r.w.deps.Book.Get(r.w.printer.Serial); got != "" {
+		t.Fatalf("still learned %q", got)
+	}
+}
+
+func TestSameAddress(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"192.168.1.110", "192.168.1.110", true},
+		{"192.168.001.110", "192.168.1.110", true},
+		{"192.168.1.007", "192.168.1.7", true},
+		{"192.168.1.010", "192.168.1.10", false}, // octal 8 to getaddrinfo, decimal 10 to a person
+		{"192.168.1.010", "192.168.1.8", false},
+		{"::ffff:192.168.1.110", "192.168.1.110", true},
+		{"FE80::1", "fe80::1", true},
+		{"Printer.LAN", "printer.lan", true},
+		{"printer.lan", "192.168.1.110", false},
+		{"", "", false},
+	} {
+		if got := sameAddress(c.a, c.b); got != c.want {
+			t.Errorf("sameAddress(%q, %q) = %v", c.a, c.b, got)
+		}
 	}
 }
