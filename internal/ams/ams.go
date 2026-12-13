@@ -37,6 +37,7 @@ this command uses a printer, a running daemon steps aside.
 
     layerdeck ams --serial SN --printer-ip IP --printer-id UUID   # once, saved
     layerdeck ams                      # sync every configured printer once
+    layerdeck ams --push               # also set each tray to its spool's filament
     layerdeck ams --dry-run            # print what would be sent, send nothing
     layerdeck ams --from-file r.json --serial SN   # a saved report instead
 
@@ -48,6 +49,8 @@ Options:
   --ca-file FILE       Bambu's CA certificate: it, and the serial, decide whether the printer is trusted
   --trust-new-cert SHA256   trust a first-seen certificate with this fingerprint
   --repin              accept a changed printer certificate once
+  --push               set each idle tray without an RFID tag to the filament of the spool you chose
+  --push-k             experimental: also set your tuned pressure advance (implies --push)
   --from-file FILE     read a saved full report or a capture instead of the printer (needs --serial)
   --dry-run            print what would be sent, send nothing
   -v, --verbose        say what the server did with every slot
@@ -92,7 +95,7 @@ type options struct {
 	serial, printerIP, printerID, amsModel string
 	caFile, trustNewCert                   string
 	fromFile                               string
-	repin, dryRun, verbose                 bool
+	repin, push, pushK, dryRun, verbose    bool
 }
 
 // usageError is a wrong use of the options: exit 2.
@@ -135,6 +138,8 @@ func parse(args []string) (options, error) {
 	fs.StringVar(&o.caFile, "ca-file", "", "")
 	fs.StringVar(&o.trustNewCert, "trust-new-cert", "", "")
 	fs.BoolVar(&o.repin, "repin", false, "")
+	fs.BoolVar(&o.push, "push", false, "")
+	fs.BoolVar(&o.pushK, "push-k", false, "")
 	fs.StringVar(&o.fromFile, "from-file", "", "")
 	fs.BoolVar(&o.dryRun, "dry-run", false, "")
 	fs.BoolVar(&o.verbose, "v", false, "")
@@ -148,6 +153,7 @@ func parse(args []string) (options, error) {
 	if fs.NArg() > 0 {
 		return options{}, usagef("unknown argument %q", fs.Arg(0))
 	}
+	o.push = o.push || o.pushK
 	return o, nil
 }
 

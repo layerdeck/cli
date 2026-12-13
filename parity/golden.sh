@@ -1,6 +1,6 @@
 #!/bin/sh
-# Rewrites testdata/parity, testdata/names, testdata/python, testdata/preview
-# and testdata/golden from the frozen Python references (the hook in
+# Rewrites testdata/parity, testdata/names, testdata/python, testdata/preview,
+# testdata/ams and testdata/golden from the frozen Python references (the hook in
 # parity/reference, the AMS bridge in parity/reference/bridge). The goldens
 # are what the Go client must produce, byte for byte: <case>.payload.json
 # from --dry-run, <case>.flush.txt from --flush, and parity/drivers.py's
@@ -37,6 +37,7 @@ unset LAYERDECK_CONFIG
 python3 -I "$root/parity/drivers.py"
 python3 -I "$root/parity/bridge.py"
 python3 -I "$root/parity/preview.py"
+python3 -I "$root/parity/ams.py"
 # An empty payload or request would pass for a reference that printed
 # nothing: name the case instead.
 for f in "$root"/testdata/golden/*.payload.json "$root"/testdata/golden/*.request.json; do

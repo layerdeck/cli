@@ -76,8 +76,14 @@ func (r *runner) once(ctx context.Context, entry config.Printer) error {
 	}); err != nil {
 		return err
 	}
-	_, err = r.sync(ctx, p, r.env.Now())
-	return err
+	slots, err := r.sync(ctx, p, r.env.Now())
+	if err != nil {
+		return err
+	}
+	if err := r.push(ctx, conn, p, slots); err != nil {
+		return err
+	}
+	return r.drain(ctx, conn, p)
 }
 
 // fromFile syncs a saved full report, or a capture, as if the printer had

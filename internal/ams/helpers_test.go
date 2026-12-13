@@ -122,6 +122,8 @@ type world struct {
 	stdin   string
 	tty     bool
 	env     map[string]string
+	// replies is how long replies are read after a write.
+	replies time.Duration
 }
 
 func newWorld(t *testing.T) *world {
@@ -130,7 +132,7 @@ func newWorld(t *testing.T) *world {
 	t.Cleanup(hint.SetProgram("/opt/ld/layerdeck"))
 	p := bambutest.New(t)
 	p.SetSnapshot(pushall(t))
-	w := &world{t: t, printer: p, api: newAPI(t), env: map[string]string{},
+	w := &world{t: t, printer: p, api: newAPI(t), env: map[string]string{}, replies: 200 * time.Millisecond,
 		driver: &bambu.Driver{MQTTPort: p.MQTTPort, FTPSPort: p.FTPSPort, ConnectTimeout: 5 * time.Second, VersionGrace: 50 * time.Millisecond}}
 	w.save(config.Config{Server: w.api.srv.URL, Token: testToken, Printers: []config.Printer{w.entry()}})
 	return w
@@ -169,7 +171,7 @@ func (w *world) run(socket string, args ...string) (code int, stdout, stderr str
 		Getenv: func(k string) string { return w.env[k] },
 		Client: api.NewClient("layerdeck/test", netx.Dial()), Driver: w.driver,
 		Dial: netx.Dial(), Socket: socket, Host: "test-host", Instance: "abcdef012345",
-		ReplyWait: 200 * time.Millisecond,
+		ReplyWait: w.replies,
 	})
 	return code, out.String(), errOut.String()
 }

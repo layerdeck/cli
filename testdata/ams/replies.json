@@ -1,0 +1,60 @@
+[
+ {
+  "print": {
+   "command": "ams_filament_setting",
+   "result": "success"
+  }
+ },
+ {
+  "print": {
+   "command": "ams_filament_setting",
+   "reason": "x",
+   "result": "SUCCESS"
+  }
+ },
+ {
+  "print": {
+   "command": "ams_filament_setting"
+  }
+ },
+ {
+  "print": {
+   "command": "ams_filament_setting",
+   "reason": "not allowed",
+   "result": "fail"
+  }
+ },
+ {
+  "print": {
+   "command": "extrusion_cali_set",
+   "reason": "",
+   "result": "failed"
+  }
+ },
+ {
+  "print": {
+   "command": "extrusion_cali_set",
+   "result": null
+  }
+ },
+ {
+  "print": {
+   "command": "extrusion_cali_set",
+   "result": 1
+  }
+ },
+ {
+  "print": {
+   "command": "push_status",
+   "result": "fail"
+  }
+ },
+ {
+  "print": "x"
+ },
+ {
+  "info": {
+   "command": "get_version"
+  }
+ }
+]

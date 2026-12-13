@@ -1,0 +1,55 @@
+package ams
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+
+	"github.com/layerdeck/cli/internal/logx"
+	"github.com/layerdeck/cli/internal/printer/bambu"
+)
+
+// push writes the filament of each spool a person chose to its tray, while
+// the printer is idle (Python's Bridge.push). Each write is logged before
+// it is sent.
+func (r *runner) push(ctx context.Context, conn *bambu.Conn, p *printer, slots []map[string]any) error {
+	if !r.o.push {
+		return nil
+	}
+	serial := p.entry.Serial
+	for _, w := range p.state.Pushes(slots, r.o.pushK) {
+		what, _ := json.Marshal(w.Command["print"])
+		logx.Warnf("%s: setting tray %d: %s", serial, w.Slot+1, what)
+		r.say("%s: setting tray %d: %s", serial, w.Slot+1, what)
+		if err := conn.Request(ctx, w.Command); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// drain reads the printer's replies for a moment after a write, so that a
+// refusal is said (Python's drain_replies).
+func (r *runner) drain(ctx context.Context, conn *bambu.Conn, p *printer) error {
+	if !r.o.push {
+		return nil
+	}
+	wait := time.NewTimer(r.env.ReplyWait)
+	defer wait.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-wait.C:
+			return nil
+		case err := <-conn.Lost():
+			return err
+		case m := <-conn.Messages():
+			if why := bambu.Refusal(m.Msg); why != "" {
+				logx.Warnf("%s: %s", p.entry.Serial, why)
+				r.say("%s: %s", p.entry.Serial, why)
+			}
+			r.apply(p, m.Msg)
+		}
+	}
+}

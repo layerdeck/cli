@@ -1,0 +1,368 @@
+[
+ {
+  "name": "a_person_chose",
+  "pushes": [
+   [
+    1,
+    {
+     "print": {
+      "ams_id": 0,
+      "command": "ams_filament_setting",
+      "nozzle_temp_max": 230,
+      "nozzle_temp_min": 190,
+      "setting_id": "",
+      "slot_id": 1,
+      "tray_color": "FF8800FF",
+      "tray_id": 1,
+      "tray_info_idx": "GFA00",
+      "tray_type": "PLA"
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "name": "with_k",
+  "pushes": [
+   [
+    1,
+    {
+     "print": {
+      "ams_id": 0,
+      "command": "ams_filament_setting",
+      "nozzle_temp_max": 230,
+      "nozzle_temp_min": 190,
+      "setting_id": "",
+      "slot_id": 1,
+      "tray_color": "FF8800FF",
+      "tray_id": 1,
+      "tray_info_idx": "GFA00",
+      "tray_type": "PLA"
+     }
+    }
+   ],
+   [
+    1,
+    {
+     "print": {
+      "command": "extrusion_cali_set",
+      "k_value": 0.025,
+      "n_coef": 1.4,
+      "tray_id": 1
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "name": "a_tag_chose",
+  "pushes": [
+   [
+    1,
+    {
+     "print": {
+      "ams_id": 0,
+      "command": "ams_filament_setting",
+      "nozzle_temp_max": 230,
+      "nozzle_temp_min": 190,
+      "setting_id": "",
+      "slot_id": 1,
+      "tray_color": "FF8800FF",
+      "tray_id": 1,
+      "tray_info_idx": "GFA00",
+      "tray_type": "PLA"
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "name": "matched_automatically",
+  "pushes": []
+ },
+ {
+  "name": "no_push",
+  "pushes": []
+ },
+ {
+  "name": "rfid_tray",
+  "pushes": []
+ },
+ {
+  "name": "rfid_ht_tray",
+  "pushes": []
+ },
+ {
+  "name": "external_holder",
+  "pushes": []
+ },
+ {
+  "name": "printing",
+  "pushes": []
+ },
+ {
+  "name": "preparing_lower_case",
+  "pushes": []
+ },
+ {
+  "name": "finished",
+  "pushes": [
+   [
+    1,
+    {
+     "print": {
+      "ams_id": 0,
+      "command": "ams_filament_setting",
+      "nozzle_temp_max": 230,
+      "nozzle_temp_min": 190,
+      "setting_id": "",
+      "slot_id": 1,
+      "tray_color": "FF8800FF",
+      "tray_id": 1,
+      "tray_info_idx": "GFA00",
+      "tray_type": "PLA"
+     }
+    }
+   ],
+   [
+    1,
+    {
+     "print": {
+      "command": "extrusion_cali_set",
+      "k_value": 0.025,
+      "n_coef": 1.4,
+      "tray_id": 1
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "name": "failed",
+  "pushes": [
+   [
+    1,
+    {
+     "print": {
+      "ams_id": 0,
+      "command": "ams_filament_setting",
+      "nozzle_temp_max": 230,
+      "nozzle_temp_min": 190,
+      "setting_id": "",
+      "slot_id": 1,
+      "tray_color": "FF8800FF",
+      "tray_id": 1,
+      "tray_info_idx": "GFA00",
+      "tray_type": "PLA"
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "name": "idle_lower_case",
+  "pushes": [
+   [
+    1,
+    {
+     "print": {
+      "ams_id": 0,
+      "command": "ams_filament_setting",
+      "nozzle_temp_max": 230,
+      "nozzle_temp_min": 190,
+      "setting_id": "",
+      "slot_id": 1,
+      "tray_color": "FF8800FF",
+      "tray_id": 1,
+      "tray_info_idx": "GFA00",
+      "tray_type": "PLA"
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "name": "already_matches",
+  "pushes": []
+ },
+ {
+  "name": "lower_case_tray_colour",
+  "pushes": [
+   [
+    1,
+    {
+     "print": {
+      "ams_id": 0,
+      "command": "ams_filament_setting",
+      "nozzle_temp_max": 0,
+      "nozzle_temp_min": 0,
+      "setting_id": "",
+      "slot_id": 1,
+      "tray_color": "00ae42ff",
+      "tray_id": 1,
+      "tray_info_idx": "GFG99",
+      "tray_type": "PETG"
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "name": "one_temperature",
+  "pushes": [
+   [
+    1,
+    {
+     "print": {
+      "ams_id": 0,
+      "command": "ams_filament_setting",
+      "nozzle_temp_max": 250,
+      "nozzle_temp_min": 220,
+      "setting_id": "",
+      "slot_id": 1,
+      "tray_color": "112233FF",
+      "tray_id": 1,
+      "tray_info_idx": "GFG99",
+      "tray_type": "PETG"
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "name": "float_temperatures_match",
+  "pushes": []
+ },
+ {
+  "name": "no_material_anywhere",
+  "pushes": []
+ },
+ {
+  "name": "material_without_colour",
+  "pushes": [
+   [
+    3,
+    {
+     "print": {
+      "ams_id": 0,
+      "command": "ams_filament_setting",
+      "nozzle_temp_max": 0,
+      "nozzle_temp_min": 0,
+      "setting_id": "",
+      "slot_id": 3,
+      "tray_color": "00000000",
+      "tray_id": 3,
+      "tray_info_idx": "",
+      "tray_type": "PLA"
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "name": "ht_without_tag",
+  "pushes": [
+   [
+    16,
+    {
+     "print": {
+      "ams_id": 128,
+      "command": "ams_filament_setting",
+      "nozzle_temp_max": 0,
+      "nozzle_temp_min": 0,
+      "setting_id": "",
+      "slot_id": 0,
+      "tray_color": "333333FF",
+      "tray_id": 0,
+      "tray_info_idx": "GFN03",
+      "tray_type": "PA"
+     }
+    }
+   ],
+   [
+    16,
+    {
+     "print": {
+      "command": "extrusion_cali_set",
+      "k_value": 0.02,
+      "n_coef": 1.4,
+      "tray_id": 128
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "name": "k_already_set",
+  "pushes": []
+ },
+ {
+  "name": "k_out_of_range",
+  "pushes": []
+ },
+ {
+  "name": "k_as_text",
+  "pushes": [
+   [
+    1,
+    {
+     "print": {
+      "command": "extrusion_cali_set",
+      "k_value": 0.04,
+      "n_coef": 1.4,
+      "tray_id": 1
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "name": "k_rounded",
+  "pushes": [
+   [
+    1,
+    {
+     "print": {
+      "command": "extrusion_cali_set",
+      "k_value": 0.1235,
+      "n_coef": 1.4,
+      "tray_id": 1
+     }
+    }
+   ]
+  ]
+ },
+ {
+  "name": "second_unit",
+  "pushes": [
+   [
+    6,
+    {
+     "print": {
+      "ams_id": 1,
+      "command": "ams_filament_setting",
+      "nozzle_temp_max": 0,
+      "nozzle_temp_min": 0,
+      "setting_id": "",
+      "slot_id": 2,
+      "tray_color": "ABCDEFFF",
+      "tray_id": 2,
+      "tray_info_idx": "",
+      "tray_type": "ABS"
+     }
+    }
+   ],
+   [
+    6,
+    {
+     "print": {
+      "command": "extrusion_cali_set",
+      "k_value": 0.05,
+      "n_coef": 1.4,
+      "tray_id": 6
+     }
+    }
+   ]
+  ]
+ }
+]

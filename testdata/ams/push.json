@@ -1,0 +1,2750 @@
+[
+ {
+  "name": "a_person_chose",
+  "push_k": false,
+  "reports": [
+   {
+    "info": {
+     "command": "get_version",
+     "module": [
+      {
+       "name": "ota",
+       "sw_ver": "01.01.00.00"
+      },
+      {
+       "name": "n3f/0",
+       "sn": "19F06A000000000",
+       "sw_ver": "00.00.07.73"
+      },
+      {
+       "name": "n3s/128",
+       "sn": "19F07B000000000",
+       "sw_ver": "00.00.02.10"
+      }
+     ]
+    },
+    "print": {
+     "ams": {
+      "ams": [
+       {
+        "humidity": "4",
+        "id": "0",
+        "temp": "26.1",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 83,
+          "tag_uid": "1A2B3C4D5E6F7081",
+          "tray_color": "000000FF",
+          "tray_info_idx": "GFA00",
+          "tray_sub_brands": "PLA Basic",
+          "tray_type": "PLA",
+          "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+         },
+         {
+          "id": "1",
+          "remain": -1,
+          "tag_uid": "0000000000000000",
+          "tray_color": "00AE42FF",
+          "tray_info_idx": "GFG99",
+          "tray_sub_brands": "",
+          "tray_type": "PETG",
+          "tray_uuid": "00000000000000000000000000000000"
+         },
+         {
+          "id": "2"
+         },
+         {
+          "id": "3",
+          "tray_color": "00000000",
+          "tray_info_idx": "",
+          "tray_type": ""
+         }
+        ]
+       },
+       {
+        "id": "128",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 40,
+          "tag_uid": "8877665544332211",
+          "tray_color": "333333FF",
+          "tray_info_idx": "GFN03",
+          "tray_sub_brands": "PAHT-CF",
+          "tray_type": "PA-CF",
+          "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+         }
+        ]
+       }
+      ],
+      "tray_exist_bits": "b"
+     },
+     "command": "push_status",
+     "vt_tray": {
+      "id": "254",
+      "tray_color": "FFFFFFFF",
+      "tray_type": "TPU"
+     }
+    }
+   }
+  ],
+  "slots": [
+   {
+    "assigned_by": "user",
+    "push": {
+     "colour_hex": "#ff8800",
+     "filament_id": "GFA00",
+     "k_value": 0.025,
+     "material": "PLA",
+     "nozzle_temp_max": 230,
+     "nozzle_temp_min": 190
+    },
+    "slot_index": 1,
+    "status": "assigned"
+   }
+  ]
+ },
+ {
+  "name": "with_k",
+  "push_k": true,
+  "reports": [
+   {
+    "info": {
+     "command": "get_version",
+     "module": [
+      {
+       "name": "ota",
+       "sw_ver": "01.01.00.00"
+      },
+      {
+       "name": "n3f/0",
+       "sn": "19F06A000000000",
+       "sw_ver": "00.00.07.73"
+      },
+      {
+       "name": "n3s/128",
+       "sn": "19F07B000000000",
+       "sw_ver": "00.00.02.10"
+      }
+     ]
+    },
+    "print": {
+     "ams": {
+      "ams": [
+       {
+        "humidity": "4",
+        "id": "0",
+        "temp": "26.1",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 83,
+          "tag_uid": "1A2B3C4D5E6F7081",
+          "tray_color": "000000FF",
+          "tray_info_idx": "GFA00",
+          "tray_sub_brands": "PLA Basic",
+          "tray_type": "PLA",
+          "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+         },
+         {
+          "id": "1",
+          "remain": -1,
+          "tag_uid": "0000000000000000",
+          "tray_color": "00AE42FF",
+          "tray_info_idx": "GFG99",
+          "tray_sub_brands": "",
+          "tray_type": "PETG",
+          "tray_uuid": "00000000000000000000000000000000"
+         },
+         {
+          "id": "2"
+         },
+         {
+          "id": "3",
+          "tray_color": "00000000",
+          "tray_info_idx": "",
+          "tray_type": ""
+         }
+        ]
+       },
+       {
+        "id": "128",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 40,
+          "tag_uid": "8877665544332211",
+          "tray_color": "333333FF",
+          "tray_info_idx": "GFN03",
+          "tray_sub_brands": "PAHT-CF",
+          "tray_type": "PA-CF",
+          "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+         }
+        ]
+       }
+      ],
+      "tray_exist_bits": "b"
+     },
+     "command": "push_status",
+     "vt_tray": {
+      "id": "254",
+      "tray_color": "FFFFFFFF",
+      "tray_type": "TPU"
+     }
+    }
+   }
+  ],
+  "slots": [
+   {
+    "assigned_by": "user",
+    "push": {
+     "colour_hex": "#ff8800",
+     "filament_id": "GFA00",
+     "k_value": 0.025,
+     "material": "PLA",
+     "nozzle_temp_max": 230,
+     "nozzle_temp_min": 190
+    },
+    "slot_index": 1,
+    "status": "assigned"
+   }
+  ]
+ },
+ {
+  "name": "a_tag_chose",
+  "push_k": false,
+  "reports": [
+   {
+    "info": {
+     "command": "get_version",
+     "module": [
+      {
+       "name": "ota",
+       "sw_ver": "01.01.00.00"
+      },
+      {
+       "name": "n3f/0",
+       "sn": "19F06A000000000",
+       "sw_ver": "00.00.07.73"
+      },
+      {
+       "name": "n3s/128",
+       "sn": "19F07B000000000",
+       "sw_ver": "00.00.02.10"
+      }
+     ]
+    },
+    "print": {
+     "ams": {
+      "ams": [
+       {
+        "humidity": "4",
+        "id": "0",
+        "temp": "26.1",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 83,
+          "tag_uid": "1A2B3C4D5E6F7081",
+          "tray_color": "000000FF",
+          "tray_info_idx": "GFA00",
+          "tray_sub_brands": "PLA Basic",
+          "tray_type": "PLA",
+          "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+         },
+         {
+          "id": "1",
+          "remain": -1,
+          "tag_uid": "0000000000000000",
+          "tray_color": "00AE42FF",
+          "tray_info_idx": "GFG99",
+          "tray_sub_brands": "",
+          "tray_type": "PETG",
+          "tray_uuid": "00000000000000000000000000000000"
+         },
+         {
+          "id": "2"
+         },
+         {
+          "id": "3",
+          "tray_color": "00000000",
+          "tray_info_idx": "",
+          "tray_type": ""
+         }
+        ]
+       },
+       {
+        "id": "128",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 40,
+          "tag_uid": "8877665544332211",
+          "tray_color": "333333FF",
+          "tray_info_idx": "GFN03",
+          "tray_sub_brands": "PAHT-CF",
+          "tray_type": "PA-CF",
+          "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+         }
+        ]
+       }
+      ],
+      "tray_exist_bits": "b"
+     },
+     "command": "push_status",
+     "vt_tray": {
+      "id": "254",
+      "tray_color": "FFFFFFFF",
+      "tray_type": "TPU"
+     }
+    }
+   }
+  ],
+  "slots": [
+   {
+    "assigned_by": "tag",
+    "push": {
+     "colour_hex": "#ff8800",
+     "filament_id": "GFA00",
+     "k_value": 0.025,
+     "material": "PLA",
+     "nozzle_temp_max": 230,
+     "nozzle_temp_min": 190
+    },
+    "slot_index": 1,
+    "status": "assigned"
+   }
+  ]
+ },
+ {
+  "name": "matched_automatically",
+  "push_k": true,
+  "reports": [
+   {
+    "info": {
+     "command": "get_version",
+     "module": [
+      {
+       "name": "ota",
+       "sw_ver": "01.01.00.00"
+      },
+      {
+       "name": "n3f/0",
+       "sn": "19F06A000000000",
+       "sw_ver": "00.00.07.73"
+      },
+      {
+       "name": "n3s/128",
+       "sn": "19F07B000000000",
+       "sw_ver": "00.00.02.10"
+      }
+     ]
+    },
+    "print": {
+     "ams": {
+      "ams": [
+       {
+        "humidity": "4",
+        "id": "0",
+        "temp": "26.1",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 83,
+          "tag_uid": "1A2B3C4D5E6F7081",
+          "tray_color": "000000FF",
+          "tray_info_idx": "GFA00",
+          "tray_sub_brands": "PLA Basic",
+          "tray_type": "PLA",
+          "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+         },
+         {
+          "id": "1",
+          "remain": -1,
+          "tag_uid": "0000000000000000",
+          "tray_color": "00AE42FF",
+          "tray_info_idx": "GFG99",
+          "tray_sub_brands": "",
+          "tray_type": "PETG",
+          "tray_uuid": "00000000000000000000000000000000"
+         },
+         {
+          "id": "2"
+         },
+         {
+          "id": "3",
+          "tray_color": "00000000",
+          "tray_info_idx": "",
+          "tray_type": ""
+         }
+        ]
+       },
+       {
+        "id": "128",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 40,
+          "tag_uid": "8877665544332211",
+          "tray_color": "333333FF",
+          "tray_info_idx": "GFN03",
+          "tray_sub_brands": "PAHT-CF",
+          "tray_type": "PA-CF",
+          "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+         }
+        ]
+       }
+      ],
+      "tray_exist_bits": "b"
+     },
+     "command": "push_status",
+     "vt_tray": {
+      "id": "254",
+      "tray_color": "FFFFFFFF",
+      "tray_type": "TPU"
+     }
+    }
+   }
+  ],
+  "slots": [
+   {
+    "assigned_by": "auto",
+    "push": {
+     "colour_hex": "#ff8800",
+     "filament_id": "GFA00",
+     "k_value": 0.025,
+     "material": "PLA",
+     "nozzle_temp_max": 230,
+     "nozzle_temp_min": 190
+    },
+    "slot_index": 1,
+    "status": "assigned"
+   }
+  ]
+ },
+ {
+  "name": "no_push",
+  "push_k": true,
+  "reports": [
+   {
+    "info": {
+     "command": "get_version",
+     "module": [
+      {
+       "name": "ota",
+       "sw_ver": "01.01.00.00"
+      },
+      {
+       "name": "n3f/0",
+       "sn": "19F06A000000000",
+       "sw_ver": "00.00.07.73"
+      },
+      {
+       "name": "n3s/128",
+       "sn": "19F07B000000000",
+       "sw_ver": "00.00.02.10"
+      }
+     ]
+    },
+    "print": {
+     "ams": {
+      "ams": [
+       {
+        "humidity": "4",
+        "id": "0",
+        "temp": "26.1",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 83,
+          "tag_uid": "1A2B3C4D5E6F7081",
+          "tray_color": "000000FF",
+          "tray_info_idx": "GFA00",
+          "tray_sub_brands": "PLA Basic",
+          "tray_type": "PLA",
+          "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+         },
+         {
+          "id": "1",
+          "remain": -1,
+          "tag_uid": "0000000000000000",
+          "tray_color": "00AE42FF",
+          "tray_info_idx": "GFG99",
+          "tray_sub_brands": "",
+          "tray_type": "PETG",
+          "tray_uuid": "00000000000000000000000000000000"
+         },
+         {
+          "id": "2"
+         },
+         {
+          "id": "3",
+          "tray_color": "00000000",
+          "tray_info_idx": "",
+          "tray_type": ""
+         }
+        ]
+       },
+       {
+        "id": "128",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 40,
+          "tag_uid": "8877665544332211",
+          "tray_color": "333333FF",
+          "tray_info_idx": "GFN03",
+          "tray_sub_brands": "PAHT-CF",
+          "tray_type": "PA-CF",
+          "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+         }
+        ]
+       }
+      ],
+      "tray_exist_bits": "b"
+     },
+     "command": "push_status",
+     "vt_tray": {
+      "id": "254",
+      "tray_color": "FFFFFFFF",
+      "tray_type": "TPU"
+     }
+    }
+   }
+  ],
+  "slots": [
+   {
+    "assigned_by": "user",
+    "push": {},
+    "slot_index": 1
+   },
+   {
+    "assigned_by": "user",
+    "slot_index": 1
+   }
+  ]
+ },
+ {
+  "name": "rfid_tray",
+  "push_k": true,
+  "reports": [
+   {
+    "info": {
+     "command": "get_version",
+     "module": [
+      {
+       "name": "ota",
+       "sw_ver": "01.01.00.00"
+      },
+      {
+       "name": "n3f/0",
+       "sn": "19F06A000000000",
+       "sw_ver": "00.00.07.73"
+      },
+      {
+       "name": "n3s/128",
+       "sn": "19F07B000000000",
+       "sw_ver": "00.00.02.10"
+      }
+     ]
+    },
+    "print": {
+     "ams": {
+      "ams": [
+       {
+        "humidity": "4",
+        "id": "0",
+        "temp": "26.1",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 83,
+          "tag_uid": "1A2B3C4D5E6F7081",
+          "tray_color": "000000FF",
+          "tray_info_idx": "GFA00",
+          "tray_sub_brands": "PLA Basic",
+          "tray_type": "PLA",
+          "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+         },
+         {
+          "id": "1",
+          "remain": -1,
+          "tag_uid": "0000000000000000",
+          "tray_color": "00AE42FF",
+          "tray_info_idx": "GFG99",
+          "tray_sub_brands": "",
+          "tray_type": "PETG",
+          "tray_uuid": "00000000000000000000000000000000"
+         },
+         {
+          "id": "2"
+         },
+         {
+          "id": "3",
+          "tray_color": "00000000",
+          "tray_info_idx": "",
+          "tray_type": ""
+         }
+        ]
+       },
+       {
+        "id": "128",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 40,
+          "tag_uid": "8877665544332211",
+          "tray_color": "333333FF",
+          "tray_info_idx": "GFN03",
+          "tray_sub_brands": "PAHT-CF",
+          "tray_type": "PA-CF",
+          "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+         }
+        ]
+       }
+      ],
+      "tray_exist_bits": "b"
+     },
+     "command": "push_status",
+     "vt_tray": {
+      "id": "254",
+      "tray_color": "FFFFFFFF",
+      "tray_type": "TPU"
+     }
+    }
+   }
+  ],
+  "slots": [
+   {
+    "assigned_by": "user",
+    "push": {
+     "colour_hex": "#ff8800",
+     "filament_id": "GFA00",
+     "k_value": 0.025,
+     "material": "PLA",
+     "nozzle_temp_max": 230,
+     "nozzle_temp_min": 190
+    },
+    "slot_index": 0,
+    "status": "assigned"
+   }
+  ]
+ },
+ {
+  "name": "rfid_ht_tray",
+  "push_k": true,
+  "reports": [
+   {
+    "info": {
+     "command": "get_version",
+     "module": [
+      {
+       "name": "ota",
+       "sw_ver": "01.01.00.00"
+      },
+      {
+       "name": "n3f/0",
+       "sn": "19F06A000000000",
+       "sw_ver": "00.00.07.73"
+      },
+      {
+       "name": "n3s/128",
+       "sn": "19F07B000000000",
+       "sw_ver": "00.00.02.10"
+      }
+     ]
+    },
+    "print": {
+     "ams": {
+      "ams": [
+       {
+        "humidity": "4",
+        "id": "0",
+        "temp": "26.1",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 83,
+          "tag_uid": "1A2B3C4D5E6F7081",
+          "tray_color": "000000FF",
+          "tray_info_idx": "GFA00",
+          "tray_sub_brands": "PLA Basic",
+          "tray_type": "PLA",
+          "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+         },
+         {
+          "id": "1",
+          "remain": -1,
+          "tag_uid": "0000000000000000",
+          "tray_color": "00AE42FF",
+          "tray_info_idx": "GFG99",
+          "tray_sub_brands": "",
+          "tray_type": "PETG",
+          "tray_uuid": "00000000000000000000000000000000"
+         },
+         {
+          "id": "2"
+         },
+         {
+          "id": "3",
+          "tray_color": "00000000",
+          "tray_info_idx": "",
+          "tray_type": ""
+         }
+        ]
+       },
+       {
+        "id": "128",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 40,
+          "tag_uid": "8877665544332211",
+          "tray_color": "333333FF",
+          "tray_info_idx": "GFN03",
+          "tray_sub_brands": "PAHT-CF",
+          "tray_type": "PA-CF",
+          "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+         }
+        ]
+       }
+      ],
+      "tray_exist_bits": "b"
+     },
+     "command": "push_status",
+     "vt_tray": {
+      "id": "254",
+      "tray_color": "FFFFFFFF",
+      "tray_type": "TPU"
+     }
+    }
+   }
+  ],
+  "slots": [
+   {
+    "assigned_by": "user",
+    "push": {
+     "colour_hex": "#ff8800",
+     "filament_id": "GFA00",
+     "k_value": 0.025,
+     "material": "PLA",
+     "nozzle_temp_max": 230,
+     "nozzle_temp_min": 190
+    },
+    "slot_index": 16,
+    "status": "assigned"
+   }
+  ]
+ },
+ {
+  "name": "external_holder",
+  "push_k": true,
+  "reports": [
+   {
+    "info": {
+     "command": "get_version",
+     "module": [
+      {
+       "name": "ota",
+       "sw_ver": "01.01.00.00"
+      },
+      {
+       "name": "n3f/0",
+       "sn": "19F06A000000000",
+       "sw_ver": "00.00.07.73"
+      },
+      {
+       "name": "n3s/128",
+       "sn": "19F07B000000000",
+       "sw_ver": "00.00.02.10"
+      }
+     ]
+    },
+    "print": {
+     "ams": {
+      "ams": [
+       {
+        "humidity": "4",
+        "id": "0",
+        "temp": "26.1",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 83,
+          "tag_uid": "1A2B3C4D5E6F7081",
+          "tray_color": "000000FF",
+          "tray_info_idx": "GFA00",
+          "tray_sub_brands": "PLA Basic",
+          "tray_type": "PLA",
+          "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+         },
+         {
+          "id": "1",
+          "remain": -1,
+          "tag_uid": "0000000000000000",
+          "tray_color": "00AE42FF",
+          "tray_info_idx": "GFG99",
+          "tray_sub_brands": "",
+          "tray_type": "PETG",
+          "tray_uuid": "00000000000000000000000000000000"
+         },
+         {
+          "id": "2"
+         },
+         {
+          "id": "3",
+          "tray_color": "00000000",
+          "tray_info_idx": "",
+          "tray_type": ""
+         }
+        ]
+       },
+       {
+        "id": "128",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 40,
+          "tag_uid": "8877665544332211",
+          "tray_color": "333333FF",
+          "tray_info_idx": "GFN03",
+          "tray_sub_brands": "PAHT-CF",
+          "tray_type": "PA-CF",
+          "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+         }
+        ]
+       }
+      ],
+      "tray_exist_bits": "b"
+     },
+     "command": "push_status",
+     "vt_tray": {
+      "id": "254",
+      "tray_color": "FFFFFFFF",
+      "tray_type": "TPU"
+     }
+    }
+   }
+  ],
+  "slots": [
+   {
+    "assigned_by": "user",
+    "push": {
+     "colour_hex": "#ff8800",
+     "filament_id": "GFA00",
+     "k_value": 0.025,
+     "material": "PLA",
+     "nozzle_temp_max": 230,
+     "nozzle_temp_min": 190
+    },
+    "slot_index": 254,
+    "status": "assigned"
+   },
+   {
+    "assigned_by": "user",
+    "push": {
+     "colour_hex": "#ff8800",
+     "filament_id": "GFA00",
+     "k_value": 0.025,
+     "material": "PLA",
+     "nozzle_temp_max": 230,
+     "nozzle_temp_min": 190
+    },
+    "slot_index": 255,
+    "status": "assigned"
+   }
+  ]
+ },
+ {
+  "name": "printing",
+  "push_k": true,
+  "reports": [
+   {
+    "info": {
+     "command": "get_version",
+     "module": [
+      {
+       "name": "ota",
+       "sw_ver": "01.01.00.00"
+      },
+      {
+       "name": "n3f/0",
+       "sn": "19F06A000000000",
+       "sw_ver": "00.00.07.73"
+      },
+      {
+       "name": "n3s/128",
+       "sn": "19F07B000000000",
+       "sw_ver": "00.00.02.10"
+      }
+     ]
+    },
+    "print": {
+     "ams": {
+      "ams": [
+       {
+        "humidity": "4",
+        "id": "0",
+        "temp": "26.1",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 83,
+          "tag_uid": "1A2B3C4D5E6F7081",
+          "tray_color": "000000FF",
+          "tray_info_idx": "GFA00",
+          "tray_sub_brands": "PLA Basic",
+          "tray_type": "PLA",
+          "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+         },
+         {
+          "id": "1",
+          "remain": -1,
+          "tag_uid": "0000000000000000",
+          "tray_color": "00AE42FF",
+          "tray_info_idx": "GFG99",
+          "tray_sub_brands": "",
+          "tray_type": "PETG",
+          "tray_uuid": "00000000000000000000000000000000"
+         },
+         {
+          "id": "2"
+         },
+         {
+          "id": "3",
+          "tray_color": "00000000",
+          "tray_info_idx": "",
+          "tray_type": ""
+         }
+        ]
+       },
+       {
+        "id": "128",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 40,
+          "tag_uid": "8877665544332211",
+          "tray_color": "333333FF",
+          "tray_info_idx": "GFN03",
+          "tray_sub_brands": "PAHT-CF",
+          "tray_type": "PA-CF",
+          "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+         }
+        ]
+       }
+      ],
+      "tray_exist_bits": "b"
+     },
+     "command": "push_status",
+     "vt_tray": {
+      "id": "254",
+      "tray_color": "FFFFFFFF",
+      "tray_type": "TPU"
+     }
+    }
+   },
+   {
+    "print": {
+     "gcode_state": "RUNNING"
+    }
+   }
+  ],
+  "slots": [
+   {
+    "assigned_by": "user",
+    "push": {
+     "colour_hex": "#ff8800",
+     "filament_id": "GFA00",
+     "k_value": 0.025,
+     "material": "PLA",
+     "nozzle_temp_max": 230,
+     "nozzle_temp_min": 190
+    },
+    "slot_index": 1,
+    "status": "assigned"
+   }
+  ]
+ },
+ {
+  "name": "preparing_lower_case",
+  "push_k": false,
+  "reports": [
+   {
+    "info": {
+     "command": "get_version",
+     "module": [
+      {
+       "name": "ota",
+       "sw_ver": "01.01.00.00"
+      },
+      {
+       "name": "n3f/0",
+       "sn": "19F06A000000000",
+       "sw_ver": "00.00.07.73"
+      },
+      {
+       "name": "n3s/128",
+       "sn": "19F07B000000000",
+       "sw_ver": "00.00.02.10"
+      }
+     ]
+    },
+    "print": {
+     "ams": {
+      "ams": [
+       {
+        "humidity": "4",
+        "id": "0",
+        "temp": "26.1",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 83,
+          "tag_uid": "1A2B3C4D5E6F7081",
+          "tray_color": "000000FF",
+          "tray_info_idx": "GFA00",
+          "tray_sub_brands": "PLA Basic",
+          "tray_type": "PLA",
+          "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+         },
+         {
+          "id": "1",
+          "remain": -1,
+          "tag_uid": "0000000000000000",
+          "tray_color": "00AE42FF",
+          "tray_info_idx": "GFG99",
+          "tray_sub_brands": "",
+          "tray_type": "PETG",
+          "tray_uuid": "00000000000000000000000000000000"
+         },
+         {
+          "id": "2"
+         },
+         {
+          "id": "3",
+          "tray_color": "00000000",
+          "tray_info_idx": "",
+          "tray_type": ""
+         }
+        ]
+       },
+       {
+        "id": "128",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 40,
+          "tag_uid": "8877665544332211",
+          "tray_color": "333333FF",
+          "tray_info_idx": "GFN03",
+          "tray_sub_brands": "PAHT-CF",
+          "tray_type": "PA-CF",
+          "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+         }
+        ]
+       }
+      ],
+      "tray_exist_bits": "b"
+     },
+     "command": "push_status",
+     "vt_tray": {
+      "id": "254",
+      "tray_color": "FFFFFFFF",
+      "tray_type": "TPU"
+     }
+    }
+   },
+   {
+    "print": {
+     "gcode_state": "prepare"
+    }
+   }
+  ],
+  "slots": [
+   {
+    "assigned_by": "user",
+    "push": {
+     "colour_hex": "#ff8800",
+     "filament_id": "GFA00",
+     "k_value": 0.025,
+     "material": "PLA",
+     "nozzle_temp_max": 230,
+     "nozzle_temp_min": 190
+    },
+    "slot_index": 1,
+    "status": "assigned"
+   }
+  ]
+ },
+ {
+  "name": "finished",
+  "push_k": true,
+  "reports": [
+   {
+    "info": {
+     "command": "get_version",
+     "module": [
+      {
+       "name": "ota",
+       "sw_ver": "01.01.00.00"
+      },
+      {
+       "name": "n3f/0",
+       "sn": "19F06A000000000",
+       "sw_ver": "00.00.07.73"
+      },
+      {
+       "name": "n3s/128",
+       "sn": "19F07B000000000",
+       "sw_ver": "00.00.02.10"
+      }
+     ]
+    },
+    "print": {
+     "ams": {
+      "ams": [
+       {
+        "humidity": "4",
+        "id": "0",
+        "temp": "26.1",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 83,
+          "tag_uid": "1A2B3C4D5E6F7081",
+          "tray_color": "000000FF",
+          "tray_info_idx": "GFA00",
+          "tray_sub_brands": "PLA Basic",
+          "tray_type": "PLA",
+          "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+         },
+         {
+          "id": "1",
+          "remain": -1,
+          "tag_uid": "0000000000000000",
+          "tray_color": "00AE42FF",
+          "tray_info_idx": "GFG99",
+          "tray_sub_brands": "",
+          "tray_type": "PETG",
+          "tray_uuid": "00000000000000000000000000000000"
+         },
+         {
+          "id": "2"
+         },
+         {
+          "id": "3",
+          "tray_color": "00000000",
+          "tray_info_idx": "",
+          "tray_type": ""
+         }
+        ]
+       },
+       {
+        "id": "128",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 40,
+          "tag_uid": "8877665544332211",
+          "tray_color": "333333FF",
+          "tray_info_idx": "GFN03",
+          "tray_sub_brands": "PAHT-CF",
+          "tray_type": "PA-CF",
+          "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+         }
+        ]
+       }
+      ],
+      "tray_exist_bits": "b"
+     },
+     "command": "push_status",
+     "vt_tray": {
+      "id": "254",
+      "tray_color": "FFFFFFFF",
+      "tray_type": "TPU"
+     }
+    }
+   },
+   {
+    "print": {
+     "gcode_state": "FINISH"
+    }
+   }
+  ],
+  "slots": [
+   {
+    "assigned_by": "user",
+    "push": {
+     "colour_hex": "#ff8800",
+     "filament_id": "GFA00",
+     "k_value": 0.025,
+     "material": "PLA",
+     "nozzle_temp_max": 230,
+     "nozzle_temp_min": 190
+    },
+    "slot_index": 1,
+    "status": "assigned"
+   }
+  ]
+ },
+ {
+  "name": "failed",
+  "push_k": false,
+  "reports": [
+   {
+    "info": {
+     "command": "get_version",
+     "module": [
+      {
+       "name": "ota",
+       "sw_ver": "01.01.00.00"
+      },
+      {
+       "name": "n3f/0",
+       "sn": "19F06A000000000",
+       "sw_ver": "00.00.07.73"
+      },
+      {
+       "name": "n3s/128",
+       "sn": "19F07B000000000",
+       "sw_ver": "00.00.02.10"
+      }
+     ]
+    },
+    "print": {
+     "ams": {
+      "ams": [
+       {
+        "humidity": "4",
+        "id": "0",
+        "temp": "26.1",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 83,
+          "tag_uid": "1A2B3C4D5E6F7081",
+          "tray_color": "000000FF",
+          "tray_info_idx": "GFA00",
+          "tray_sub_brands": "PLA Basic",
+          "tray_type": "PLA",
+          "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+         },
+         {
+          "id": "1",
+          "remain": -1,
+          "tag_uid": "0000000000000000",
+          "tray_color": "00AE42FF",
+          "tray_info_idx": "GFG99",
+          "tray_sub_brands": "",
+          "tray_type": "PETG",
+          "tray_uuid": "00000000000000000000000000000000"
+         },
+         {
+          "id": "2"
+         },
+         {
+          "id": "3",
+          "tray_color": "00000000",
+          "tray_info_idx": "",
+          "tray_type": ""
+         }
+        ]
+       },
+       {
+        "id": "128",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 40,
+          "tag_uid": "8877665544332211",
+          "tray_color": "333333FF",
+          "tray_info_idx": "GFN03",
+          "tray_sub_brands": "PAHT-CF",
+          "tray_type": "PA-CF",
+          "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+         }
+        ]
+       }
+      ],
+      "tray_exist_bits": "b"
+     },
+     "command": "push_status",
+     "vt_tray": {
+      "id": "254",
+      "tray_color": "FFFFFFFF",
+      "tray_type": "TPU"
+     }
+    }
+   },
+   {
+    "print": {
+     "gcode_state": "FAILED"
+    }
+   }
+  ],
+  "slots": [
+   {
+    "assigned_by": "user",
+    "push": {
+     "colour_hex": "#ff8800",
+     "filament_id": "GFA00",
+     "k_value": 0.025,
+     "material": "PLA",
+     "nozzle_temp_max": 230,
+     "nozzle_temp_min": 190
+    },
+    "slot_index": 1,
+    "status": "assigned"
+   }
+  ]
+ },
+ {
+  "name": "idle_lower_case",
+  "push_k": false,
+  "reports": [
+   {
+    "info": {
+     "command": "get_version",
+     "module": [
+      {
+       "name": "ota",
+       "sw_ver": "01.01.00.00"
+      },
+      {
+       "name": "n3f/0",
+       "sn": "19F06A000000000",
+       "sw_ver": "00.00.07.73"
+      },
+      {
+       "name": "n3s/128",
+       "sn": "19F07B000000000",
+       "sw_ver": "00.00.02.10"
+      }
+     ]
+    },
+    "print": {
+     "ams": {
+      "ams": [
+       {
+        "humidity": "4",
+        "id": "0",
+        "temp": "26.1",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 83,
+          "tag_uid": "1A2B3C4D5E6F7081",
+          "tray_color": "000000FF",
+          "tray_info_idx": "GFA00",
+          "tray_sub_brands": "PLA Basic",
+          "tray_type": "PLA",
+          "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+         },
+         {
+          "id": "1",
+          "remain": -1,
+          "tag_uid": "0000000000000000",
+          "tray_color": "00AE42FF",
+          "tray_info_idx": "GFG99",
+          "tray_sub_brands": "",
+          "tray_type": "PETG",
+          "tray_uuid": "00000000000000000000000000000000"
+         },
+         {
+          "id": "2"
+         },
+         {
+          "id": "3",
+          "tray_color": "00000000",
+          "tray_info_idx": "",
+          "tray_type": ""
+         }
+        ]
+       },
+       {
+        "id": "128",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 40,
+          "tag_uid": "8877665544332211",
+          "tray_color": "333333FF",
+          "tray_info_idx": "GFN03",
+          "tray_sub_brands": "PAHT-CF",
+          "tray_type": "PA-CF",
+          "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+         }
+        ]
+       }
+      ],
+      "tray_exist_bits": "b"
+     },
+     "command": "push_status",
+     "vt_tray": {
+      "id": "254",
+      "tray_color": "FFFFFFFF",
+      "tray_type": "TPU"
+     }
+    }
+   },
+   {
+    "print": {
+     "gcode_state": "idle"
+    }
+   }
+  ],
+  "slots": [
+   {
+    "assigned_by": "user",
+    "push": {
+     "colour_hex": "#ff8800",
+     "filament_id": "GFA00",
+     "k_value": 0.025,
+     "material": "PLA",
+     "nozzle_temp_max": 230,
+     "nozzle_temp_min": 190
+    },
+    "slot_index": 1,
+    "status": "assigned"
+   }
+  ]
+ },
+ {
+  "name": "already_matches",
+  "push_k": false,
+  "reports": [
+   {
+    "info": {
+     "command": "get_version",
+     "module": [
+      {
+       "name": "ota",
+       "sw_ver": "01.01.00.00"
+      },
+      {
+       "name": "n3f/0",
+       "sn": "19F06A000000000",
+       "sw_ver": "00.00.07.73"
+      },
+      {
+       "name": "n3s/128",
+       "sn": "19F07B000000000",
+       "sw_ver": "00.00.02.10"
+      }
+     ]
+    },
+    "print": {
+     "ams": {
+      "ams": [
+       {
+        "humidity": "4",
+        "id": "0",
+        "temp": "26.1",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 83,
+          "tag_uid": "1A2B3C4D5E6F7081",
+          "tray_color": "000000FF",
+          "tray_info_idx": "GFA00",
+          "tray_sub_brands": "PLA Basic",
+          "tray_type": "PLA",
+          "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+         },
+         {
+          "id": "1",
+          "remain": -1,
+          "tag_uid": "0000000000000000",
+          "tray_color": "00AE42FF",
+          "tray_info_idx": "GFG99",
+          "tray_sub_brands": "",
+          "tray_type": "PETG",
+          "tray_uuid": "00000000000000000000000000000000"
+         },
+         {
+          "id": "2"
+         },
+         {
+          "id": "3",
+          "tray_color": "00000000",
+          "tray_info_idx": "",
+          "tray_type": ""
+         }
+        ]
+       },
+       {
+        "id": "128",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 40,
+          "tag_uid": "8877665544332211",
+          "tray_color": "333333FF",
+          "tray_info_idx": "GFN03",
+          "tray_sub_brands": "PAHT-CF",
+          "tray_type": "PA-CF",
+          "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+         }
+        ]
+       }
+      ],
+      "tray_exist_bits": "b"
+     },
+     "command": "push_status",
+     "vt_tray": {
+      "id": "254",
+      "tray_color": "FFFFFFFF",
+      "tray_type": "TPU"
+     }
+    }
+   }
+  ],
+  "slots": [
+   {
+    "assigned_by": "user",
+    "push": {
+     "material": "PETG"
+    },
+    "slot_index": 1,
+    "status": "assigned"
+   }
+  ]
+ },
+ {
+  "name": "lower_case_tray_colour",
+  "push_k": false,
+  "reports": [
+   {
+    "info": {
+     "command": "get_version",
+     "module": [
+      {
+       "name": "ota",
+       "sw_ver": "01.01.00.00"
+      },
+      {
+       "name": "n3f/0",
+       "sn": "19F06A000000000",
+       "sw_ver": "00.00.07.73"
+      },
+      {
+       "name": "n3s/128",
+       "sn": "19F07B000000000",
+       "sw_ver": "00.00.02.10"
+      }
+     ]
+    },
+    "print": {
+     "ams": {
+      "ams": [
+       {
+        "humidity": "4",
+        "id": "0",
+        "temp": "26.1",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 83,
+          "tag_uid": "1A2B3C4D5E6F7081",
+          "tray_color": "000000FF",
+          "tray_info_idx": "GFA00",
+          "tray_sub_brands": "PLA Basic",
+          "tray_type": "PLA",
+          "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+         },
+         {
+          "id": "1",
+          "remain": -1,
+          "tag_uid": "0000000000000000",
+          "tray_color": "00AE42FF",
+          "tray_info_idx": "GFG99",
+          "tray_sub_brands": "",
+          "tray_type": "PETG",
+          "tray_uuid": "00000000000000000000000000000000"
+         },
+         {
+          "id": "2"
+         },
+         {
+          "id": "3",
+          "tray_color": "00000000",
+          "tray_info_idx": "",
+          "tray_type": ""
+         }
+        ]
+       },
+       {
+        "id": "128",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 40,
+          "tag_uid": "8877665544332211",
+          "tray_color": "333333FF",
+          "tray_info_idx": "GFN03",
+          "tray_sub_brands": "PAHT-CF",
+          "tray_type": "PA-CF",
+          "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+         }
+        ]
+       }
+      ],
+      "tray_exist_bits": "b"
+     },
+     "command": "push_status",
+     "vt_tray": {
+      "id": "254",
+      "tray_color": "FFFFFFFF",
+      "tray_type": "TPU"
+     }
+    }
+   },
+   {
+    "print": {
+     "ams": {
+      "ams": [
+       {
+        "id": "0",
+        "tray": [
+         {
+          "id": "1",
+          "tray_color": "00ae42ff"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  ],
+  "slots": [
+   {
+    "assigned_by": "user",
+    "push": {
+     "material": "PETG"
+    },
+    "slot_index": 1,
+    "status": "assigned"
+   }
+  ]
+ },
+ {
+  "name": "one_temperature",
+  "push_k": false,
+  "reports": [
+   {
+    "info": {
+     "command": "get_version",
+     "module": [
+      {
+       "name": "ota",
+       "sw_ver": "01.01.00.00"
+      },
+      {
+       "name": "n3f/0",
+       "sn": "19F06A000000000",
+       "sw_ver": "00.00.07.73"
+      },
+      {
+       "name": "n3s/128",
+       "sn": "19F07B000000000",
+       "sw_ver": "00.00.02.10"
+      }
+     ]
+    },
+    "print": {
+     "ams": {
+      "ams": [
+       {
+        "humidity": "4",
+        "id": "0",
+        "temp": "26.1",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 83,
+          "tag_uid": "1A2B3C4D5E6F7081",
+          "tray_color": "000000FF",
+          "tray_info_idx": "GFA00",
+          "tray_sub_brands": "PLA Basic",
+          "tray_type": "PLA",
+          "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+         },
+         {
+          "id": "1",
+          "remain": -1,
+          "tag_uid": "0000000000000000",
+          "tray_color": "00AE42FF",
+          "tray_info_idx": "GFG99",
+          "tray_sub_brands": "",
+          "tray_type": "PETG",
+          "tray_uuid": "00000000000000000000000000000000"
+         },
+         {
+          "id": "2"
+         },
+         {
+          "id": "3",
+          "tray_color": "00000000",
+          "tray_info_idx": "",
+          "tray_type": ""
+         }
+        ]
+       },
+       {
+        "id": "128",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 40,
+          "tag_uid": "8877665544332211",
+          "tray_color": "333333FF",
+          "tray_info_idx": "GFN03",
+          "tray_sub_brands": "PAHT-CF",
+          "tray_type": "PA-CF",
+          "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+         }
+        ]
+       }
+      ],
+      "tray_exist_bits": "b"
+     },
+     "command": "push_status",
+     "vt_tray": {
+      "id": "254",
+      "tray_color": "FFFFFFFF",
+      "tray_type": "TPU"
+     }
+    }
+   },
+   {
+    "print": {
+     "ams": {
+      "ams": [
+       {
+        "id": "0",
+        "tray": [
+         {
+          "id": "1",
+          "nozzle_temp_max": "250",
+          "nozzle_temp_min": "220"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  ],
+  "slots": [
+   {
+    "assigned_by": "user",
+    "push": {
+     "colour_hex": "112233",
+     "nozzle_temp_max": null,
+     "nozzle_temp_min": 200
+    },
+    "slot_index": 1,
+    "status": "assigned"
+   }
+  ]
+ },
+ {
+  "name": "float_temperatures_match",
+  "push_k": false,
+  "reports": [
+   {
+    "info": {
+     "command": "get_version",
+     "module": [
+      {
+       "name": "ota",
+       "sw_ver": "01.01.00.00"
+      },
+      {
+       "name": "n3f/0",
+       "sn": "19F06A000000000",
+       "sw_ver": "00.00.07.73"
+      },
+      {
+       "name": "n3s/128",
+       "sn": "19F07B000000000",
+       "sw_ver": "00.00.02.10"
+      }
+     ]
+    },
+    "print": {
+     "ams": {
+      "ams": [
+       {
+        "humidity": "4",
+        "id": "0",
+        "temp": "26.1",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 83,
+          "tag_uid": "1A2B3C4D5E6F7081",
+          "tray_color": "000000FF",
+          "tray_info_idx": "GFA00",
+          "tray_sub_brands": "PLA Basic",
+          "tray_type": "PLA",
+          "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+         },
+         {
+          "id": "1",
+          "remain": -1,
+          "tag_uid": "0000000000000000",
+          "tray_color": "00AE42FF",
+          "tray_info_idx": "GFG99",
+          "tray_sub_brands": "",
+          "tray_type": "PETG",
+          "tray_uuid": "00000000000000000000000000000000"
+         },
+         {
+          "id": "2"
+         },
+         {
+          "id": "3",
+          "tray_color": "00000000",
+          "tray_info_idx": "",
+          "tray_type": ""
+         }
+        ]
+       },
+       {
+        "id": "128",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 40,
+          "tag_uid": "8877665544332211",
+          "tray_color": "333333FF",
+          "tray_info_idx": "GFN03",
+          "tray_sub_brands": "PAHT-CF",
+          "tray_type": "PA-CF",
+          "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+         }
+        ]
+       }
+      ],
+      "tray_exist_bits": "b"
+     },
+     "command": "push_status",
+     "vt_tray": {
+      "id": "254",
+      "tray_color": "FFFFFFFF",
+      "tray_type": "TPU"
+     }
+    }
+   },
+   {
+    "print": {
+     "ams": {
+      "ams": [
+       {
+        "id": "0",
+        "tray": [
+         {
+          "id": "1",
+          "nozzle_temp_max": "250",
+          "nozzle_temp_min": "220"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  ],
+  "slots": [
+   {
+    "assigned_by": "user",
+    "push": {
+     "nozzle_temp_max": 250.0,
+     "nozzle_temp_min": 220.0
+    },
+    "slot_index": 1,
+    "status": "assigned"
+   }
+  ]
+ },
+ {
+  "name": "no_material_anywhere",
+  "push_k": false,
+  "reports": [
+   {
+    "info": {
+     "command": "get_version",
+     "module": [
+      {
+       "name": "ota",
+       "sw_ver": "01.01.00.00"
+      },
+      {
+       "name": "n3f/0",
+       "sn": "19F06A000000000",
+       "sw_ver": "00.00.07.73"
+      },
+      {
+       "name": "n3s/128",
+       "sn": "19F07B000000000",
+       "sw_ver": "00.00.02.10"
+      }
+     ]
+    },
+    "print": {
+     "ams": {
+      "ams": [
+       {
+        "humidity": "4",
+        "id": "0",
+        "temp": "26.1",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 83,
+          "tag_uid": "1A2B3C4D5E6F7081",
+          "tray_color": "000000FF",
+          "tray_info_idx": "GFA00",
+          "tray_sub_brands": "PLA Basic",
+          "tray_type": "PLA",
+          "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+         },
+         {
+          "id": "1",
+          "remain": -1,
+          "tag_uid": "0000000000000000",
+          "tray_color": "00AE42FF",
+          "tray_info_idx": "GFG99",
+          "tray_sub_brands": "",
+          "tray_type": "PETG",
+          "tray_uuid": "00000000000000000000000000000000"
+         },
+         {
+          "id": "2"
+         },
+         {
+          "id": "3",
+          "tray_color": "00000000",
+          "tray_info_idx": "",
+          "tray_type": ""
+         }
+        ]
+       },
+       {
+        "id": "128",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 40,
+          "tag_uid": "8877665544332211",
+          "tray_color": "333333FF",
+          "tray_info_idx": "GFN03",
+          "tray_sub_brands": "PAHT-CF",
+          "tray_type": "PA-CF",
+          "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+         }
+        ]
+       }
+      ],
+      "tray_exist_bits": "b"
+     },
+     "command": "push_status",
+     "vt_tray": {
+      "id": "254",
+      "tray_color": "FFFFFFFF",
+      "tray_type": "TPU"
+     }
+    }
+   }
+  ],
+  "slots": [
+   {
+    "assigned_by": "user",
+    "push": {
+     "colour_hex": "#00FF00"
+    },
+    "slot_index": 3,
+    "status": "assigned"
+   }
+  ]
+ },
+ {
+  "name": "material_without_colour",
+  "push_k": false,
+  "reports": [
+   {
+    "info": {
+     "command": "get_version",
+     "module": [
+      {
+       "name": "ota",
+       "sw_ver": "01.01.00.00"
+      },
+      {
+       "name": "n3f/0",
+       "sn": "19F06A000000000",
+       "sw_ver": "00.00.07.73"
+      },
+      {
+       "name": "n3s/128",
+       "sn": "19F07B000000000",
+       "sw_ver": "00.00.02.10"
+      }
+     ]
+    },
+    "print": {
+     "ams": {
+      "ams": [
+       {
+        "humidity": "4",
+        "id": "0",
+        "temp": "26.1",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 83,
+          "tag_uid": "1A2B3C4D5E6F7081",
+          "tray_color": "000000FF",
+          "tray_info_idx": "GFA00",
+          "tray_sub_brands": "PLA Basic",
+          "tray_type": "PLA",
+          "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+         },
+         {
+          "id": "1",
+          "remain": -1,
+          "tag_uid": "0000000000000000",
+          "tray_color": "00AE42FF",
+          "tray_info_idx": "GFG99",
+          "tray_sub_brands": "",
+          "tray_type": "PETG",
+          "tray_uuid": "00000000000000000000000000000000"
+         },
+         {
+          "id": "2"
+         },
+         {
+          "id": "3",
+          "tray_color": "00000000",
+          "tray_info_idx": "",
+          "tray_type": ""
+         }
+        ]
+       },
+       {
+        "id": "128",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 40,
+          "tag_uid": "8877665544332211",
+          "tray_color": "333333FF",
+          "tray_info_idx": "GFN03",
+          "tray_sub_brands": "PAHT-CF",
+          "tray_type": "PA-CF",
+          "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+         }
+        ]
+       }
+      ],
+      "tray_exist_bits": "b"
+     },
+     "command": "push_status",
+     "vt_tray": {
+      "id": "254",
+      "tray_color": "FFFFFFFF",
+      "tray_type": "TPU"
+     }
+    }
+   }
+  ],
+  "slots": [
+   {
+    "assigned_by": "user",
+    "push": {
+     "material": "PLA"
+    },
+    "slot_index": 3,
+    "status": "assigned"
+   }
+  ]
+ },
+ {
+  "name": "ht_without_tag",
+  "push_k": true,
+  "reports": [
+   {
+    "info": {
+     "command": "get_version",
+     "module": [
+      {
+       "name": "ota",
+       "sw_ver": "01.01.00.00"
+      },
+      {
+       "name": "n3f/0",
+       "sn": "19F06A000000000",
+       "sw_ver": "00.00.07.73"
+      },
+      {
+       "name": "n3s/128",
+       "sn": "19F07B000000000",
+       "sw_ver": "00.00.02.10"
+      }
+     ]
+    },
+    "print": {
+     "ams": {
+      "ams": [
+       {
+        "humidity": "4",
+        "id": "0",
+        "temp": "26.1",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 83,
+          "tag_uid": "1A2B3C4D5E6F7081",
+          "tray_color": "000000FF",
+          "tray_info_idx": "GFA00",
+          "tray_sub_brands": "PLA Basic",
+          "tray_type": "PLA",
+          "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+         },
+         {
+          "id": "1",
+          "remain": -1,
+          "tag_uid": "0000000000000000",
+          "tray_color": "00AE42FF",
+          "tray_info_idx": "GFG99",
+          "tray_sub_brands": "",
+          "tray_type": "PETG",
+          "tray_uuid": "00000000000000000000000000000000"
+         },
+         {
+          "id": "2"
+         },
+         {
+          "id": "3",
+          "tray_color": "00000000",
+          "tray_info_idx": "",
+          "tray_type": ""
+         }
+        ]
+       },
+       {
+        "id": "128",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 40,
+          "tag_uid": "8877665544332211",
+          "tray_color": "333333FF",
+          "tray_info_idx": "GFN03",
+          "tray_sub_brands": "PAHT-CF",
+          "tray_type": "PA-CF",
+          "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+         }
+        ]
+       }
+      ],
+      "tray_exist_bits": "b"
+     },
+     "command": "push_status",
+     "vt_tray": {
+      "id": "254",
+      "tray_color": "FFFFFFFF",
+      "tray_type": "TPU"
+     }
+    }
+   },
+   {
+    "print": {
+     "ams": {
+      "ams": [
+       {
+        "id": "128",
+        "tray": [
+         {
+          "id": "0",
+          "k": "0.030",
+          "tray_uuid": "00000000000000000000000000000000"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  ],
+  "slots": [
+   {
+    "assigned_by": "user",
+    "push": {
+     "k_value": 0.02,
+     "material": "PA"
+    },
+    "slot_index": 16,
+    "status": "assigned"
+   }
+  ]
+ },
+ {
+  "name": "k_already_set",
+  "push_k": true,
+  "reports": [
+   {
+    "info": {
+     "command": "get_version",
+     "module": [
+      {
+       "name": "ota",
+       "sw_ver": "01.01.00.00"
+      },
+      {
+       "name": "n3f/0",
+       "sn": "19F06A000000000",
+       "sw_ver": "00.00.07.73"
+      },
+      {
+       "name": "n3s/128",
+       "sn": "19F07B000000000",
+       "sw_ver": "00.00.02.10"
+      }
+     ]
+    },
+    "print": {
+     "ams": {
+      "ams": [
+       {
+        "humidity": "4",
+        "id": "0",
+        "temp": "26.1",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 83,
+          "tag_uid": "1A2B3C4D5E6F7081",
+          "tray_color": "000000FF",
+          "tray_info_idx": "GFA00",
+          "tray_sub_brands": "PLA Basic",
+          "tray_type": "PLA",
+          "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+         },
+         {
+          "id": "1",
+          "remain": -1,
+          "tag_uid": "0000000000000000",
+          "tray_color": "00AE42FF",
+          "tray_info_idx": "GFG99",
+          "tray_sub_brands": "",
+          "tray_type": "PETG",
+          "tray_uuid": "00000000000000000000000000000000"
+         },
+         {
+          "id": "2"
+         },
+         {
+          "id": "3",
+          "tray_color": "00000000",
+          "tray_info_idx": "",
+          "tray_type": ""
+         }
+        ]
+       },
+       {
+        "id": "128",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 40,
+          "tag_uid": "8877665544332211",
+          "tray_color": "333333FF",
+          "tray_info_idx": "GFN03",
+          "tray_sub_brands": "PAHT-CF",
+          "tray_type": "PA-CF",
+          "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+         }
+        ]
+       }
+      ],
+      "tray_exist_bits": "b"
+     },
+     "command": "push_status",
+     "vt_tray": {
+      "id": "254",
+      "tray_color": "FFFFFFFF",
+      "tray_type": "TPU"
+     }
+    }
+   },
+   {
+    "print": {
+     "ams": {
+      "ams": [
+       {
+        "id": "0",
+        "tray": [
+         {
+          "id": "1",
+          "k": "0.0250"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  ],
+  "slots": [
+   {
+    "assigned_by": "user",
+    "push": {
+     "k_value": 0.0252,
+     "material": "PETG"
+    },
+    "slot_index": 1,
+    "status": "assigned"
+   }
+  ]
+ },
+ {
+  "name": "k_out_of_range",
+  "push_k": true,
+  "reports": [
+   {
+    "info": {
+     "command": "get_version",
+     "module": [
+      {
+       "name": "ota",
+       "sw_ver": "01.01.00.00"
+      },
+      {
+       "name": "n3f/0",
+       "sn": "19F06A000000000",
+       "sw_ver": "00.00.07.73"
+      },
+      {
+       "name": "n3s/128",
+       "sn": "19F07B000000000",
+       "sw_ver": "00.00.02.10"
+      }
+     ]
+    },
+    "print": {
+     "ams": {
+      "ams": [
+       {
+        "humidity": "4",
+        "id": "0",
+        "temp": "26.1",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 83,
+          "tag_uid": "1A2B3C4D5E6F7081",
+          "tray_color": "000000FF",
+          "tray_info_idx": "GFA00",
+          "tray_sub_brands": "PLA Basic",
+          "tray_type": "PLA",
+          "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+         },
+         {
+          "id": "1",
+          "remain": -1,
+          "tag_uid": "0000000000000000",
+          "tray_color": "00AE42FF",
+          "tray_info_idx": "GFG99",
+          "tray_sub_brands": "",
+          "tray_type": "PETG",
+          "tray_uuid": "00000000000000000000000000000000"
+         },
+         {
+          "id": "2"
+         },
+         {
+          "id": "3",
+          "tray_color": "00000000",
+          "tray_info_idx": "",
+          "tray_type": ""
+         }
+        ]
+       },
+       {
+        "id": "128",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 40,
+          "tag_uid": "8877665544332211",
+          "tray_color": "333333FF",
+          "tray_info_idx": "GFN03",
+          "tray_sub_brands": "PAHT-CF",
+          "tray_type": "PA-CF",
+          "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+         }
+        ]
+       }
+      ],
+      "tray_exist_bits": "b"
+     },
+     "command": "push_status",
+     "vt_tray": {
+      "id": "254",
+      "tray_color": "FFFFFFFF",
+      "tray_type": "TPU"
+     }
+    }
+   }
+  ],
+  "slots": [
+   {
+    "assigned_by": "user",
+    "push": {
+     "k_value": 0.3,
+     "material": "PETG"
+    },
+    "slot_index": 1,
+    "status": "assigned"
+   },
+   {
+    "assigned_by": "user",
+    "push": {
+     "k_value": 0,
+     "material": "PETG"
+    },
+    "slot_index": 1,
+    "status": "assigned"
+   }
+  ]
+ },
+ {
+  "name": "k_as_text",
+  "push_k": true,
+  "reports": [
+   {
+    "info": {
+     "command": "get_version",
+     "module": [
+      {
+       "name": "ota",
+       "sw_ver": "01.01.00.00"
+      },
+      {
+       "name": "n3f/0",
+       "sn": "19F06A000000000",
+       "sw_ver": "00.00.07.73"
+      },
+      {
+       "name": "n3s/128",
+       "sn": "19F07B000000000",
+       "sw_ver": "00.00.02.10"
+      }
+     ]
+    },
+    "print": {
+     "ams": {
+      "ams": [
+       {
+        "humidity": "4",
+        "id": "0",
+        "temp": "26.1",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 83,
+          "tag_uid": "1A2B3C4D5E6F7081",
+          "tray_color": "000000FF",
+          "tray_info_idx": "GFA00",
+          "tray_sub_brands": "PLA Basic",
+          "tray_type": "PLA",
+          "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+         },
+         {
+          "id": "1",
+          "remain": -1,
+          "tag_uid": "0000000000000000",
+          "tray_color": "00AE42FF",
+          "tray_info_idx": "GFG99",
+          "tray_sub_brands": "",
+          "tray_type": "PETG",
+          "tray_uuid": "00000000000000000000000000000000"
+         },
+         {
+          "id": "2"
+         },
+         {
+          "id": "3",
+          "tray_color": "00000000",
+          "tray_info_idx": "",
+          "tray_type": ""
+         }
+        ]
+       },
+       {
+        "id": "128",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 40,
+          "tag_uid": "8877665544332211",
+          "tray_color": "333333FF",
+          "tray_info_idx": "GFN03",
+          "tray_sub_brands": "PAHT-CF",
+          "tray_type": "PA-CF",
+          "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+         }
+        ]
+       }
+      ],
+      "tray_exist_bits": "b"
+     },
+     "command": "push_status",
+     "vt_tray": {
+      "id": "254",
+      "tray_color": "FFFFFFFF",
+      "tray_type": "TPU"
+     }
+    }
+   }
+  ],
+  "slots": [
+   {
+    "assigned_by": "user",
+    "push": {
+     "k_value": "0.04",
+     "material": "PETG"
+    },
+    "slot_index": 1,
+    "status": "assigned"
+   }
+  ]
+ },
+ {
+  "name": "k_rounded",
+  "push_k": true,
+  "reports": [
+   {
+    "info": {
+     "command": "get_version",
+     "module": [
+      {
+       "name": "ota",
+       "sw_ver": "01.01.00.00"
+      },
+      {
+       "name": "n3f/0",
+       "sn": "19F06A000000000",
+       "sw_ver": "00.00.07.73"
+      },
+      {
+       "name": "n3s/128",
+       "sn": "19F07B000000000",
+       "sw_ver": "00.00.02.10"
+      }
+     ]
+    },
+    "print": {
+     "ams": {
+      "ams": [
+       {
+        "humidity": "4",
+        "id": "0",
+        "temp": "26.1",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 83,
+          "tag_uid": "1A2B3C4D5E6F7081",
+          "tray_color": "000000FF",
+          "tray_info_idx": "GFA00",
+          "tray_sub_brands": "PLA Basic",
+          "tray_type": "PLA",
+          "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+         },
+         {
+          "id": "1",
+          "remain": -1,
+          "tag_uid": "0000000000000000",
+          "tray_color": "00AE42FF",
+          "tray_info_idx": "GFG99",
+          "tray_sub_brands": "",
+          "tray_type": "PETG",
+          "tray_uuid": "00000000000000000000000000000000"
+         },
+         {
+          "id": "2"
+         },
+         {
+          "id": "3",
+          "tray_color": "00000000",
+          "tray_info_idx": "",
+          "tray_type": ""
+         }
+        ]
+       },
+       {
+        "id": "128",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 40,
+          "tag_uid": "8877665544332211",
+          "tray_color": "333333FF",
+          "tray_info_idx": "GFN03",
+          "tray_sub_brands": "PAHT-CF",
+          "tray_type": "PA-CF",
+          "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+         }
+        ]
+       }
+      ],
+      "tray_exist_bits": "b"
+     },
+     "command": "push_status",
+     "vt_tray": {
+      "id": "254",
+      "tray_color": "FFFFFFFF",
+      "tray_type": "TPU"
+     }
+    }
+   }
+  ],
+  "slots": [
+   {
+    "assigned_by": "user",
+    "push": {
+     "k_value": 0.123456,
+     "material": "PETG"
+    },
+    "slot_index": 1,
+    "status": "assigned"
+   }
+  ]
+ },
+ {
+  "name": "second_unit",
+  "push_k": true,
+  "reports": [
+   {
+    "info": {
+     "command": "get_version",
+     "module": [
+      {
+       "name": "ota",
+       "sw_ver": "01.01.00.00"
+      },
+      {
+       "name": "n3f/0",
+       "sn": "19F06A000000000",
+       "sw_ver": "00.00.07.73"
+      },
+      {
+       "name": "n3s/128",
+       "sn": "19F07B000000000",
+       "sw_ver": "00.00.02.10"
+      }
+     ]
+    },
+    "print": {
+     "ams": {
+      "ams": [
+       {
+        "humidity": "4",
+        "id": "0",
+        "temp": "26.1",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 83,
+          "tag_uid": "1A2B3C4D5E6F7081",
+          "tray_color": "000000FF",
+          "tray_info_idx": "GFA00",
+          "tray_sub_brands": "PLA Basic",
+          "tray_type": "PLA",
+          "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+         },
+         {
+          "id": "1",
+          "remain": -1,
+          "tag_uid": "0000000000000000",
+          "tray_color": "00AE42FF",
+          "tray_info_idx": "GFG99",
+          "tray_sub_brands": "",
+          "tray_type": "PETG",
+          "tray_uuid": "00000000000000000000000000000000"
+         },
+         {
+          "id": "2"
+         },
+         {
+          "id": "3",
+          "tray_color": "00000000",
+          "tray_info_idx": "",
+          "tray_type": ""
+         }
+        ]
+       },
+       {
+        "id": "128",
+        "tray": [
+         {
+          "id": "0",
+          "remain": 40,
+          "tag_uid": "8877665544332211",
+          "tray_color": "333333FF",
+          "tray_info_idx": "GFN03",
+          "tray_sub_brands": "PAHT-CF",
+          "tray_type": "PA-CF",
+          "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+         }
+        ]
+       }
+      ],
+      "tray_exist_bits": "b"
+     },
+     "command": "push_status",
+     "vt_tray": {
+      "id": "254",
+      "tray_color": "FFFFFFFF",
+      "tray_type": "TPU"
+     }
+    }
+   },
+   {
+    "print": {
+     "ams": {
+      "ams": [
+       {
+        "id": "1",
+        "tray": [
+         {
+          "id": "2",
+          "tray_type": "ABS"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  ],
+  "slots": [
+   {
+    "assigned_by": "user",
+    "push": {
+     "colour_hex": "abcdef",
+     "k_value": 0.05,
+     "material": "ABS"
+    },
+    "slot_index": 6,
+    "status": "assigned"
+   }
+  ]
+ }
+]

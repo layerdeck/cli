@@ -29,3 +29,7 @@ fails the release on them.
 `preview/*.3mf` are not recordings: `parity/preview.py` makes them from the
 frozen bridge's own test shapes, with every member stored and a fixed date,
 so the same bytes come out each time. Their goldens are in `golden/preview`.
+
+`ams/*.json` are written by `parity/ams.py` too: the tray writes of
+`layerdeck ams --push` (cases built on `bridge/ams2pro_pushall.json`) and the
+printer replies that refuse one. Their goldens are in `golden/ams`.

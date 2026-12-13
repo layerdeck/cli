@@ -1,0 +1,12 @@
+[
+ "",
+ "",
+ "",
+ "the printer refused ams_filament_setting (not allowed); writing from a third-party tool may need LAN-only mode with Developer Mode on",
+ "the printer refused extrusion_cali_set (failed); writing from a third-party tool may need LAN-only mode with Developer Mode on",
+ "the printer refused extrusion_cali_set (None); writing from a third-party tool may need LAN-only mode with Developer Mode on",
+ "the printer refused extrusion_cali_set (1); writing from a third-party tool may need LAN-only mode with Developer Mode on",
+ "",
+ "",
+ ""
+]
