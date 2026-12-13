@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -13,19 +14,37 @@ import (
 	"testing"
 	"time"
 
+	"github.com/layerdeck/bambu-mqtt/bambutest"
 	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/netx"
+	"github.com/layerdeck/cli/internal/printer/bambu"
 	"github.com/layerdeck/cli/internal/printer/driver"
+	"github.com/layerdeck/cli/internal/watcher"
 )
 
 // The spec's Security rule: a token or an access code never appears in a
-// log, in status output or on the control socket. One linked daemon,
-// every output it and the commands make, and both secrets looked for in
-// each.
+// log, in status output or on the control socket. One linked daemon that
+// follows a printer (the fake Bambu printer, which takes an access code of
+// the real shape, eight digits, and runs a job), every output it and the
+// commands make, and both secrets looked for in each.
 func TestNoOutputShowsATokenOrAnAccessCode(t *testing.T) {
-	const token, code = "tok-SECRET-0001", "code-SECRET-0002"
+	const token, code = "tok-SECRET-0001", "52918374"
 	const serial = "01P00A000000001"
+	const printerID = "9a6cc51e-737d-40df-b80c-cf984240512e"
+	printer, err := bambutest.Start(serial, code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(printer.Close)
+	snapshot, err := os.ReadFile("../../testdata/bridge/ams2pro_pushall.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	printer.SetSnapshot(snapshot)
+	oldDriver := printerDriver
+	printerDriver = func() driver.Driver { return &bambu.Driver{MQTTPort: printer.MQTTPort} }
+	t.Cleanup(func() { printerDriver = oldDriver })
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+token {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -38,14 +57,20 @@ func TestNoOutputShowsATokenOrAnAccessCode(t *testing.T) {
 			<-r.Context().Done()
 			return
 		}
+		if strings.HasPrefix(r.URL.Path, "/v1/printers/") { // trays, print events, progress
+			_, _ = io.WriteString(w, "{}")
+			return
+		}
 		_, _ = io.WriteString(w, "[]")
 	}))
 	t.Cleanup(srv.Close)
 	// The log of this test only: the daemon and every command append to it.
 	_, log := isolate(t)
 	t.Cleanup(config.SetPath(filepath.Join(t.TempDir(), config.FileName)))
-	if err := config.Save(config.Config{Server: srv.URL, Token: token,
-		Printers: []config.Printer{{Serial: serial, AccessCode: code}}}); err != nil {
+	sum := printer.CertificateSHA256()
+	if err := config.Save(config.Config{Server: srv.URL, Token: token, Printers: []config.Printer{{
+		Serial: serial, PrinterID: printerID, IP: printer.Host, AccessCode: code, CertSHA256: hex.EncodeToString(sum[:]),
+	}}}); err != nil {
 		t.Fatal(err)
 	}
 	// layerdeck printers hears the configured printer, so its listing
@@ -59,14 +84,18 @@ func TestNoOutputShowsATokenOrAnAccessCode(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		st, err := control.GetStatus(context.Background(), netx.Dial(), control.Path(), time.Second)
-		if err == nil && st.Listener.State == "connected" {
+		if err == nil && st.Listener.State == "connected" && len(st.Printers) == 1 && st.Printers[0].State == watcher.StateConnected {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the listener did not connect: %+v, %v", st, err)
+			t.Fatalf("the listener or the printer did not connect: %+v, %v", st, err)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+	// A job starts: its event goes through the outbox, its progress to the
+	// server.
+	printer.Report([]byte(`{"print":{"command":"push_status","gcode_state":"RUNNING","task_id":"612345678",` +
+		`"gcode_start_time":"1764324000","mc_percent":12,"subtask_name":"benchy"}}`))
 
 	outputs := map[string]string{}
 	for _, args := range [][]string{{"status", "--json"}, {"status"}, {"doctor"}, {"printers", "--seconds", "1"}, {"printers", "--seconds", "1", "--json"},
@@ -116,6 +145,12 @@ func TestNoOutputShowsATokenOrAnAccessCode(t *testing.T) {
 	}
 	if !strings.Contains(outputs["the log"], "daemon") {
 		t.Errorf("the log does not hold the daemon's lines:\n%s", outputs["the log"])
+	}
+	if !strings.Contains(outputs["doctor"], "ok    printer   printer/"+serial+": connected") {
+		t.Errorf("doctor does not show the followed printer:\n%s", outputs["doctor"])
+	}
+	if !strings.Contains(outputs["the log"], serial+": print 612345678 started") {
+		t.Errorf("the log does not hold the job the daemon followed:\n%s", outputs["the log"])
 	}
 	if !strings.Contains(outputs["printers --seconds 1 --json"], `"access_code": "set"`) {
 		t.Errorf("printers --json does not say the access code is set:\n%s", outputs["printers --seconds 1 --json"])
