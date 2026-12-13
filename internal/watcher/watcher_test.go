@@ -1032,3 +1032,99 @@ func TestAPanicInTheProgressSenderFailsTheWatcher(t *testing.T) {
 		t.Fatal("Run did not fail after its progress sender panicked")
 	}
 }
+
+// lockedLog is a log the test reads while the watcher writes it.
+type lockedLog struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+// settingsSwitch gives the rig's server and token, or none while broken,
+// as the daemon's Settings does while the config cannot be read.
+func settingsSwitch(r *rig, broken *atomic.Bool) func() (string, string) {
+	url := r.srv.URL
+	return func() (string, string) {
+		if broken.Load() {
+			return "", ""
+		}
+		return url, "tok"
+	}
+}
+
+// While the config cannot be read, a job event is still saved in the
+// outbox, for the server the settings gave last, so a daemon stopped
+// meanwhile does not lose it; nothing is sent without a token, and
+// nothing is logged each second.
+func TestAnEventIsSavedForTheLastServerWhileTheConfigCannotBeRead(t *testing.T) {
+	logs := &lockedLog{}
+	t.Cleanup(logx.SetOutput(logs))
+	r := newRig(t, printerConfig())
+	var broken atomic.Bool
+	r.w.deps.Settings = settingsSwitch(r, &broken)
+	r.run()
+	s := r.session()
+	r.deliver(s, driver.Event{At: r.clock.Now(), Snapshot: true, Trays: trays(driver.TrayLoaded)})
+
+	broken.Store(true)
+	s.events <- runningJob(r, "job/1")
+	eventually(t, "the start event saved", func() bool { return r.store.Count() == 1 })
+	time.Sleep(100 * time.Millisecond) // ten ticks
+	if out := logs.String(); strings.Contains(out, "not saving") {
+		t.Errorf("the log says the event is not saved:\n%s", out)
+	}
+	if n := len(r.srv.seen("POST", "/print-events")); n != 0 {
+		t.Errorf("%d print events sent with no token", n)
+	}
+}
+
+// With no server ever given, the event waits in memory, quietly, and is
+// saved once the settings give one.
+func TestAnEventWaitsQuietlyForAServer(t *testing.T) {
+	logs := &lockedLog{}
+	t.Cleanup(logx.SetOutput(logs))
+	r := newRig(t, printerConfig())
+	var broken atomic.Bool
+	broken.Store(true)
+	r.w.deps.Settings = settingsSwitch(r, &broken)
+	r.run()
+	s := r.session()
+	s.events <- runningJob(r, "job/1")
+	time.Sleep(100 * time.Millisecond) // ten ticks
+	if n := r.store.Count(); n != 0 {
+		t.Fatalf("%d items saved with no server", n)
+	}
+	if out := logs.String(); strings.Contains(out, "not saving") {
+		t.Errorf("the log says the event is not saved, each tick:\n%s", out)
+	}
+	broken.Store(false)
+	eventually(t, "the start event saved", func() bool { return r.store.Count() == 1 })
+}
+
+// A panic while the pacer is asked (here the clock's) leaves its lock
+// free, so the progress sender never waits on it for good while the
+// watcher shows connected.
+func TestAPanicWhileAskingThePacerLeavesItsLockFree(t *testing.T) {
+	r := newRig(t, printerConfig())
+	r.w.lastJob = driver.Job{Phase: driver.PhaseRunning, Key: "job/1", Percent: intp(10)}
+	r.w.deps.Now = func() time.Time { panic("the clock") }
+	func() {
+		defer func() { _ = recover() }()
+		r.w.offerProgress(make(chan progressItem, 1))
+	}()
+	if !r.w.mu.TryLock() {
+		t.Fatal("the pacer's lock is still held after the panic")
+	}
+	r.w.mu.Unlock()
+}

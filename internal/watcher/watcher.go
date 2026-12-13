@@ -111,7 +111,12 @@ type Watcher struct {
 	syncHold  time.Time
 	sendHold  time.Time
 	lastJob   driver.Job
-	tick      time.Duration // how often the timers are read; tests shorten it
+	// lastServer is the server Settings gave last, kept for the outbox
+	// while it gives none (a config that cannot be read): a job event is
+	// still saved, so a daemon stopped meanwhile does not lose it. The
+	// event loop's only.
+	lastServer string
+	tick       time.Duration // how often the timers are read; tests shorten it
 
 	// filesSum is a digest of the access code and the CA file as last read,
 	// or of why they could not be read. The code itself is never kept.
@@ -376,8 +381,20 @@ func (w *Watcher) timers(ctx context.Context, progress chan progressItem) error 
 	return nil
 }
 
+// settings is Deps.Settings on the event loop, which notes the server for
+// lastServer.
+func (w *Watcher) settings() (server, token string) {
+	server, token = w.deps.Settings()
+	if server != "" {
+		w.lastServer = server
+	}
+	return server, token
+}
+
 // savePending puts each new print event in the outbox before it is first
-// sent, then asks the outbox to send. An event the outbox cannot take is
+// sent, then asks the outbox to send. While the settings give no server,
+// it is saved for the last server they gave; with none ever given, it
+// waits in memory, quietly, for one. An event the outbox cannot take is
 // sent from memory: a passing failure keeps it for later, a refusal drops
 // it.
 func (w *Watcher) savePending(ctx context.Context) {
@@ -385,11 +402,15 @@ func (w *Watcher) savePending(ctx context.Context) {
 		return
 	}
 	saved := false
-	server, token := w.deps.Settings()
-	for len(w.pending) > 0 {
+	server, token := w.settings()
+	saveTo := server
+	if saveTo == "" {
+		saveTo = w.lastServer
+	}
+	for len(w.pending) > 0 && saveTo != "" {
 		e := w.pending[0]
 		_, err := w.deps.Store.Put("event", w.printer.PrinterID+"/"+e.TaskID+"/"+e.State, http.MethodPost,
-			w.eventsPath(), e, server, label(e), w.printer.PrinterID+"/"+e.TaskID)
+			w.eventsPath(), e, saveTo, label(e), w.printer.PrinterID+"/"+e.TaskID)
 		if err != nil {
 			break
 		}
@@ -441,7 +462,7 @@ func label(e JobEvent) string {
 // report is never kept in the outbox: the next one says all of it again.
 func (w *Watcher) sync(ctx context.Context) error {
 	now := w.deps.Now()
-	server, token := w.deps.Settings()
+	server, token := w.settings()
 	if now.Before(w.syncHold) || token == "" || !w.trays.Complete {
 		return nil
 	}
@@ -510,9 +531,7 @@ func (w *Watcher) offerProgress(progress chan progressItem) {
 			ready = false
 		}
 	}
-	w.mu.Lock()
-	body := w.pacer.due(job, ready, w.deps.Now())
-	w.mu.Unlock()
+	body := w.dueProgress(job, ready)
 	if body == nil {
 		return
 	}
@@ -521,6 +540,15 @@ func (w *Watcher) offerProgress(progress chan progressItem) {
 	default:
 	}
 	progress <- progressItem{key: job.Key, body: body}
+}
+
+// dueProgress asks the pacer for a report. The lock is released even if
+// this panics (the clock, say), so the sender is never left waiting on it
+// while the watcher still shows connected.
+func (w *Watcher) dueProgress(job driver.Job, ready bool) *Progress {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.pacer.due(job, ready, w.deps.Now())
 }
 
 // sendProgress sends reports one at a time, apart from the event loop, so
