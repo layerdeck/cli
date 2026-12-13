@@ -24,6 +24,7 @@ On its first run the binary copies the pyz's settings into
     layerdeck printers [--seconds N] [--json]   # LAN-only or cloud, bound or not
     layerdeck ams [--serial SN] [--dry-run]     # sync a printer's AMS trays once
     layerdeck update [--channel stable|pre-release] [--check] [--to VERSION] [--allow-downgrade]
+    layerdeck verify                # this binary against its signed manifest
     layerdeck version
 
 `layerdeck run` is the background daemon: it answers the website's Test
@@ -107,7 +108,9 @@ itself: it looks at most every 6 hours, installs a newer release once no
 print event waits in its memory and the outbox is not sending, and starts
 again with it; one that fails is a problem in `status`, tried again 6 hours
 later. `status --json` shows what the last look found, under `update`,
-with the platforms the release was tested on.
+with the platforms the release was tested on. `layerdeck verify` checks
+the running binary's SHA-256 against the signed manifest of its own
+version; once its channel serves a newer one, it says so.
 
 On Windows, the commands Layerdeck prints are written for cmd.exe. In
 PowerShell, if the path to `layerdeck.exe` has a space in it, type `& `

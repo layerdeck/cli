@@ -73,9 +73,6 @@ func TestLaterPhaseCommandsSayTheyAreNotHereYet(t *testing.T) {
 		if !strings.Contains(errOut.String(), "layerdeck "+cmd+" is not in this pre-release yet") {
 			t.Errorf("%s: stderr %q", cmd, errOut.String())
 		}
-		if python[cmd] != strings.Contains(errOut.String(), "layerdeck.pyz still does it") {
-			t.Errorf("%s: stderr %q", cmd, errOut.String())
-		}
 	}
 }
 

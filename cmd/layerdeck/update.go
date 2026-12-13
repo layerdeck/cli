@@ -35,7 +35,8 @@ write) is never replaced: update says how to update it there.
   --channel C        stable or pre-release, saved in the config as
                      update_channel (default: the channel of this version)
   --check            say whether a newer release is out; change nothing
-  --to VERSION       install that release, published on GitHub, instead
+  --to VERSION       install that release from GitHub instead, this one
+                     again too (after verify failed)
   --allow-downgrade  allow installing an older version than this one
 
 The website is the config's site (link saves it); with the public server
@@ -141,7 +142,10 @@ func runUpdate(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	current := version.Version
 	cmp := update.Compare(m.Version, current)
 	switch {
-	case cmp == 0:
+	case cmp == 0 && f.to != "" && f.check:
+		fmt.Fprintf(stdout, "layerdeck %s is this one; install it again with: %s\n", current, installCommand(f, m.Version))
+		return 0
+	case cmp == 0 && f.to == "":
 		fmt.Fprintf(stdout, "layerdeck %s is the newest on the %s channel; nothing to do\n", current, channel)
 		return 0
 	case cmp < 0 && !f.allowDowngrade:
