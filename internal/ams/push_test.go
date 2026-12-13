@@ -106,3 +106,45 @@ func TestNothingIsWrittenWhilePrintingOrWithoutPush(t *testing.T) {
 		t.Errorf("commands %v", got)
 	}
 }
+
+// The printer changes while a person answers --ask: a print starts, or a
+// spool with an RFID tag is loaded in the tray. The push sees it, and
+// writes nothing.
+func TestAChangeDuringTheQuestionStopsThePush(t *testing.T) {
+	for name, c := range map[string]struct {
+		delta  string
+		change func(pr map[string]any)
+	}{
+		"a print starts": {`{"print":{"gcode_state":"RUNNING"}}`, func(pr map[string]any) { pr["gcode_state"] = "RUNNING" }},
+		"an RFID spool is loaded": {
+			`{"print":{"ams":{"ams":[{"id":"0","tray":[{"id":"1","tray_uuid":"0F1E2D3C4B5A69788796A5B4C3D2E1F0"}]}]}}}`,
+			func(pr map[string]any) {
+				tray := pr["ams"].(map[string]any)["ams"].([]any)[0].(map[string]any)["tray"].([]any)[1].(map[string]any)
+				tray["tray_uuid"] = "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.api.answerSlots(map[string]any{"slot_index": 1, "status": "assigned", "assigned_by": "user", "push": orange}, unknownSlot)
+			w.tty, w.stdin = true, "\n"
+			w.onRead = func() {
+				var full map[string]any
+				_ = json.Unmarshal(pushall(t), &full)
+				c.change(full["print"].(map[string]any))
+				now, _ := json.Marshal(full)
+				w.printer.SetSnapshot(now)
+				w.printer.Report([]byte(c.delta))
+			}
+			stop := w.commands(nil)
+			code, _, errOut := w.run("", "--ask", "--push")
+			got := stop()
+			if code != 0 {
+				t.Fatalf("exit %d: %s", code, errOut)
+			}
+			if len(got) != 0 {
+				t.Errorf("commands %v", got)
+			}
+		})
+	}
+}

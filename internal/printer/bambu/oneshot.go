@@ -21,11 +21,16 @@ import (
 type Conn struct {
 	serial string
 	client *mqtt.Client
-	msgs   chan Message
-	lost   chan error
-	stop   chan struct{}
-	once   sync.Once
-	now    func() time.Time
+	// The MQTT callback only appends to queue and nudges ready, so it
+	// never waits for a reader; pump hands the queue to msgs in order.
+	qmu   sync.Mutex
+	queue []Message
+	ready chan struct{}
+	msgs  chan Message
+	lost  chan error
+	stop  chan struct{}
+	once  sync.Once
+	now   func() time.Time
 	// wait bounds the full report, and grace the wait for get_version
 	// after it.
 	wait, grace time.Duration
@@ -57,8 +62,7 @@ func (d *Driver) Open(ctx context.Context, p driver.Printer) (*Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Conn{serial: p.Serial, msgs: make(chan Message, 64), lost: make(chan error, 1), stop: make(chan struct{}),
-		now: d.now(), seq: 10, wait: d.connectTimeout(), grace: d.versionGrace()}
+	c := newConn(p.Serial, d.now(), d.connectTimeout(), d.versionGrace())
 	subscribed := make(chan error, 1)
 	c.client = mqtt.New(mqtt.Options{
 		Host: p.Address, AccessCode: p.AccessCode, Serial: p.Serial, Port: d.MQTTPort,
@@ -109,17 +113,55 @@ func (d *Driver) Open(ctx context.Context, p driver.Printer) (*Conn, error) {
 	return c, nil
 }
 
-// report hands one report to Messages, in order; one that is not a JSON
-// object is skipped.
+// newConn is a Conn whose pump runs until Close.
+func newConn(serial string, now func() time.Time, wait, grace time.Duration) *Conn {
+	c := &Conn{serial: serial, ready: make(chan struct{}, 1), msgs: make(chan Message), lost: make(chan error, 1),
+		stop: make(chan struct{}), now: now, seq: 10, wait: wait, grace: grace}
+	go c.pump()
+	return c
+}
+
+// report queues one report for Messages, in order, and never waits: a
+// slow reader (a person at a prompt) must not stall the MQTT client. One
+// that is not a JSON object is skipped. The queue grows while nobody
+// reads; a one-shot command reads it all before it ends.
 func (c *Conn) report(payload []byte) {
 	var msg map[string]any
 	if json.Unmarshal(payload, &msg) != nil || msg == nil {
 		return
 	}
 	m := Message{At: c.now(), Raw: append([]byte(nil), payload...), Msg: msg}
+	c.qmu.Lock()
+	c.queue = append(c.queue, m)
+	c.qmu.Unlock()
 	select {
-	case c.msgs <- m:
-	case <-c.stop:
+	case c.ready <- struct{}{}:
+	default:
+	}
+}
+
+// pump hands the queued reports to Messages, in order, until Close.
+func (c *Conn) pump() {
+	for {
+		c.qmu.Lock()
+		batch := c.queue
+		c.queue = nil
+		c.qmu.Unlock()
+		if len(batch) == 0 {
+			select {
+			case <-c.ready:
+				continue
+			case <-c.stop:
+				return
+			}
+		}
+		for _, m := range batch {
+			select {
+			case c.msgs <- m:
+			case <-c.stop:
+				return
+			}
+		}
 	}
 }
 
@@ -198,10 +240,44 @@ func (c *Conn) Snapshot(ctx context.Context, st *State, each func(m Message, cha
 	return nil
 }
 
+// Refresh asks for a full report again and merges every report into st
+// up to and including the full report that answers it: the printer sends
+// its reports in order, so st is then as current as the printer's answer.
+// each, when set, sees every report after it is merged, with whether a
+// tray changed. No full report within the connect timeout is
+// ErrNoFullReport.
+func (c *Conn) Refresh(ctx context.Context, st *State, each func(m Message, changed bool)) error {
+	if err := publishWithin(ctx, c.client, []byte(mqtt.PushAll), c.wait); err != nil {
+		return err
+	}
+	deadline := time.NewTimer(c.wait)
+	defer deadline.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case err := <-c.lost:
+			return err
+		case <-deadline.C:
+			return ErrNoFullReport
+		case m := <-c.msgs:
+			changed := st.Apply(m.Msg)
+			if each != nil {
+				each(m, changed)
+			}
+			if IsFullReport(m.Msg) {
+				return nil
+			}
+		}
+	}
+}
+
 // Close ends the connection; it is safe to call twice.
 func (c *Conn) Close() {
 	c.once.Do(func() {
 		close(c.stop)
-		c.client.Close()
+		if c.client != nil {
+			c.client.Close()
+		}
 	})
 }

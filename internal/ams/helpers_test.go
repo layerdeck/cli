@@ -126,8 +126,11 @@ type world struct {
 	api     *fakeAPI
 	driver  *bambu.Driver
 	stdin   string
-	tty     bool
-	env     map[string]string
+	// onRead, when set, runs once, at the first read of stdin: while a
+	// person is at the prompt.
+	onRead func()
+	tty    bool
+	env    map[string]string
 	// replies is how long replies are read after a write.
 	replies time.Duration
 }
@@ -173,7 +176,7 @@ func (w *world) run(socket string, args ...string) (code int, stdout, stderr str
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	code = Main(ctx, args, Env{
-		Stdin: strings.NewReader(w.stdin), Stdout: &out, Stderr: &errOut, Terminal: w.tty,
+		Stdin: &hookedReader{r: strings.NewReader(w.stdin), hook: w.onRead}, Stdout: &out, Stderr: &errOut, Terminal: w.tty,
 		Getenv: func(k string) string { return w.env[k] },
 		Client: api.NewClient("layerdeck/test", netx.Dial()), Driver: w.driver,
 		Dial: netx.Dial(), Socket: socket, Host: "test-host", Instance: "abcdef012345",
@@ -192,4 +195,19 @@ func (w *world) noSecret(text ...string) {
 			}
 		}
 	}
+}
+
+// hookedReader runs hook once, before its first read.
+type hookedReader struct {
+	r    io.Reader
+	hook func()
+}
+
+func (h *hookedReader) Read(p []byte) (int, error) {
+	if h.hook != nil {
+		hook := h.hook
+		h.hook = nil
+		hook()
+	}
+	return h.r.Read(p)
 }

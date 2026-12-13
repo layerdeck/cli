@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -103,5 +104,49 @@ func TestNoFullReportInTimeIsAnError(t *testing.T) {
 	c := dial(t, d, p)
 	if err := c.Snapshot(context.Background(), NewState(), nil); !errors.Is(err, ErrNoFullReport) {
 		t.Errorf("err %v", err)
+	}
+}
+
+// The MQTT callback never waits for a reader: reports a person's prompt
+// leaves unread pile up, and come out later in order.
+func TestTheReportCallbackNeverWaits(t *testing.T) {
+	c := newConn("SN1", time.Now, time.Second, time.Second)
+	t.Cleanup(c.Close)
+	const n = 500
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := range n {
+			c.report(fmt.Appendf(nil, `{"n":%d}`, i))
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the callback waited for a reader")
+	}
+	for i := range n {
+		m := <-c.Messages()
+		if m.Msg["n"] != float64(i) {
+			t.Fatalf("report %d is %v", i, m.Msg)
+		}
+	}
+}
+
+// Refresh reads every report up to the full report that answers a new
+// pushall, so a change the printer sent meanwhile is in the state.
+func TestARefreshSeesWhatChangedSinceTheSnapshot(t *testing.T) {
+	fp, d, p := fake(t)
+	c := dial(t, d, p)
+	st := NewState()
+	if err := c.Snapshot(context.Background(), st, nil); err != nil {
+		t.Fatal(err)
+	}
+	fp.Report([]byte(`{"print":{"gcode_state":"RUNNING"}}`))
+	if err := c.Refresh(context.Background(), st, nil); err != nil {
+		t.Fatal(err)
+	}
+	if st.Pushes([]map[string]any{{"slot_index": 1.0, "assigned_by": "user", "push": map[string]any{"material": "PLA"}}}, false) != nil {
+		t.Error("a push is planned while the printer prints")
 	}
 }
