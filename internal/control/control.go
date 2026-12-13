@@ -77,7 +77,7 @@ func NewRunID() string {
 type Server struct {
 	ln      net.Listener
 	runID   string
-	uid     int // the user a Unix socket serves; unused on Windows
+	owner   owner // the user served: a uid on Unix, an SID on Windows
 	handler Handler
 	mu      sync.Mutex
 	closed  bool

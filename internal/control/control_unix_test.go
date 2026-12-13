@@ -32,7 +32,7 @@ func serve(t *testing.T, path string, uid int) (*counter, *Server) {
 		t.Fatal(err)
 	}
 	if uid >= 0 {
-		srv.uid = uid
+		srv.owner.uid = uid
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() { _ = srv.Serve(ctx) }()

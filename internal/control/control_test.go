@@ -1,6 +1,7 @@
 package control
 
 import (
+	"net"
 	"reflect"
 	"regexp"
 	"strings"
@@ -82,5 +83,16 @@ func TestPresenceNeverShowsTheValue(t *testing.T) {
 func TestRunIDsDiffer(t *testing.T) {
 	if a, b := NewRunID(), NewRunID(); a == b || len(a) != 16 {
 		t.Errorf("run ids %q %q", a, b)
+	}
+}
+
+// A connection that is neither a Unix socket nor a named pipe has no user
+// to check, so it is refused.
+func TestAConnectionWithNoUserToCheckIsRefused(t *testing.T) {
+	a, b := net.Pipe()
+	defer func() { _ = a.Close() }()
+	defer func() { _ = b.Close() }()
+	if err := (&Server{}).checkPeer(a); err == nil {
+		t.Error("checkPeer accepted a net.Pipe connection")
 	}
 }

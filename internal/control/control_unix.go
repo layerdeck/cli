@@ -33,15 +33,18 @@ func dialControl(ctx context.Context, dial netx.DialFunc, path string) (net.Conn
 	return conn, nil
 }
 
+// owner is the user a Unix socket serves.
+type owner struct{ uid int }
+
 // checkPeer accepts only a process of this user: SO_PEERCRED on Linux,
 // LOCAL_PEERCRED (getpeereid) on macOS.
 func (s *Server) checkPeer(conn net.Conn) error {
 	uid, err := peerUID(conn)
 	if err != nil {
-		return fmt.Errorf("refused a control connection from an unknown user (%w); only this user (%d) may connect", err, s.uid)
+		return fmt.Errorf("refused a control connection from an unknown user (%w); only this user (%d) may connect", err, s.owner.uid)
 	}
-	if uid != s.uid {
-		return fmt.Errorf("refused a control connection from user %d; only this user (%d) may connect", uid, s.uid)
+	if uid != s.owner.uid {
+		return fmt.Errorf("refused a control connection from user %d; only this user (%d) may connect", uid, s.owner.uid)
 	}
 	return nil
 }
@@ -91,5 +94,5 @@ func Listen(path, runID string, h Handler) (*Server, error) {
 		_ = ln.Close()
 		return nil, err
 	}
-	return &Server{ln: ln, runID: runID, uid: os.Getuid(), handler: h, done: make(chan struct{})}, nil
+	return &Server{ln: ln, runID: runID, owner: owner{uid: os.Getuid()}, handler: h, done: make(chan struct{})}, nil
 }

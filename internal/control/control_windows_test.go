@@ -148,11 +148,15 @@ func TestTheClientsSIDIsRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = ln.Close() }()
+	read := make(chan struct{})
+	dialed := make(chan error, 1)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
-		if c, err := winio.DialPipeContext(ctx, path); err == nil {
-			time.Sleep(200 * time.Millisecond)
+		c, err := winio.DialPipeContext(ctx, path)
+		dialed <- err
+		if err == nil {
+			<-read // the client stays until clientSID has read it
 			_ = c.Close()
 		}
 	}()
@@ -162,8 +166,34 @@ func TestTheClientsSIDIsRead(t *testing.T) {
 	}
 	defer func() { _ = conn.Close() }()
 	got, err := clientSID(conn)
+	close(read)
+	if derr := <-dialed; derr != nil {
+		t.Fatal(derr)
+	}
 	own, _ := ownSID()
 	if err != nil || got != own {
 		t.Errorf("clientSID = %q, %v; want %q", got, err, own)
+	}
+}
+
+// Pipe names are global to the computer: the client talks to a pipe only
+// when a process of this user serves it. This run's own pipe passes.
+func TestThePipesServerIsCheckedToBeThisUser(t *testing.T) {
+	path := testPipe()
+	servePipe(t, path, &pokes{})
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	conn, err := dialControl(ctx, nil, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	own, _ := ownSID()
+	if err := checkServer(conn, path, own); err != nil {
+		t.Errorf("checkServer: %v", err)
+	}
+	err = checkServer(conn, path, "S-1-5-21-1-2-3-1001")
+	if !errors.Is(err, errForeignPipe) || errors.Is(err, ErrNoDaemon) {
+		t.Errorf("a pipe served by another SID: err %v, want errForeignPipe", err)
 	}
 }

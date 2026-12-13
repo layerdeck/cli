@@ -14,6 +14,7 @@ import (
 	"github.com/Microsoft/go-winio"
 	"golang.org/x/sys/windows"
 
+	"github.com/layerdeck/cli/internal/hint"
 	"github.com/layerdeck/cli/internal/netx"
 )
 
@@ -26,10 +27,18 @@ const pipePrefix = `\\.\pipe\`
 var ownSID = sync.OnceValues(func() (string, error) {
 	u, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
-		return "", fmt.Errorf("cannot read this user's SID: %w", err)
+		return "", fmt.Errorf("cannot read this user's SID from the process token (%w), and the control pipe needs it to stay private to this user; run Layerdeck again from this user's own sign-in session", err)
 	}
 	return u.User.Sid.String(), nil
 })
+
+// owner is the user a pipe serves.
+type owner struct{ sid string }
+
+// errForeignPipe is a control pipe held by another user's process. Pipe
+// names are global to the computer, so another user can create
+// \\.\pipe\layerdeck-<this user's SID> before this user's daemon does.
+var errForeignPipe = errors.New("held by another user")
 
 // Path is the named pipe \\.\pipe\layerdeck-<user SID>. $LAYERDECK_PIPE
 // replaces it when it names a pipe on this computer: the tests set it
@@ -45,17 +54,50 @@ func Path() string {
 	return pipePrefix + "layerdeck-" + sid
 }
 
-// dialControl opens the pipe. The dial function is for sockets and is not
-// used: a pipe on this computer never leaves it.
+// dialControl opens the pipe and talks to it only when a process of this
+// user serves it. The dial function is for sockets and is not used: a pipe
+// on this computer never leaves it.
 func dialControl(ctx context.Context, _ netx.DialFunc, path string) (net.Conn, error) {
 	if !strings.HasPrefix(path, pipePrefix) {
 		return nil, fmt.Errorf("%w (%s is not a pipe on this computer)", ErrNoDaemon, path)
+	}
+	want, err := ownSID()
+	if err != nil {
+		// Without the SID the pipe's name and its server cannot be told
+		// apart from another user's: no daemon is trusted.
+		return nil, fmt.Errorf("%w (%w)", ErrNoDaemon, err)
 	}
 	conn, err := winio.DialPipeContext(ctx, path)
 	if err != nil {
 		return nil, fmt.Errorf("%w (%w)", ErrNoDaemon, err)
 	}
+	if err := checkServer(conn, path, want); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
 	return conn, nil
+}
+
+// checkServer accepts a pipe only when its server process runs as want.
+// The pipe's owner is not used: for an elevated creator it is
+// BUILTIN\Administrators, not the user.
+func checkServer(conn net.Conn, path, want string) error {
+	h, err := pipeHandle(conn)
+	if err != nil {
+		return err
+	}
+	var pid uint32
+	if err := windows.GetNamedPipeServerProcessId(h, &pid); err != nil {
+		return fmt.Errorf("cannot tell which process serves the control pipe %s (%w), so Layerdeck did not use it; start this user's daemon again", path, err)
+	}
+	got, err := processSID(pid)
+	if err != nil {
+		return fmt.Errorf("the control pipe %s may be %w: process %d, which serves it, did not show its user (%w), so Layerdeck did not use it; an administrator can end process %d so this user's daemon can serve the pipe", path, errForeignPipe, pid, err, pid)
+	}
+	if got != want {
+		return fmt.Errorf("the control pipe %s is %w: process %d runs as %s, not as this user (%s), so Layerdeck did not use it; an administrator can end process %d so this user's daemon can serve the pipe", path, errForeignPipe, pid, got, want, pid)
+	}
+	return nil
 }
 
 // pipeSDDL allows the user everything and everyone else nothing; P keeps
@@ -78,21 +120,22 @@ func Listen(path, runID string, h Handler) (*Server, error) {
 		conn, derr := winio.DialPipeContext(probe, path)
 		cancel()
 		if derr == nil {
+			serr := checkServer(conn, path, sid)
 			_ = conn.Close()
+			if serr != nil {
+				return nil, serr
+			}
 			return nil, ErrAlreadyRunning
 		}
-		return nil, fmt.Errorf("cannot serve the control pipe %s: %w", path, err)
+		return nil, fmt.Errorf("cannot serve the control pipe %s (%w); it may belong to another daemon of this user, which %s shows, or to another user's process; stop that daemon, or have an administrator end that process, and try again", path, err, hint.Command("status"))
 	}
-	return &Server{ln: ln, runID: runID, handler: h, done: make(chan struct{})}, nil
+	return &Server{ln: ln, runID: runID, owner: owner{sid: sid}, handler: h, done: make(chan struct{})}, nil
 }
 
 // checkPeer accepts only a process of this user. The DACL already keeps
 // others out; this is the second check, as SO_PEERCRED is on Linux.
 func (s *Server) checkPeer(conn net.Conn) error {
-	want, err := ownSID()
-	if err != nil {
-		return err
-	}
+	want := s.owner.sid
 	got, err := clientSID(conn)
 	if err != nil {
 		return fmt.Errorf("refused a control connection from an unknown user (%w); only this user may connect", err)
@@ -105,14 +148,28 @@ func (s *Server) checkPeer(conn net.Conn) error {
 
 // clientSID is the user of the process at the other end of the pipe.
 func clientSID(conn net.Conn) (string, error) {
-	f, ok := conn.(interface{ Fd() uintptr })
-	if !ok {
-		return "", errors.New("not a named pipe")
-	}
-	var pid uint32
-	if err := windows.GetNamedPipeClientProcessId(windows.Handle(f.Fd()), &pid); err != nil {
+	h, err := pipeHandle(conn)
+	if err != nil {
 		return "", err
 	}
+	var pid uint32
+	if err := windows.GetNamedPipeClientProcessId(h, &pid); err != nil {
+		return "", err
+	}
+	return processSID(pid)
+}
+
+// pipeHandle is a named pipe connection's handle.
+func pipeHandle(conn net.Conn) (windows.Handle, error) {
+	f, ok := conn.(interface{ Fd() uintptr })
+	if !ok {
+		return 0, errors.New("not a named pipe")
+	}
+	return windows.Handle(f.Fd()), nil
+}
+
+// processSID is the user a process runs as, from its token.
+func processSID(pid uint32) (string, error) {
 	process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
 	if err != nil {
 		return "", err
