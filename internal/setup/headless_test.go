@@ -6,21 +6,28 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/layerdeck/cli/internal/api"
 	"github.com/layerdeck/cli/internal/config"
 )
 
 func headless(t *testing.T, f *fake, args ...string) (string, int) {
+	t.Helper()
+	return headlessWith(t, f.deps(), args...)
+}
+
+func headlessWith(t *testing.T, d Deps, args ...string) (string, int) {
 	t.Helper()
 	o, help, err := ParseArgs(args)
 	if err != nil || help {
 		t.Fatalf("%q: %v %v", args, err, help)
 	}
 	var out bytes.Buffer
-	code := Headless(context.Background(), f.deps(), o, &out, waits)
+	code := Headless(context.Background(), d, o, &out, waits)
 	return out.String(), code
 }
 
@@ -76,15 +83,174 @@ func TestHeadlessRunsEveryStepFromFlags(t *testing.T) {
 	}
 }
 
-// Headless, auto-update stays off unless --auto-update.
-func TestHeadlessKeepsAutoUpdateOff(t *testing.T) {
+// A headless run changes only what its flags name: auto-update and the
+// channel keep the config's values without --auto-update,
+// --no-auto-update or --channel.
+func TestHeadlessKeepsTheSettingsItWasNotGiven(t *testing.T) {
+	on := true
 	f := newFake()
-	_, _ = headless(t, f, "--non-interactive", "--skip", "printers", "--no-service")
-	if f.cfg.AutoUpdate == nil || *f.cfg.AutoUpdate {
-		t.Errorf("auto-update %v", f.cfg.AutoUpdate)
+	f.cfg.AutoUpdate, f.cfg.UpdateChannel = &on, "pre-release"
+	out, _ := headless(t, f, "--non-interactive", "--skip", "printers", "--no-service")
+	if f.cfg.AutoUpdate == nil || !*f.cfg.AutoUpdate || f.cfg.UpdateChannel != "pre-release" {
+		t.Errorf("auto-update %v, channel %q", f.cfg.AutoUpdate, f.cfg.UpdateChannel)
 	}
+	contains(t, out, "auto-update on · pre-release channel (as set; --no-auto-update or --channel change it)")
 	if strings.Contains(strings.Join(f.Steps(), ","), "install") {
 		t.Errorf("--no-service installed: %q", f.Steps())
+	}
+	// Not set in the config: still not set, which is off.
+	f = newFake()
+	out, _ = headless(t, f, "--non-interactive", "--skip", "printers", "--no-service")
+	if f.cfg.AutoUpdate != nil || f.cfg.UpdateChannel != "" {
+		t.Errorf("auto-update %v, channel %q", f.cfg.AutoUpdate, f.cfg.UpdateChannel)
+	}
+	contains(t, out, "auto-update off · stable channel (as set; --auto-update or --channel change it)")
+	f = newFake()
+	f.cfg.AutoUpdate = &on
+	_, _ = headless(t, f, "--non-interactive", "--skip", "printers", "--no-service", "--no-auto-update")
+	if f.cfg.AutoUpdate == nil || *f.cfg.AutoUpdate {
+		t.Errorf("--no-auto-update: %v", f.cfg.AutoUpdate)
+	}
+	if _, _, err := ParseArgs([]string{"--auto-update", "--no-auto-update"}); err == nil {
+		t.Error("--auto-update with --no-auto-update: no error")
+	}
+}
+
+// A read-only config that already says everything ends good; one that
+// needs a change gets only the lines that change, under their real keys.
+func TestHeadlessReadOnlyConfigGetsOnlyWhatChanges(t *testing.T) {
+	f := newFake()
+	f.readOnly = "it has no write permission for its owner"
+	out, code := headless(t, f, "--non-interactive", "--skip", "printers", "--no-service")
+	if code != 0 {
+		t.Errorf("exit %d:\n%s", code, out)
+	}
+	contains(t, out, "ok    Config           read-only, and nothing in it needs to change")
+	out, _ = headless(t, f, "--non-interactive", "--skip", "printers", "--no-service", "--channel", "pre-release")
+	contains(t, out, "warn  Config           Nothing was written", `"update_channel": "pre-release"`)
+	if strings.Contains(out, `"channel"`) || strings.Contains(out, "auto_update") {
+		t.Errorf("a line for what does not change, or the wrong key:\n%s", out)
+	}
+	// A printer already set up as it would be: nothing to change.
+	f = newFake()
+	f.readOnly = "it has no write permission for its owner"
+	f.cfg.Printers = []config.Printer{{Serial: serial, PrinterID: "p1", Name: "Bench", IP: "192.168.1.50", AccessCode: accessCode, CertSHA256: certA}}
+	out, code = headless(t, f, "--non-interactive", "--printer", serial, "--no-service")
+	if code != 0 || !strings.Contains(out, "read-only, and nothing in it needs to change") {
+		t.Errorf("exit %d:\n%s", code, out)
+	}
+}
+
+// --access-code-file: an unreadable file, one other users can read, or
+// one whose code the printer refuses never replaces a working access
+// code; a relative path is kept as an absolute one.
+func TestHeadlessAccessCodeFile(t *testing.T) {
+	inline := func(f *fake) {
+		f.cfg.Printers = []config.Printer{{Serial: serial, PrinterID: "p1", Name: "Bench", IP: "192.168.1.50", AccessCode: accessCode, CertSHA256: certA}}
+	}
+	missing := filepath.Join(t.TempDir(), "none")
+	f := newFakeWith(inline)
+	out, code := headless(t, f, "--non-interactive", "--printer", serial, "--access-code-file", serial+"="+missing, "--no-service")
+	if code != 1 {
+		t.Errorf("exit %d", code)
+	}
+	contains(t, out, "fail  Access code file", "cannot read "+missing)
+	if p := f.cfg.Printers[0]; p.AccessCode != accessCode || p.AccessCodeFile != "" {
+		t.Errorf("entry %+v", p)
+	}
+	wrong := codeFile(t, "11111111")
+	f = newFakeWith(inline)
+	out, _ = headless(t, f, "--non-interactive", "--printer", serial, "--access-code-file", serial+"="+wrong, "--no-service")
+	contains(t, out, "fail  Access code      The printer did not take the access code", "kept the access code the config has")
+	if p := f.cfg.Printers[0]; p.AccessCode != accessCode || p.AccessCodeFile != "" {
+		t.Errorf("entry %+v", p)
+	}
+	if runtime.GOOS != "windows" {
+		open := codeFile(t, accessCode)
+		if err := os.Chmod(open, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		f = newFakeWith(inline)
+		out, code = headless(t, f, "--non-interactive", "--printer", serial, "--access-code-file", serial+"="+open, "--no-service")
+		if code != 1 {
+			t.Errorf("exit %d", code)
+		}
+		contains(t, out, "fail  Access code file", "other users can read it (mode 0644)", "fix: chmod 600 "+open)
+		if p := f.cfg.Printers[0]; p.AccessCode != accessCode || p.AccessCodeFile != "" {
+			t.Errorf("entry %+v", p)
+		}
+	}
+	good := codeFile(t, accessCode)
+	t.Chdir(filepath.Dir(good))
+	f = newFakeWith(inline)
+	out, code = headless(t, f, "--non-interactive", "--printer", serial, "--access-code-file", serial+"="+filepath.Base(good), "--no-service")
+	if code != 0 {
+		t.Errorf("exit %d:\n%s", code, out)
+	}
+	if p := f.cfg.Printers[0]; p.AccessCode != "" || p.AccessCodeFile != good {
+		t.Errorf("entry %+v, want the file %s", p, good)
+	}
+}
+
+// --printer for an account printer with no known address does not probe
+// anything: it says to give the address and fails that printer's step.
+// A serial that is on neither the account nor the network fails too.
+func TestHeadlessPrinterWithoutAnAddress(t *testing.T) {
+	f := newFake()
+	f.remote[1].LocalIP = ""
+	out, code := headless(t, f, "--non-interactive", "--printer", serial2, "--no-service")
+	if code != 1 {
+		t.Errorf("exit %d", code)
+	}
+	contains(t, out, "fail  Office", "no address is known", "--printer "+serial2+"=ADDRESS")
+	if len(f.prober.reached) != 0 {
+		t.Errorf("probed %q", f.prober.reached)
+	}
+	const unknown = "01P00A000000099"
+	f = newFake()
+	out, code = headless(t, f, "--non-interactive", "--printer", unknown, "--no-service")
+	if code != 1 {
+		t.Errorf("exit %d", code)
+	}
+	contains(t, out, "fail  "+unknown, "is not on your account, and no printer with that serial was heard on this network")
+	if len(f.prober.reached) != 0 {
+		t.Errorf("probed %q", f.prober.reached)
+	}
+}
+
+// A server that answers 404 to every claim ends with a clear error after
+// a few codes, waiting between them; codes that expire one after another
+// stay within --link-wait.
+func TestHeadlessLinkingStopsOnEndlessExpiries(t *testing.T) {
+	f := newFake()
+	f.cfg.Token = ""
+	d := f.deps()
+	d.Claim = func(context.Context, *config.Config, config.PendingLink) (string, error) {
+		return "", &api.HTTPError{Status: 404}
+	}
+	out, _ := headlessWith(t, d, "--non-interactive", "--skip", "printers,background,updates")
+	contains(t, out, "The server forgot 3 link codes in a row", "fail  Account")
+	if f.started != 3 {
+		t.Errorf("%d codes started", f.started)
+	}
+	if waited := f.now.Sub(t0); waited < 3*ClaimEvery {
+		t.Errorf("waited %s between claims", waited)
+	}
+	// Each code pending once, then expired: the deadline still holds.
+	f = newFake()
+	f.cfg.Token = ""
+	d = f.deps()
+	n := 0
+	d.Claim = func(context.Context, *config.Config, config.PendingLink) (string, error) {
+		if n++; n%2 == 1 {
+			return "", nil
+		}
+		return "", &api.HTTPError{Status: 410}
+	}
+	out, _ = headlessWith(t, d, "--non-interactive", "--link-wait", "60", "--skip", "printers,background,updates")
+	contains(t, out, "Not approved in time.")
+	if waited := f.now.Sub(t0); waited > 60*time.Second+ClaimEvery {
+		t.Errorf("waited %s, past --link-wait", waited)
 	}
 }
 

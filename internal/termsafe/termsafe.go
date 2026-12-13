@@ -14,14 +14,20 @@ const Max = 64
 // characters that change how text reads (a right-to-left override, a
 // zero-width space), and shortens what is left to Max runes.
 func Text(s string) string {
-	s = strings.Map(func(r rune) rune {
+	s = Clean(s)
+	if r := []rune(s); len(r) > Max {
+		s = string(r[:Max])
+	}
+	return s
+}
+
+// Clean drops what Text drops, and keeps the length: for text that must
+// stay whole, such as an address to open.
+func Clean(s string) string {
+	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
 			return -1
 		}
 		return r
 	}, s)
-	if r := []rune(s); len(r) > Max {
-		s = string(r[:Max])
-	}
-	return s
 }

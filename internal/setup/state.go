@@ -11,6 +11,7 @@ import (
 	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/me"
+	"github.com/layerdeck/cli/internal/termsafe"
 )
 
 // State is every choice init has made so far, and what it found. Both
@@ -52,15 +53,18 @@ type BackgroundState struct {
 	Linger  bool
 }
 
-// UpdatesState is auto-update and the channel.
+// UpdatesState is auto-update and the channel. KeepAuto and KeepChannel
+// leave the config's value as it is (headless, without the flag).
 type UpdatesState struct {
-	Auto    bool
-	Channel string
+	Auto        bool
+	Channel     string
+	KeepAuto    bool
+	KeepChannel bool
 }
 
 // Load is the state as the config stands: every step starts from the
 // current settings. Auto-update is preselected on unless the config says
-// otherwise (headless turns it off unless --auto-update).
+// otherwise (headless keeps the config's value unless a flag names it).
 func Load(d Deps) State {
 	var st State
 	st.Cfg, st.CfgErr = d.Config()
@@ -151,4 +155,15 @@ func (st State) canTakeToken(command func(...string) string) string {
 		return err.Error()
 	}
 	return ""
+}
+
+// shownLink refuses a link whose code or page would carry terminal
+// control or format characters to the screen: the server's text is shown,
+// drawn as a QR code and opened in a browser as it is, so it is refused
+// rather than changed.
+func shownLink(p config.PendingLink, url string) error {
+	if termsafe.Text(p.Code) != p.Code || termsafe.Clean(url) != url {
+		return errors.New("the server's link code or page holds characters a terminal would act on")
+	}
+	return nil
 }

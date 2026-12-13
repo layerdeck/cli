@@ -5,12 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/layerdeck/cli/internal/api"
+	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/screen"
 	"github.com/layerdeck/cli/internal/style"
 )
@@ -32,8 +37,9 @@ settings, so it also repairs a setup.
   --printer SERIAL[=ADDR]  set up this printer of your account (repeat it);
                            default: every one with a known address
   --access-code-file SERIAL=FILE
-                           the printer's access code is in FILE; the
-                           config names the file, so keep it
+                           the printer's access code is in FILE (readable
+                           by you only); the config names the file by its
+                           absolute path, so keep it
   --trust-cert SERIAL=SHA256
                            trust this certificate of the printer (as shown
                            by a run without it); a changed one needs --repin
@@ -41,9 +47,12 @@ settings, so it also repairs a setup.
                            certificate named by --trust-cert
   --no-service             do not install the background service
   --linger                 Linux: keep the daemon running while logged out
-  --auto-update            turn auto-update on (off unless given)
+  --auto-update            turn auto-update on
+  --no-auto-update         turn auto-update off
   --channel stable|pre-release
   --wait-test SECONDS      wait this long for a Test from the website (0)
+
+A setting no flag names keeps its value in the config.
 `
 
 // Options are init's flags.
@@ -59,9 +68,11 @@ type Options struct {
 	Repin     bool
 	NoService bool
 	Linger    bool
-	Auto      bool
-	Channel   string
-	WaitTest  time.Duration
+	// Auto is --auto-update (true) or --no-auto-update (false); nil keeps
+	// the config's value.
+	Auto     *bool
+	Channel  string
+	WaitTest time.Duration
 }
 
 // ParseArgs reads init's arguments. Interactive is true unless
@@ -115,8 +126,12 @@ func ParseArgs(args []string) (o Options, help bool, err error) {
 			o.NoService = true
 		case "--linger":
 			o.Linger = true
-		case "--auto-update":
-			o.Auto = true
+		case "--auto-update", "--no-auto-update":
+			on := name == "--auto-update"
+			if o.Auto != nil && *o.Auto != on {
+				return o, false, errors.New("--auto-update and --no-auto-update cannot both be given")
+			}
+			o.Auto = &on
 		case "--skip":
 			v, err := takes()
 			if err != nil {
@@ -170,6 +185,9 @@ func ParseArgs(args []string) (o Options, help bool, err error) {
 			if err != nil {
 				return o, false, err
 			}
+			if v, err = absolute(v); err != nil {
+				return o, false, fmt.Errorf("--access-code-file %s: %w", k, err)
+			}
 			o.CodeFiles[strings.ToUpper(k)] = v
 		case "--trust-cert":
 			k, v, err := pair()
@@ -186,13 +204,28 @@ func ParseArgs(args []string) (o Options, help bool, err error) {
 	return o, false, nil
 }
 
+// absolute is a file named on the command line as the config keeps it:
+// relative to the current folder made absolute, "~/" kept for
+// config.SecretPath.
+func absolute(path string) (string, error) {
+	if strings.HasPrefix(path, "~/") || (runtime.GOOS == "windows" && strings.HasPrefix(path, `~\`)) {
+		return path, nil
+	}
+	return filepath.Abs(path)
+}
+
 // Headless runs every step from the flags, writing what it does to out,
 // and returns 0, or 1 when a step failed.
 func Headless(ctx context.Context, d Deps, o Options, out io.Writer, w Waits) int {
 	d.defaults()
 	st := Load(d)
 	st.Skip = o.Skip
-	st.Updates.Auto = o.Auto
+	st.Updates.KeepAuto, st.Updates.KeepChannel = o.Auto == nil, o.Channel == ""
+	if o.Auto != nil {
+		st.Updates.Auto = *o.Auto
+	} else {
+		st.Updates.Auto = st.Cfg.AutoUpdate != nil && *st.Cfg.AutoUpdate // as the daemon reads it
+	}
 	if o.Channel != "" {
 		st.Updates.Channel = o.Channel
 	}
@@ -278,7 +311,14 @@ func Headless(ctx context.Context, d Deps, o Options, out io.Writer, w Waits) in
 		if st.Updates.Auto {
 			auto = "on"
 		}
-		say("  auto-update %s · %s channel", auto, st.Updates.Channel)
+		kept := ""
+		switch {
+		case st.Updates.KeepAuto && st.Updates.KeepChannel && st.Updates.Auto:
+			kept = " (as set; --no-auto-update or --channel change it)"
+		case st.Updates.KeepAuto && st.Updates.KeepChannel:
+			kept = " (as set; --auto-update or --channel change it)"
+		}
+		say("  auto-update %s · %s channel%s", auto, st.Updates.Channel, kept)
 	}
 
 	say("6. Apply")
@@ -342,20 +382,33 @@ func headlessAccount(ctx context.Context, d Deps, o Options, st State, say func(
 	cfg := st.Cfg
 	cfg.PendingLink = nil
 	deadline := d.Now().Add(o.LinkWait)
+	late := func() bool { return !d.Now().Before(deadline) }
+	notInTime := Check{Name: "Account", Level: style.Bad, Detail: "Not approved in time.", Fix: "Approve the code, then run: " + d.Command("init")}
+	// lost counts the codes in a row the server forgot before anyone could
+	// approve them: a server that answers 404 to every claim ends here.
+	lost := 0
 	for {
 		p, url, err := d.StartLink(ctx, &cfg)
+		if err == nil {
+			err = shownLink(p, url)
+		}
 		if err != nil {
 			show([]Check{{Name: "Account", Level: style.Bad, Detail: "Could not start a link: " + reason(err) + ".", Fix: "Try again with: " + d.Command("init")}})
 			return st
 		}
 		say("  Approve this computer: open %s where you are signed in to Layerdeck, and check that it shows the code %s.", url, p.Code)
 		say("  Waiting up to %s.", o.LinkWait.Round(time.Second))
+		pending := false
 		for {
+			// Wait before each claim, as the screen does: 12 a minute.
+			if late() || d.Sleep(ctx, ClaimEvery) != nil {
+				show([]Check{notInTime})
+				return st
+			}
 			token, err := d.Claim(ctx, &cfg, p)
 			var he *api.HTTPError
 			switch {
 			case errors.As(err, &he) && (he.Status == 404 || he.Status == 410):
-				say("  The code expired; here is a new one.")
 				cfg.PendingLink = nil
 			case err != nil && (!errors.As(err, &he) || he.Status != 429):
 				show([]Check{{Name: "Account", Level: style.Bad, Detail: "Linking failed: " + reason(err) + ".", Fix: "Try again with: " + d.Command("init")}})
@@ -371,17 +424,38 @@ func headlessAccount(ctx context.Context, d Deps, o Options, st State, say func(
 				}
 				show([]Check{{Name: "Account", Level: style.Good, Detail: detail}})
 				return st
+			case err == nil:
+				pending = true
 			}
 			if cfg.PendingLink == nil {
 				break
 			}
-			if !d.Now().Before(deadline) || d.Sleep(ctx, ClaimEvery) != nil {
-				show([]Check{{Name: "Account", Level: style.Bad, Detail: "Not approved in time.",
-					Fix: "Approve the code, then run: " + d.Command("init")}})
-				return st
-			}
 		}
+		if pending {
+			lost = 0
+		} else if lost++; lost >= LostCodes {
+			show([]Check{lostCodes(d.Command, st.Cfg.ServerOrDefault())})
+			return st
+		}
+		if late() {
+			show([]Check{notInTime})
+			return st
+		}
+		say("  The code expired; here is a new one.")
 	}
+}
+
+// LostCodes is how many codes in a row the server may forget at their
+// first claim before init stops asking for new ones.
+const LostCodes = 3
+
+// lostCodes is the check for a server that forgets every code it hands
+// out.
+func lostCodes(command func(...string) string, server string) Check {
+	return Check{Name: "Account", Level: style.Bad,
+		Detail: fmt.Sprintf("The server forgot %d link codes in a row: it answered 404 to the first claim of each, so a code cannot be approved there.", LostCodes),
+		Fix: "Check that " + api.Shown(server) + " is your Layerdeck server (" + command("link", "--server", "URL") +
+			" changes it), or try again later with: " + command("init")}
 }
 
 func headlessPrinters(ctx context.Context, d Deps, o Options, st *State, say func(string, ...any), show func([]Check)) {
@@ -391,25 +465,41 @@ func headlessPrinters(ctx context.Context, d Deps, o Options, st *State, say fun
 			show([]Check{{Name: "Printers", Level: style.Warn, Detail: e}})
 		}
 	}
+	matched := map[string]bool{}
 	for i := range ps.Rows {
 		p := &ps.Rows[i]
 		key := strings.ToUpper(p.Serial)
+		matched[key] = true
+		addr, named := o.Printers[key]
 		if len(o.Printers) > 0 {
-			addr, named := o.Printers[key]
 			p.Chosen = named && p.OnAccount && p.Supported
 			if named && addr != "" {
 				p.Address = addr
 			}
 		}
-		if f, ok := o.CodeFiles[key]; ok {
-			p.CodeFile = f
-		}
 		switch {
 		case !p.OnAccount && p.Supported:
-			say("  %s (%s) is on this network but not on your account; add it at %s", p.Label(), p.Serial, st.sitePage("/workshop/printers", "Printers"))
+			text := fmt.Sprintf("%s (%s) is on this network but not on your account; add it at %s", p.Label(), p.Serial, st.sitePage("/workshop/printers", "Printers"))
+			if named {
+				show([]Check{{Name: p.Serial, Level: style.Bad, Detail: text + "."}})
+				continue
+			}
+			say("  %s", text)
 			continue
 		case !p.Supported:
-			say("  %s is not followed by this client (%s)", p.Label(), p.Family)
+			text := fmt.Sprintf("%s is not followed by this client (%s)", p.Label(), p.Family)
+			if named {
+				show([]Check{{Name: p.Label(), Level: style.Bad, Detail: text + "."}})
+				continue
+			}
+			say("  %s", text)
+			continue
+		case p.Chosen && p.Address == "":
+			// Nothing to dial: an empty address would reach this computer.
+			p.Chosen = false
+			show([]Check{{Name: p.Label(), Level: style.Bad,
+				Detail: fmt.Sprintf("%s (%s): no address is known: it did not announce itself here, and your account has none for it.", p.Label(), p.Serial),
+				Fix:    "Give it (its screen shows it in the network settings): " + d.Command("init", "--non-interactive", "--printer", p.Serial+"=ADDRESS") + "; or run again once it announces itself on this network."}})
 			continue
 		case !p.Chosen && p.Address == "":
 			say("  %s (%s): no address known; give it with --printer %s=ADDRESS", p.Label(), p.Serial, p.Serial)
@@ -419,12 +509,24 @@ func headlessPrinters(ctx context.Context, d Deps, o Options, st *State, say fun
 			continue
 		}
 		say("  %s (%s) at %s", p.Label(), p.Serial, p.Address)
+		if f, ok := o.CodeFiles[key]; ok {
+			if c := codeFileCheck(f); c.Level == style.Bad {
+				show([]Check{c})
+				if !p.HasCode() {
+					p.Chosen = false // nothing to sign in with: leave its entry as it is
+					continue
+				}
+				say("  kept the access code the config has")
+			} else {
+				p.CodeFile = f
+			}
+		}
 		in := Inspect(ctx, d, *p)
 		p.Inspection = &in
 		mqtt, ftps := p.Trusts()
-		named := o.Trust[key]
+		certs := o.Trust[key]
 		trusts := func(t Trust, cert string) bool {
-			return (t == TrustNew || (o.Repin && t == TrustChanged)) && slices.Contains(named, strings.ToLower(cert))
+			return (t == TrustNew || (o.Repin && t == TrustChanged)) && slices.Contains(certs, strings.ToLower(cert))
 		}
 		if trusts(mqtt, in.MQTTCert) {
 			p.NewPin = in.MQTTCert
@@ -433,6 +535,16 @@ func headlessPrinters(ctx context.Context, d Deps, o Options, st *State, say fun
 			p.NewFTPSPin = in.FTPSCert
 		}
 		p.Checks = Verify(ctx, d, *p, d.Command)
+		if p.CodeFile != "" && p.entry != nil && p.entry.AccessCode != "" && !accepted(p.Checks) {
+			// The file's code is not known to work: the config keeps the
+			// access code it has.
+			p.CodeFile = ""
+			for j, c := range p.Checks {
+				if c.Name == "Access code" {
+					p.Checks[j].Fix = strings.TrimSpace(c.Fix + " Nothing was replaced: kept the access code the config has.")
+				}
+			}
+		}
 		mqtt, ftps = p.Trusts()
 		for j, c := range p.Checks {
 			cert, t := in.MQTTCert, mqtt
@@ -454,4 +566,64 @@ func headlessPrinters(ctx context.Context, d Deps, o Options, st *State, say fun
 		}
 		show(p.Checks)
 	}
+	for _, serial := range slices.Sorted(maps.Keys(o.Printers)) {
+		if !matched[serial] {
+			show([]Check{{Name: serial, Level: style.Bad,
+				Detail: serial + " is not on your account, and no printer with that serial was heard on this network.",
+				Fix:    "Check the serial (the printer's screen shows it); add the printer at " + st.sitePage("/workshop/printers", "Printers") + ", then run this again."}})
+		}
+	}
+	for _, serial := range slices.Sorted(maps.Keys(o.CodeFiles)) {
+		if !matched[serial] {
+			say("  --access-code-file %s: no printer with that serial; nothing was done with it", serial)
+		}
+	}
+	for _, serial := range slices.Sorted(maps.Keys(o.Trust)) {
+		if !matched[serial] {
+			say("  --trust-cert %s: no printer with that serial; nothing was trusted", serial)
+		}
+	}
+}
+
+// accepted says whether the printer took the access code.
+func accepted(checks []Check) bool {
+	for _, c := range checks {
+		if c.Name == "Access code" && c.Level == style.Good {
+			return true
+		}
+	}
+	return false
+}
+
+// codeFileCheck is why an --access-code-file cannot be used: it cannot be
+// read, holds no code, or (on Unix) other users can read it. A good file
+// is an ok check.
+func codeFileCheck(path string) Check {
+	const name = "Access code file"
+	file := config.SecretPath(path)
+	fi, err := os.Stat(file)
+	if err == nil && !fi.Mode().IsRegular() {
+		err = errors.New("it is not a regular file")
+	}
+	if err != nil {
+		if pe := (*os.PathError)(nil); errors.As(err, &pe) {
+			err = pe.Err
+		}
+		return Check{Name: name, Level: style.Bad, Detail: fmt.Sprintf("cannot read %s: %v.", file, err),
+			Fix: "Put the access code (from the printer's screen, its network settings) in that file, readable by you only, then run this again."}
+	}
+	if runtime.GOOS != "windows" && fi.Mode().Perm()&0o077 != 0 {
+		return Check{Name: name, Level: style.Bad,
+			Detail: fmt.Sprintf("%s holds a secret, but other users can read it (mode %04o), so it was not used.", file, fi.Mode().Perm()),
+			Fix:    "chmod 600 " + file + ", then run this again."}
+	}
+	code, err := (Printer{CodeFile: path}).code()
+	switch {
+	case err != nil:
+		return Check{Name: name, Level: style.Bad, Detail: err.Error() + ".", Fix: "Make the file readable by you, then run this again."}
+	case code == "" || strings.ContainsAny(code, " \t") || len(code) > 64:
+		return Check{Name: name, Level: style.Bad, Detail: file + " holds no access code on its first line.",
+			Fix: "Put the access code from the printer's screen (its network settings) on the file's first line."}
+	}
+	return Check{Name: name, Level: style.Good, Detail: "read"}
 }

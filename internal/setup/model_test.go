@@ -11,6 +11,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/layerdeck/cli/internal/api"
 	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/printer/driver"
@@ -567,4 +568,40 @@ func TestACAFileIsCheckedBeforeTheCertificateShowsGood(t *testing.T) {
 	w = open(t, f, 100, 50)
 	w.press("2", "enter")
 	w.has("names \"OTHER\", not serial "+serial, "fix Something else answers at 192.168.1.50")
+}
+
+// A server that forgets every code at its first claim stops the link
+// after a few codes, with the reason and what to check.
+func TestLinkingStopsWhenTheServerForgetsEveryCode(t *testing.T) {
+	f := newFake()
+	f.cfg.Token = ""
+	w := open(t, f, 100, 50)
+	d := w.m.d
+	d.Claim = func(context.Context, *config.Config, config.PendingLink) (string, error) {
+		return "", &api.HTTPError{Status: 404}
+	}
+	w.m.d = d
+	w.press("enter")
+	w.has("The server forgot 3 link codes in a row", "Check that https://api.layerdeck.net is your Layerdeck server")
+	if f.started != LostCodes || w.m.link != nil {
+		t.Errorf("%d codes started, link %v", f.started, w.m.link)
+	}
+}
+
+// A link code or page with terminal sequences is refused, not shown.
+func TestALinkWithTerminalSequencesIsRefused(t *testing.T) {
+	f := newFake()
+	f.cfg.Token = ""
+	w := open(t, f, 100, 50)
+	d := w.m.d
+	d.StartLink = func(_ context.Context, cfg *config.Config) (config.PendingLink, string, error) {
+		p := config.PendingLink{Code: "AB\x1b]52;c;eA==\x07", ClaimSecret: "s"}
+		return p, "https://www.layerdeck.net/link\x1b]0;x\x07", nil
+	}
+	w.m.d = d
+	w.press("enter")
+	w.has("Could not start a link: the server's link code or page holds characters a terminal would act on.")
+	if strings.Contains(w.view(), "\x1b]") {
+		t.Errorf("the sequence reached the screen")
+	}
 }

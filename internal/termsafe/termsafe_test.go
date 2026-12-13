@@ -19,3 +19,10 @@ func TestTextDropsControlsAndFormatCharacters(t *testing.T) {
 		}
 	}
 }
+
+func TestCleanKeepsTheLength(t *testing.T) {
+	long := "https://www.layerdeck.net/link?code=" + strings.Repeat("A", Max)
+	if got := Clean(long + "\x1b]52;c;eA==\x07"); got != long+"]52;c;eA==" {
+		t.Errorf("Clean = %q", got)
+	}
+}

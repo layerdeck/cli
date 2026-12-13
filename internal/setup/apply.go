@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -85,9 +86,11 @@ func Steps(d Deps, st State, w Waits) []ApplyStep {
 func (st State) change(c *config.Config) bool {
 	before, _ := json.Marshal(*c)
 	if !st.Skip[StepUpdates] {
-		auto := st.Updates.Auto
-		c.AutoUpdate = &auto
-		if st.Updates.Channel != "stable" || c.UpdateChannel != "" {
+		if !st.Updates.KeepAuto {
+			auto := st.Updates.Auto
+			c.AutoUpdate = &auto
+		}
+		if !st.Updates.KeepChannel && (st.Updates.Channel != "stable" || c.UpdateChannel != "") {
 			c.UpdateChannel = st.Updates.Channel
 		}
 	}
@@ -123,29 +126,52 @@ func (st State) change(c *config.Config) bool {
 	return !bytes.Equal(before, after)
 }
 
-// Lines is what to put in a config that cannot be written, by hand: never
-// an access code, only where it goes.
+// Lines is what to put by hand in a config that cannot be written: only
+// what the apply would change, never an access code, only where it goes.
 func (st State) Lines() []string {
-	var out []string
-	if !st.Skip[StepUpdates] {
-		out = append(out, config.Line("auto_update", st.Updates.Auto)+",", config.Line("channel", st.Updates.Channel)+",")
+	before := st.Cfg
+	before.Printers = slices.Clone(st.Cfg.Printers)
+	after := before
+	after.Printers = slices.Clone(before.Printers)
+	if !st.change(&after) {
+		return nil
 	}
-	for _, p := range st.chosen() {
-		parts := []string{config.Line("serial", p.Serial), config.Line("ip", p.Address)}
-		if p.PrinterID != "" {
-			parts = append(parts, config.Line("printer_id", p.PrinterID))
+	var out []string
+	if !reflect.DeepEqual(before.AutoUpdate, after.AutoUpdate) && after.AutoUpdate != nil {
+		out = append(out, config.Line("auto_update", *after.AutoUpdate)+",")
+	}
+	if before.UpdateChannel != after.UpdateChannel {
+		out = append(out, config.Line("update_channel", after.UpdateChannel)+",")
+	}
+	for _, e := range after.Printers {
+		i := slices.IndexFunc(before.Printers, func(b config.Printer) bool { return sameSerial(b.Serial, e.Serial) })
+		var was config.Printer
+		if i >= 0 {
+			was = before.Printers[i]
 		}
-		if p.NewPin != "" {
-			parts = append(parts, config.Line("cert_sha256", p.NewPin))
+		if reflect.DeepEqual(was, e) {
+			continue
 		}
-		if p.NewFTPSPin != "" {
-			parts = append(parts, config.Line("ftps_cert_sha256", p.NewFTPSPin))
+		parts := []string{config.Line("serial", e.Serial)}
+		add := func(key string, now, then string) {
+			if now != then && now != "" {
+				parts = append(parts, config.Line(key, now))
+			}
 		}
-		switch {
-		case p.CodeFile != "":
-			parts = append(parts, config.Line("access_code_file", p.CodeFile))
-		case p.Code != "":
+		add("ip", e.IP, was.IP)
+		add("printer_id", e.PrinterID, was.PrinterID)
+		add("name", e.Name, was.Name)
+		add("cert_sha256", e.CertSHA256, was.CertSHA256)
+		add("ftps_cert_sha256", e.FTPSCertSHA256, was.FTPSCertSHA256)
+		add("access_code_file", e.AccessCodeFile, was.AccessCodeFile)
+		if e.AccessCode != was.AccessCode && e.AccessCode != "" {
 			parts = append(parts, `"access_code": "<the code on its screen>"`)
+		}
+		if was.AccessCode != "" && e.AccessCode == "" {
+			parts = append(parts, `without "access_code"`)
+		}
+		if was.Enabled != nil && e.Enabled == nil {
+			parts = append(parts, `without "enabled"`)
 		}
 		out = append(out, "in \"printers\": {"+strings.Join(parts, ", ")+"}")
 	}

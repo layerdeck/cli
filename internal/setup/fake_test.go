@@ -51,6 +51,8 @@ type prober struct {
 	// asked, as "port caFile".
 	ca       map[string]error
 	verified []string
+	// reached is every "address:port" Reach was asked for.
+	reached []string
 }
 
 func (p *prober) Ports() (string, string) { return "8883", "990" }
@@ -58,6 +60,7 @@ func (p *prober) Ports() (string, string) { return "8883", "990" }
 func (p *prober) Reach(_ context.Context, address, port string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.reached = append(p.reached, address+":"+port)
 	if p.down[address+":"+port] {
 		return errors.New("connection refused")
 	}

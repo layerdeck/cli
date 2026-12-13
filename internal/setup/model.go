@@ -39,7 +39,10 @@ type Model struct {
 
 	checking bool
 	link     *linking
-	looking  bool
+	// lost counts the link codes in a row the server forgot at their
+	// first claim.
+	lost    int
+	looking bool
 	// detail is the printer open on the printers step, -1 for the list.
 	detail int
 	// scroll is the first line shown of a view that is not a list.
@@ -66,6 +69,9 @@ type linking struct {
 	url     string
 	qr      []string
 	opened  bool
+	// answered: a claim was answered "pending", so the server knows the
+	// code.
+	answered bool
 }
 
 // New is the wizard with deps, drawn with colour or without.
@@ -157,6 +163,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.st.Account = msg.a
 	case linkMsg:
 		m.busy = ""
+		if msg.err == nil {
+			msg.err = shownLink(msg.p, msg.url)
+		}
 		if msg.err != nil {
 			m.link = nil
 			return m, note(style.Bad, "Could not start a link: "+reason(msg.err)+". Press enter to try again.")
@@ -228,6 +237,13 @@ func (m Model) claimed(msg claimMsg) (tea.Model, tea.Cmd) {
 	var he *api.HTTPError
 	switch {
 	case errors.As(msg.err, &he) && (he.Status == 404 || he.Status == 410):
+		if m.link.answered {
+			m.lost = 0
+		} else if m.lost++; m.lost >= LostCodes {
+			m.link, m.lost = nil, 0
+			c := lostCodes(m.d.Command, m.st.Cfg.ServerOrDefault())
+			return m, note(style.Bad, c.Detail+" "+c.Fix)
+		}
 		m.link = nil
 		return m, m.startLink() // the code expired: a new one
 	case errors.As(msg.err, &he) && he.Status == 429:
@@ -236,9 +252,10 @@ func (m Model) claimed(msg claimMsg) (tea.Model, tea.Cmd) {
 		m.note, m.noteLv = "Asking whether the link was approved failed ("+reason(msg.err)+"); trying again.", style.Warn
 		return m, m.claimLater()
 	case msg.token == "":
+		m.link.answered = true
 		return m, m.claimLater()
 	}
-	m.link = nil
+	m.link, m.lost = nil, 0
 	m.note, m.noteLv = "Linked.", style.Good
 	return m, m.load()
 }
