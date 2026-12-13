@@ -1,0 +1,319 @@
+// Package daemon is `layerdeck run`: the one background process per
+// computer. It serves the control socket, holds the website's event
+// stream open (the listener), runs the outbox loop, and supervises the
+// printer watchers (plan 2b; none until then). One part failing never
+// stops the others. It reads the config every few seconds and on
+// config.reload, and restarts only the parts a change affects. It never
+// writes the config.
+package daemon
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"sync"
+	"time"
+
+	"github.com/layerdeck/cli/internal/api"
+	"github.com/layerdeck/cli/internal/config"
+	"github.com/layerdeck/cli/internal/control"
+	"github.com/layerdeck/cli/internal/hint"
+	"github.com/layerdeck/cli/internal/launch"
+	"github.com/layerdeck/cli/internal/logx"
+	"github.com/layerdeck/cli/internal/outbox"
+	"github.com/layerdeck/cli/internal/problem"
+	"github.com/layerdeck/cli/internal/state"
+)
+
+// The names of the daemon's own parts in the supervisor and in status.
+const (
+	ListenerName = "listener"
+	OutboxName   = "outbox"
+)
+
+// Options configure a Daemon. A zero value takes the default it notes.
+type Options struct {
+	Client   *api.Client
+	Store    *outbox.Store
+	Script   string     // how the client names itself on the event stream: "layerdeck"
+	Version  string     // this binary's version
+	Stderr   io.Writer  // where the listener says what a person must fix; io.Discard
+	Socket   string     // the control socket: control.Path() in production
+	Watchers WatcherSet // NoWatchers{}
+
+	ConfigPoll   time.Duration // between looks at the config: 2 s
+	RestartFirst time.Duration // a failed part's first wait: 1 s
+	RestartMax   time.Duration // its longest: 5 min
+
+	// Loop holds the outbox loop's timings (zero: Python's); its Settings,
+	// Wake and OnFlush are the daemon's own.
+	Loop    outbox.LoopOptions
+	Silence time.Duration                                   // the listener's dead-stream time: 60 s
+	Wait    func(ctx context.Context, d time.Duration) bool // the listener's sleep between connections
+	Launch  func() launch.Info                              // launch.Current
+	OnReady func()                                          // called once the socket is served and the parts started
+}
+
+// Daemon is one run of `layerdeck run`.
+type Daemon struct {
+	o       Options
+	runID   string
+	started time.Time
+	sup     *Supervisor
+	wake    chan struct{} // the outbox loop's: a poke, a hello, a config change
+	reload  chan struct{}
+
+	mu        sync.Mutex
+	cfg       config.Config
+	cfgErr    error
+	rejected  string // the digest of a token the server refused; "" for none
+	loopToken string // the digest of the token the outbox loop last used
+	lastTest  time.Time
+	nextTry   time.Time
+	lastError string
+}
+
+// New is a daemon with o's defaults filled in. Nothing runs until Run.
+func New(o Options) *Daemon {
+	if o.Watchers == nil {
+		o.Watchers = NoWatchers{}
+	}
+	if o.Stderr == nil {
+		o.Stderr = io.Discard
+	}
+	if o.Script == "" {
+		o.Script = "layerdeck"
+	}
+	if o.ConfigPoll == 0 {
+		o.ConfigPoll = 2 * time.Second
+	}
+	if o.RestartFirst == 0 {
+		o.RestartFirst = time.Second
+	}
+	if o.RestartMax == 0 {
+		o.RestartMax = 5 * time.Minute
+	}
+	return &Daemon{o: o, runID: control.NewRunID(), started: time.Now(),
+		sup:  NewSupervisor(o.RestartFirst, o.RestartMax),
+		wake: make(chan struct{}, 1), reload: make(chan struct{}, 1)}
+}
+
+// RunID names this run on the socket, in status and in the log.
+func (d *Daemon) RunID() string { return d.runID }
+
+// Run serves the control socket and keeps the parts running until ctx
+// ends. It fails at once with control.ErrAlreadyRunning when another
+// daemon serves the socket, and later only when the socket stops serving.
+func (d *Daemon) Run(ctx context.Context) error {
+	srv, err := control.Listen(d.o.Socket, d.runID, d)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve(ctx) }()
+	stop := func() {
+		d.sup.Stop()
+		_ = srv.Close()
+	}
+	seen := d.load()
+	d.sup.Reconcile(ctx, d.workers())
+	logx.Infof("the Layerdeck daemon %s is running (run %s, control socket %s)", d.o.Version, d.runID, d.o.Socket)
+	if d.o.OnReady != nil {
+		d.o.OnReady()
+	}
+	tick := time.NewTicker(d.o.ConfigPoll)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			stop()
+			logx.Infof("the Layerdeck daemon stopped (run %s)", d.runID)
+			return nil
+		case err := <-served:
+			if ctx.Err() != nil {
+				continue // stopping: the next turn returns
+			}
+			stop()
+			return fmt.Errorf("the control socket %s stopped serving (%w)", d.o.Socket, err)
+		case <-tick.C:
+		case <-d.reload:
+		}
+		if now := d.load(); now != seen {
+			seen = now
+			logx.Infof("the config changed; applying it")
+			d.sup.Reconcile(ctx, d.workers())
+			d.Poke()
+		}
+	}
+}
+
+// Poke is outbox.poke: send the outbox now.
+func (d *Daemon) Poke() {
+	select {
+	case d.wake <- struct{}{}:
+	default: // a flush is already asked for
+	}
+}
+
+// Reload is config.reload: read the config now, not at the next look.
+func (d *Daemon) Reload() {
+	select {
+	case d.reload <- struct{}{}:
+	default:
+	}
+}
+
+// digest is a hash of parts, kept in memory only: a fingerprint or a
+// token's mark, never shown or sent.
+func digest(parts ...string) string {
+	h := sha256.New()
+	for _, p := range parts {
+		_, _ = h.Write([]byte(p))
+		_, _ = h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// tokenDigest marks a token without keeping it; "" for no token.
+func tokenDigest(token string) string {
+	if token == "" {
+		return ""
+	}
+	return digest("token", token)[:16]
+}
+
+// load reads the config and returns its digest: what the server, the
+// token and the printers are, and whether it could be read.
+func (d *Daemon) load() string {
+	cfg, err := config.Load()
+	d.mu.Lock()
+	d.cfg, d.cfgErr = cfg, err
+	d.mu.Unlock()
+	token, tokenErr := cfg.TokenValue()
+	printers, _ := json.Marshal(cfg.Printers)
+	return digest(fmt.Sprint(err), cfg.ServerOrDefault(), token, fmt.Sprint(tokenErr), string(printers))
+}
+
+// workers is what should run for the config load read last.
+func (d *Daemon) workers() []Worker {
+	d.mu.Lock()
+	cfg, err := d.cfg, d.cfgErr
+	d.mu.Unlock()
+	token, tokenErr := cfg.TokenValue()
+	ws := []Worker{
+		&listenerWorker{d: d, token: tokenDigest(token),
+			fp: digest(fmt.Sprint(err), cfg.ServerOrDefault(), token, fmt.Sprint(tokenErr))},
+		&outboxWorker{d: d},
+	}
+	return append(ws, d.o.Watchers.Workers(cfg)...)
+}
+
+// settings is the outbox loop's server and token, read afresh: no token
+// while the server refuses it, so nothing is sent until a relink, and no
+// server or token when the config cannot be used.
+func (d *Daemon) settings() (string, string) {
+	cfg, err := config.Load()
+	if err != nil {
+		return "", ""
+	}
+	token, err := cfg.TokenValue()
+	if err != nil {
+		return "", ""
+	}
+	mark := tokenDigest(token)
+	d.mu.Lock()
+	d.loopToken = mark
+	paused := mark != "" && mark == d.rejected
+	d.mu.Unlock()
+	if paused {
+		return cfg.ServerOrDefault(), ""
+	}
+	return cfg.ServerOrDefault(), token
+}
+
+// reject pauses sending with the token marked mark.
+func (d *Daemon) reject(mark string) {
+	if mark == "" {
+		return
+	}
+	d.mu.Lock()
+	first := d.rejected != mark
+	d.rejected = mark
+	d.mu.Unlock()
+	if first {
+		logx.Warnf("%s; sending saved items is paused until then", hint.RejectedToken())
+	}
+}
+
+// flushed records a flush for status, and pauses on a refused token.
+func (d *Daemon) flushed(r outbox.FlushResult, next time.Time) {
+	d.mu.Lock()
+	mark := d.loopToken
+	d.lastError = r.Stopped
+	d.nextTry = time.Time{}
+	if r.Waiting > 0 {
+		d.nextTry = next
+	}
+	d.mu.Unlock()
+	if r.TokenRejected {
+		d.reject(mark)
+	}
+}
+
+func (d *Daemon) tested() {
+	d.mu.Lock()
+	d.lastTest = time.Now()
+	d.mu.Unlock()
+}
+
+func stamp(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
+}
+
+// Status is status.get's answer. A secret shows only as set or not set.
+func (d *Daemon) Status() control.Status {
+	d.mu.Lock()
+	cfg, cfgErr, rejected := d.cfg, d.cfgErr, d.rejected
+	lastTest, nextTry, lastError := d.lastTest, d.nextTry, d.lastError
+	d.mu.Unlock()
+	token, _ := cfg.TokenValue()
+	paused := rejected != "" && rejected == tokenDigest(token)
+	st := control.Status{
+		Daemon: control.Running, Version: d.o.Version, RunID: d.runID, PID: os.Getpid(),
+		StartedAt: stamp(d.started), Config: problem.ConfigFile(), StateDir: state.Dir(), Socket: d.o.Socket,
+		Server: api.Shown(cfg.ServerOrDefault()), Token: control.PresenceOf(token),
+		Listener: control.Part{Name: ListenerName, State: "starting"},
+		Printers: []control.Part{}, Problems: problem.ForConfig(cfg, cfgErr),
+	}
+	for _, p := range d.sup.States() {
+		switch p.Name {
+		case ListenerName:
+			st.Listener = p
+		case OutboxName:
+		default:
+			st.Printers = append(st.Printers, p)
+		}
+	}
+	st.Listener.LastTest = stamp(lastTest)
+	st.Outbox = control.OutboxStatus{Waiting: d.o.Store.Count(), Rejected: len(d.o.Store.RejectedFiles())}
+	if st.Outbox.Waiting > 0 {
+		st.Outbox.NextTry, st.Outbox.LastError = stamp(nextTry), lastError
+	}
+	if paused {
+		st.Outbox.LastError = "sending is paused: the server rejected this computer's token"
+		st.Problems = append(st.Problems, problem.Rejected())
+	}
+	if st.Outbox.Waiting >= d.o.Store.MaxItems {
+		st.Problems = append(st.Problems, problem.Full(st.Outbox.Waiting, d.o.Store.MaxItems))
+	}
+	return st
+}
