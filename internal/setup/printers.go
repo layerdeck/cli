@@ -234,11 +234,13 @@ func Look(ctx context.Context, d Deps, st State) PrintersState {
 }
 
 // Inspection is what the printer's ports answered, before anything secret
-// is sent: whether each answers, and the certificate each presents.
+// is sent: whether each answers, the certificate each presents, and, with
+// a CA file, why a certificate failed the check against it.
 type Inspection struct {
-	MQTTErr, FTPSErr   string
-	MQTTCert, FTPSCert string
-	Paused             string
+	MQTTErr, FTPSErr     string
+	MQTTCert, FTPSCert   string
+	MQTTCAErr, FTPSCAErr error
+	Paused               string
 }
 
 // Inspect reaches the printer's two ports and reads their certificates,
@@ -251,7 +253,7 @@ func Inspect(ctx context.Context, d Deps, p Printer) Inspection {
 	}
 	defer release()
 	mqtt, ftps := d.Prober.Ports()
-	read := func(port string, failed, cert *string) {
+	read := func(port string, failed, cert *string, caErr *error) {
 		if err := d.Prober.Reach(ctx, p.Address, port); err != nil {
 			*failed = err.Error()
 			return
@@ -262,9 +264,12 @@ func Inspect(ctx context.Context, d Deps, p Printer) Inspection {
 			return
 		}
 		*cert = got
+		if ca := p.caFile(); ca != "" {
+			*caErr = d.Prober.VerifyCA(ctx, p.Address, p.Serial, port, ca)
+		}
 	}
-	read(mqtt, &in.MQTTErr, &in.MQTTCert)
-	read(ftps, &in.FTPSErr, &in.FTPSCert)
+	read(mqtt, &in.MQTTErr, &in.MQTTCert, &in.MQTTCAErr)
+	read(ftps, &in.FTPSErr, &in.FTPSCert, &in.FTPSCAErr)
 	return in
 }
 
@@ -280,6 +285,8 @@ const (
 	TrustNew
 	// TrustChanged: it is not the pinned one.
 	TrustChanged
+	// TrustRefused: it failed the check against the CA file.
+	TrustRefused
 )
 
 // Trusts says how the MQTT and the FTPS certificates stand, as `ams`
@@ -291,7 +298,7 @@ func (p Printer) Trusts() (mqtt, ftps Trust) {
 		return TrustUnknown, TrustUnknown
 	}
 	if p.caFile() != "" {
-		return known(in.MQTTCert), known(in.FTPSCert)
+		return checked(in.MQTTCert, in.MQTTCAErr), checked(in.FTPSCert, in.FTPSCAErr)
 	}
 	pin, fpin := p.Pin(), p.FTPSPin()
 	switch {
@@ -319,24 +326,59 @@ func (p Printer) Trusts() (mqtt, ftps Trust) {
 	return mqtt, ftps
 }
 
-func known(cert string) Trust {
-	if cert == "" {
+// checked is a certificate under a CA file: trusted once the check
+// against the CA passed.
+func checked(cert string, caErr error) Trust {
+	switch {
+	case cert == "":
 		return TrustUnknown
+	case caErr != nil:
+		return TrustRefused
 	}
 	return Trusted
 }
 
-// TrustPresented trusts the certificates presented that are new, and,
-// with repin, those that changed: the MQTT one as cert_sha256, an FTPS one
-// that differs as ftps_cert_sha256.
-func (p *Printer) TrustPresented(repin bool) {
+// CertAsk is one certificate to ask a person about: the ports it is
+// presented on, its fingerprint, and the pin it would replace ("" for a
+// first one).
+type CertAsk struct {
+	MQTT, FTPS bool
+	Cert       string
+	Pinned     string
+}
+
+// Asks are the certificates presented that are new, and, with repin,
+// those that changed: one question each, so a yes trusts only the
+// fingerprint it showed. A certificate presented on both ports is one
+// question.
+func (p Printer) Asks(repin bool) []CertAsk {
+	in := p.Inspection
+	if in == nil {
+		return nil
+	}
 	mqtt, ftps := p.Trusts()
 	ok := func(t Trust) bool { return t == TrustNew || (repin && t == TrustChanged) }
+	same := in.FTPSCert != "" && strings.EqualFold(in.FTPSCert, in.MQTTCert)
+	var out []CertAsk
+	shared := same && ok(mqtt) && ok(ftps) // one certificate, one question
 	if ok(mqtt) {
-		p.NewPin = p.Inspection.MQTTCert
+		out = append(out, CertAsk{MQTT: true, FTPS: shared, Cert: in.MQTTCert, Pinned: p.Pin()})
 	}
-	if ok(ftps) && !strings.EqualFold(p.Inspection.FTPSCert, p.Pin()) {
-		p.NewFTPSPin = p.Inspection.FTPSCert
+	if ok(ftps) && !shared {
+		out = append(out, CertAsk{FTPS: true, Cert: in.FTPSCert, Pinned: p.FTPSPin()})
+	}
+	return out
+}
+
+// Trust pins the certificate a person said yes to: as cert_sha256 when it
+// is presented on the MQTT port (an FTPS port presenting the same one
+// shares that pin), else as ftps_cert_sha256.
+func (p *Printer) Trust(a CertAsk) {
+	switch {
+	case a.MQTT:
+		p.NewPin = a.Cert
+	case a.FTPS && !strings.EqualFold(a.Cert, p.Pin()):
+		p.NewFTPSPin = a.Cert
 	}
 }
 
@@ -377,16 +419,23 @@ func Verify(ctx context.Context, d Deps, p Printer, command func(...string) stri
 		out = append(out, Check{Name: "Port " + ftpsPort, Level: style.Good, Detail: "answers (FTPS)"})
 	}
 	mqtt, ftps := p.Trusts()
-	out = append(out, certCheck("Certificate", p, mqtt, in.MQTTCert, p.Pin()))
+	out = append(out, certCheck("Certificate", p, mqtt, in.MQTTCert, p.Pin(), in.MQTTCAErr))
 	if in.FTPSCert != "" && !strings.EqualFold(in.FTPSCert, in.MQTTCert) {
-		out = append(out, certCheck("FTPS cert", p, ftps, in.FTPSCert, p.FTPSPin()))
+		out = append(out, certCheck("FTPS cert", p, ftps, in.FTPSCert, p.FTPSPin(), in.FTPSCAErr))
 	}
 	out = append(out, accessCheck(ctx, d, p, mqtt, command))
 	return append(out, modeChecks(p)...)
 }
 
-func certCheck(name string, p Printer, t Trust, presented, pin string) Check {
+func certCheck(name string, p Printer, t Trust, presented, pin string, caErr error) Check {
 	switch t {
+	case TrustRefused:
+		c := Check{Name: name, Level: style.Bad, Detail: caErr.Error() + ". The access code was not sent.",
+			Fix: "Point ca_file in the config at the CA that signed this printer's certificate (a PEM file), or remove ca_file to pin the certificate instead; then check again."}
+		if errors.Is(caErr, driver.ErrWrongPrinter) {
+			c.Fix = "Something else answers at " + p.Address + ", or the serial is not this printer's: check the address on the printer's screen (its network settings)."
+		}
+		return c
 	case Trusted:
 		how := "trusted (sha256 " + Short(presented) + ")"
 		if p.caFile() != "" {
@@ -417,6 +466,8 @@ func accessCheck(ctx context.Context, d Deps, p Printer, mqtt Trust, command fun
 			Fix: "Type the access code from the printer's screen (its network settings show it)."}
 	case p.Inspection.MQTTErr != "":
 		return Check{Name: name, Level: style.Info, Detail: "not checked: port " + firstPort(d) + " does not answer"}
+	case mqtt == TrustRefused:
+		return Check{Name: name, Level: style.Info, Detail: "not checked: the certificate failed the check against the CA file, so the code was not sent"}
 	case mqtt != Trusted:
 		return Check{Name: name, Level: style.Info, Detail: "not checked: the certificate is not trusted yet, so the code was not sent"}
 	}

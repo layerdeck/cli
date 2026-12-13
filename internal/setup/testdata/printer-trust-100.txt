@@ -37,8 +37,8 @@ Not checked yet.
 
 
 
-
 Bench presents a certificate with sha256
-abababababababababababababababababababababababababababababababab. Trust it? Only on a network you
-trust; nothing secret was sent yet. (y/n)
+abababababababababababababababababababababababababababababababab on both ports (MQTT 8883 and FTPS
+990). One yes trusts it for both. Trust it? Only on a network you trust; nothing secret was sent
+yet. (y/n)
 y yes · n no

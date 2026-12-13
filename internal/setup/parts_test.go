@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -108,7 +109,7 @@ func TestTrusts(t *testing.T) {
 	if m, f := p.Trusts(); m != TrustNew || f != TrustNew {
 		t.Errorf("new: %v %v", m, f)
 	}
-	p.TrustPresented(false)
+	trustAll(&p, false)
 	if m, f := p.Trusts(); m != Trusted || f != Trusted || p.NewFTPSPin != "" {
 		t.Errorf("trusted: %v %v %q", m, f, p.NewFTPSPin)
 	}
@@ -116,11 +117,11 @@ func TestTrusts(t *testing.T) {
 	if m, f := p.Trusts(); m != TrustChanged || f != Trusted {
 		t.Errorf("changed: %v %v", m, f)
 	}
-	p.TrustPresented(false)
+	trustAll(&p, false)
 	if p.NewPin != "" {
 		t.Error("a changed pin was trusted without repin")
 	}
-	p.TrustPresented(true)
+	trustAll(&p, true)
 	if p.NewPin != certA {
 		t.Error("repin")
 	}
@@ -128,13 +129,24 @@ func TestTrusts(t *testing.T) {
 	if m, f := p.Trusts(); m != Trusted || f != TrustNew {
 		t.Errorf("ftps new: %v %v", m, f)
 	}
-	p.TrustPresented(false)
+	trustAll(&p, false)
 	if p.NewFTPSPin != certB || p.NewPin != "" {
 		t.Errorf("ftps pin %q %q", p.NewPin, p.NewFTPSPin)
 	}
 	p = Printer{entry: &config.Printer{CAFile: "/etc/bambu-ca.pem"}, Inspection: &Inspection{MQTTCert: certA}}
 	if m, f := p.Trusts(); m != Trusted || f != TrustUnknown {
 		t.Errorf("ca file: %v %v", m, f)
+	}
+	p.Inspection.FTPSCert, p.Inspection.FTPSCAErr = certB, errors.New("not signed")
+	if m, f := p.Trusts(); m != Trusted || f != TrustRefused || len(p.Asks(true)) != 0 {
+		t.Errorf("ca file refused: %v %v %v", m, f, p.Asks(true))
+	}
+}
+
+// trustAll says yes to every certificate question.
+func trustAll(p *Printer, repin bool) {
+	for _, a := range p.Asks(repin) {
+		p.Trust(a)
 	}
 }
 

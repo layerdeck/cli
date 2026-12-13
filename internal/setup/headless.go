@@ -433,18 +433,24 @@ func headlessPrinters(ctx context.Context, d Deps, o Options, st *State, say fun
 			p.NewFTPSPin = in.FTPSCert
 		}
 		p.Checks = Verify(ctx, d, *p, d.Command)
+		mqtt, ftps = p.Trusts()
 		for j, c := range p.Checks {
-			if c.Level != style.Good && (c.Name == "Certificate" || c.Name == "FTPS cert") {
-				cert := in.MQTTCert
-				if c.Name == "FTPS cert" {
-					cert = in.FTPSCert
-				}
-				words := []string{"init", "--non-interactive", "--printer", p.Serial, "--trust-cert", p.Serial + "=" + cert}
-				if c.Level == style.Bad {
-					words = append(words, "--repin")
-				}
-				p.Checks[j].Fix += " Then run: " + d.Command(words...)
+			cert, t := in.MQTTCert, mqtt
+			switch c.Name {
+			case "Certificate":
+			case "FTPS cert":
+				cert, t = in.FTPSCert, ftps
+			default:
+				continue
 			}
+			if t != TrustNew && t != TrustChanged {
+				continue // trusted, not answered, or refused by the CA file: a pin does not help
+			}
+			words := []string{"init", "--non-interactive", "--printer", p.Serial, "--trust-cert", p.Serial + "=" + cert}
+			if t == TrustChanged {
+				words = append(words, "--repin")
+			}
+			p.Checks[j].Fix += " Then run: " + d.Command(words...)
 		}
 		show(p.Checks)
 	}

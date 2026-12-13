@@ -55,6 +55,10 @@ type Prober interface {
 	Reach(ctx context.Context, address, port string) error
 	// Presented is the fingerprint of the certificate on port.
 	Presented(ctx context.Context, address, serial, port string) (string, error)
+	// VerifyCA checks the certificate on port against caFile as a
+	// session does (signed by it, serial as its name), sending nothing;
+	// the error wraps driver.ErrCAFile or driver.ErrWrongPrinter.
+	VerifyCA(ctx context.Context, address, serial, port, caFile string) error
 	// Checks is the driver's own: reachable, the certificate against the
 	// pin, the access code.
 	Checks(ctx context.Context, p driver.Printer) []driver.Check

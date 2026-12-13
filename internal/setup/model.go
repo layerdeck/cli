@@ -549,26 +549,56 @@ func (m Model) inspected(msg inspectedMsg) (tea.Model, tea.Cmd) {
 	p := &m.st.Printers.Rows[msg.i]
 	in := msg.in
 	p.Inspection = &in
-	mqtt, ftps := p.Trusts()
-	if mqtt == TrustNew || (mqtt != TrustChanged && ftps == TrustNew) {
-		cert := in.MQTTCert
-		what := "certificate"
-		if mqtt != TrustNew {
-			cert, what = in.FTPSCert, "FTPS certificate (plate previews)"
-		}
-		i := msg.i
-		m.ask = &confirm{
-			question: fmt.Sprintf("%s presents a %s with sha256 %s. Trust it? Only on a network you trust; nothing secret was sent yet. (y/n)",
-				p.Label(), what, cert),
-			yes: func(m Model) (tea.Model, tea.Cmd) {
-				m.st.Printers.Rows[i].TrustPresented(false)
-				return m, m.verify(i)
-			},
-			no: func(m Model) (tea.Model, tea.Cmd) { return m, m.verify(i) },
-		}
-		return m, nil
+	if mqtt, _ := p.Trusts(); mqtt == TrustChanged {
+		return m, m.verify(msg.i) // refused until t: the check says why
 	}
-	return m, m.verify(msg.i)
+	asks := p.Asks(false)
+	return m.askTrust(msg.i, asks, len(asks))
+}
+
+// askTrust asks about each certificate in asks in turn, then checks
+// printer i: a yes pins only the certificate its question showed.
+func (m Model) askTrust(i int, asks []CertAsk, total int) (tea.Model, tea.Cmd) {
+	if len(asks) == 0 {
+		return m, m.verify(i)
+	}
+	a, rest := asks[0], asks[1:]
+	mqttPort, ftpsPort := m.d.Prober.Ports()
+	m.ask = &confirm{
+		question: trustQuestion(m.st.Printers.Rows[i].Label(), a, mqttPort, ftpsPort, total-len(rest), total),
+		yes: func(m Model) (tea.Model, tea.Cmd) {
+			m.st.Printers.Rows[i].Trust(a)
+			return m.askTrust(i, rest, total)
+		},
+		no: func(m Model) (tea.Model, tea.Cmd) { return m.askTrust(i, rest, total) },
+	}
+	return m, nil
+}
+
+// trustQuestion asks about one certificate, number n of total: where it
+// is presented, its whole fingerprint, and the pin it would replace.
+func trustQuestion(label string, a CertAsk, mqttPort, ftpsPort string, n, total int) string {
+	where := "on port " + mqttPort + " (MQTT)"
+	switch {
+	case a.MQTT && a.FTPS:
+		where = "on both ports (MQTT " + mqttPort + " and FTPS " + ftpsPort + ")"
+	case a.FTPS:
+		where = "on port " + ftpsPort + " (FTPS, plate previews)"
+	}
+	head := ""
+	if total > 1 {
+		head = fmt.Sprintf("Certificate %d of %d: ", n, total)
+	}
+	both := ""
+	if a.MQTT && a.FTPS {
+		both = " One yes trusts it for both."
+	}
+	if a.Pinned != "" {
+		return fmt.Sprintf("%s%s presents a different certificate %s than the one pinned (%s), with sha256 %s.%s Trust it? Do this only if you replaced or reset it, on a network you trust. (y/n)",
+			head, label, where, Short(a.Pinned), a.Cert, both)
+	}
+	return fmt.Sprintf("%s%s presents a certificate with sha256 %s %s.%s Trust it? Only on a network you trust; nothing secret was sent yet. (y/n)",
+		head, label, a.Cert, where, both)
 }
 
 func (m Model) printerKey(key string) (tea.Model, tea.Cmd) {
@@ -587,17 +617,11 @@ func (m Model) printerKey(key string) (tea.Model, tea.Cmd) {
 	case "c":
 		return m, m.askCode(i)
 	case "t":
-		mqtt, ftps := p.Trusts()
-		if mqtt != TrustChanged && ftps != TrustChanged && mqtt != TrustNew && ftps != TrustNew {
-			return m, note(style.Info, "Every certificate it presents is trusted already.")
+		asks := p.Asks(true)
+		if len(asks) == 0 {
+			return m, note(style.Info, "No certificate it presents is waiting to be trusted.")
 		}
-		m.ask = &confirm{
-			question: "Trust the certificate " + p.Label() + " presents now? Do this only if you replaced or reset it, on a network you trust. (y/n)",
-			yes: func(m Model) (tea.Model, tea.Cmd) {
-				m.st.Printers.Rows[i].TrustPresented(true)
-				return m, m.verify(i)
-			},
-		}
+		return m.askTrust(i, asks, len(asks))
 	}
 	return m, nil
 }

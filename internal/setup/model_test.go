@@ -13,6 +13,7 @@ import (
 
 	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/control"
+	"github.com/layerdeck/cli/internal/printer/driver"
 	"github.com/layerdeck/cli/internal/service"
 	"github.com/layerdeck/cli/internal/style"
 	"github.com/layerdeck/cli/internal/watcher"
@@ -468,4 +469,102 @@ func TestALongViewScrolls(t *testing.T) {
 	if w.m.scroll != 0 {
 		t.Errorf("the list kept the scroll")
 	}
+}
+
+// Two new certificates that differ are two questions, each showing its
+// own fingerprint: one yes pins only the certificate it showed.
+func TestEachNewCertificateIsAskedAboutOnItsOwn(t *testing.T) {
+	f := newFake()
+	f.prober.cert["192.168.1.50:990"] = certB
+	w := open(t, f, 100, 50)
+	w.press("2", "enter", accessCode, "enter")
+	w.has("Certificate 1 of 2", "port 8883 (MQTT)", "sha256 "+certA, "Trust it?")
+	if strings.Contains(w.text(), certB) {
+		t.Errorf("the first question shows the FTPS certificate:\n%s", w.view())
+	}
+	w.press("y")
+	w.has("Certificate 2 of 2", "port 990 (FTPS, plate previews)", "sha256 "+certB)
+	w.press("n")
+	if p := w.m.st.Printers.Rows[0]; p.NewPin != certA || p.NewFTPSPin != "" {
+		t.Errorf("pins %q %q", p.NewPin, p.NewFTPSPin)
+	}
+	w.has("Certificate trusted", "FTPS cert The printer presents a certificate with sha256 "+certB, "Access code accepted")
+	// No to the MQTT one, yes to the FTPS one: only the FTPS one is pinned.
+	w = open(t, newFakeWith(func(f *fake) { f.prober.cert["192.168.1.50:990"] = certB }), 100, 50)
+	w.press("2", "enter", accessCode, "enter", "n", "y")
+	if p := w.m.st.Printers.Rows[0]; p.NewPin != "" || p.NewFTPSPin != certB {
+		t.Errorf("pins %q %q", p.NewPin, p.NewFTPSPin)
+	}
+	w.has("Access code not checked: the certificate is not trusted yet")
+}
+
+// One certificate on both ports is one question, and it says so.
+func TestOneCertificateOnBothPortsIsOneQuestion(t *testing.T) {
+	w := open(t, newFake(), 100, 50)
+	w.press("2", "enter", accessCode, "enter")
+	w.has("on both ports (MQTT 8883 and FTPS 990)", "One yes trusts it for both.")
+	if strings.Contains(w.text(), "1 of") {
+		t.Errorf("one certificate asked as several:\n%s", w.view())
+	}
+	w.press("y")
+	if p := w.m.st.Printers.Rows[0]; p.NewPin != certA || p.NewFTPSPin != "" {
+		t.Errorf("pins %q %q", p.NewPin, p.NewFTPSPin)
+	}
+	if w.m.ask != nil {
+		t.Errorf("asked again: %s", w.m.ask.question)
+	}
+}
+
+// t after a reset asks about each certificate presented, showing each.
+func TestTrustingAgainAsksAboutEachCertificate(t *testing.T) {
+	f := newFake()
+	f.prober.cert["192.168.1.50:990"] = certB
+	f.cfg.Printers = []config.Printer{{Serial: serial, PrinterID: "p1", Name: "Bench", IP: "192.168.1.50", AccessCode: accessCode,
+		CertSHA256: strings.Repeat("ef", 32)}}
+	w := open(t, f, 100, 50)
+	w.press("2", "enter")
+	if w.m.ask != nil {
+		t.Fatalf("a changed certificate was asked about without t: %s", w.m.ask.question)
+	}
+	w.press("t")
+	w.has("Certificate 1 of 2", "different certificate", "sha256 "+certA, "only if you replaced or reset it")
+	w.press("y")
+	w.has("Certificate 2 of 2", "sha256 "+certB)
+	w.press("y")
+	if p := w.m.st.Printers.Rows[0]; p.NewPin != certA || p.NewFTPSPin != certB {
+		t.Errorf("pins %q %q", p.NewPin, p.NewFTPSPin)
+	}
+	w.has("Access code accepted")
+}
+
+// With a CA file the certificate is checked against it before it shows
+// as good; a failure shows under Certificate with its fix, and the code
+// is not sent.
+func TestACAFileIsCheckedBeforeTheCertificateShowsGood(t *testing.T) {
+	ca := "/etc/layerdeck/bambu-ca.pem"
+	setup := func(f *fake) {
+		f.cfg.Printers = []config.Printer{{Serial: serial, PrinterID: "p1", Name: "Bench", IP: "192.168.1.50", AccessCode: accessCode, CAFile: ca}}
+	}
+	f := newFakeWith(setup)
+	w := open(t, f, 100, 50)
+	w.press("2", "enter")
+	w.has("Certificate checked against the CA file "+ca, "Access code accepted")
+	if got := strings.Join(f.prober.verified, ","); got != "8883 "+ca+",990 "+ca {
+		t.Errorf("CA checks %q", got)
+	}
+	f = newFakeWith(setup)
+	f.prober.ca["192.168.1.50:8883"] = fmt.Errorf("%w for printer %s: its certificate is not signed by %s: x509: unknown authority", driver.ErrCAFile, serial, ca)
+	w = open(t, f, 100, 50)
+	w.press("2", "enter")
+	w.has("Certificate the CA file check failed for printer "+serial+": its certificate is not signed by "+ca,
+		"fix Point ca_file in the config at the CA that signed this printer's certificate",
+		"Access code not checked: the certificate failed the check against the CA file")
+	if len(f.prober.checked) != 0 || w.m.ask != nil {
+		t.Errorf("the code was tried (%q) or a pin offered", f.prober.checked)
+	}
+	f = newFakeWith(setup)
+	f.prober.ca["192.168.1.50:8883"] = fmt.Errorf("%w: the certificate at 192.168.1.50 names %q, not serial %s", driver.ErrWrongPrinter, "OTHER", serial)
+	w = open(t, f, 100, 50)
+	w.press("2", "enter")
+	w.has("names \"OTHER\", not serial "+serial, "fix Something else answers at 192.168.1.50")
 }

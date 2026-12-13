@@ -203,3 +203,40 @@ func TestParseArgsRefusesSecretsAndBadValues(t *testing.T) {
 		t.Error("--help")
 	}
 }
+
+// --trust-cert trusts only the fingerprints it names: an FTPS certificate
+// that differs from the MQTT one needs its own.
+func TestHeadlessTrustsOnlyTheCertificatesNamed(t *testing.T) {
+	f := newFake()
+	f.prober.cert["192.168.1.50:990"] = certB
+	file := codeFile(t, accessCode)
+	out, _ := headless(t, f, "--non-interactive", "--printer", serial, "--access-code-file", serial+"="+file, "--trust-cert", serial+"="+certA)
+	contains(t, out, "ok    Certificate      trusted", "warn  FTPS cert", "sha256 "+certB,
+		"--trust-cert "+serial+"="+certB, "ok    Access code      accepted")
+	if p := f.cfg.Printers[0]; p.CertSHA256 != certA || p.FTPSCertSHA256 != "" {
+		t.Errorf("pins %q %q", p.CertSHA256, p.FTPSCertSHA256)
+	}
+	f = newFake()
+	f.prober.cert["192.168.1.50:990"] = certB
+	_, _ = headless(t, f, "--non-interactive", "--printer", serial, "--access-code-file", serial+"="+file,
+		"--trust-cert", serial+"="+certA, "--trust-cert", serial+"="+certB)
+	if p := f.cfg.Printers[0]; p.CertSHA256 != certA || p.FTPSCertSHA256 != certB {
+		t.Errorf("pins %q %q", p.CertSHA256, p.FTPSCertSHA256)
+	}
+}
+
+// A CA file that does not sign the printer's certificate fails the
+// printer's step, and offers no --trust-cert (a pin would not help).
+func TestHeadlessChecksACAFile(t *testing.T) {
+	f := newFake()
+	f.cfg.Printers = []config.Printer{{Serial: serial, PrinterID: "p1", IP: "192.168.1.50", AccessCode: accessCode, CAFile: "/etc/ca.pem"}}
+	f.prober.ca["192.168.1.50:8883"] = errors.New("ca_file for printer " + serial + ": its certificate is not signed by /etc/ca.pem")
+	out, code := headless(t, f, "--non-interactive", "--printer", serial)
+	if code != 1 {
+		t.Errorf("exit %d", code)
+	}
+	contains(t, out, "fail  Certificate      ca_file for printer "+serial+": its certificate is not signed by /etc/ca.pem")
+	if strings.Contains(out, "--trust-cert") {
+		t.Errorf("a pin was offered:\n%s", out)
+	}
+}

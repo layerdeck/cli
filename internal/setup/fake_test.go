@@ -47,6 +47,10 @@ type prober struct {
 	cert    map[string]string
 	code    string
 	checked []string
+	// ca is the CA check's answer per "address:port"; verified the checks
+	// asked, as "port caFile".
+	ca       map[string]error
+	verified []string
 }
 
 func (p *prober) Ports() (string, string) { return "8883", "990" }
@@ -67,6 +71,13 @@ func (p *prober) Presented(_ context.Context, address, _, port string) (string, 
 		return c, nil
 	}
 	return certA, nil
+}
+
+func (p *prober) VerifyCA(_ context.Context, address, _, port, caFile string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.verified = append(p.verified, port+" "+caFile)
+	return p.ca[address+":"+port]
 }
 
 func (p *prober) Checks(_ context.Context, dp driver.Printer) []driver.Check {
@@ -124,11 +135,18 @@ func newFake() *fake {
 			{Serial: serial, Model: "P1S", Address: "192.168.1.50", Connection: "lan", Bound: "no", Firmware: "01.08.00.00"},
 			{Serial: stranger, Model: "X1C", Address: "192.168.1.70", Connection: "cloud", Name: "Garage"},
 		},
-		prober:  &prober{down: map[string]bool{}, cert: map[string]string{}, code: accessCode},
+		prober:  &prober{down: map[string]bool{}, cert: map[string]string{}, ca: map[string]error{}, code: accessCode},
 		svc:     control.Service{Manager: service.Systemd, Unit: "layerdeck.service", State: service.Missing},
 		slicers: []Slicer{{Name: "Bambu Studio", Dir: "/home/me/.config/BambuStudio", Menu: slicerKinds[0].menu}},
 		now:     t0,
 	}
+}
+
+// newFakeWith is newFake changed by set.
+func newFakeWith(set func(f *fake)) *fake {
+	f := newFake()
+	set(f)
+	return f
 }
 
 func (f *fake) record(step string) {

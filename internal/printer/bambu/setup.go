@@ -8,6 +8,7 @@ import (
 	"time"
 
 	bambumqtt "github.com/layerdeck/bambu-mqtt"
+	"github.com/layerdeck/cli/internal/printer/driver"
 )
 
 // setupStep bounds each of the setup probes below: a port that answers
@@ -68,4 +69,29 @@ func (d *Driver) Presented(ctx context.Context, address, serial, port string) (s
 		return "", err
 	}
 	return got, nil
+}
+
+// VerifyCA checks the certificate the printer presents on port as a
+// session with caFile does: signed by the CA in caFile, with serial as its
+// common name. The connection is closed once the handshake is done, so
+// nothing is sent. The error wraps driver.ErrCAFile, and also
+// driver.ErrWrongPrinter when the certificate names another serial.
+func (d *Driver) VerifyCA(ctx context.Context, address, serial, port, caFile string) error {
+	ctx, cancel := context.WithTimeout(ctx, setupStep)
+	defer cancel()
+	var t trust
+	cfg, err := t.config(driver.Printer{Serial: serial, Address: address, CAFile: caFile})
+	if err != nil {
+		return err
+	}
+	raw, err := d.dialer()(ctx, "tcp", net.JoinHostPort(address, port))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = raw.Close() }()
+	err = tls.Client(raw, cfg).HandshakeContext(ctx)
+	if refused := t.refused(); refused != nil {
+		return refused
+	}
+	return err
 }
