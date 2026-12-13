@@ -140,3 +140,29 @@ func TestRejectedIsA401Only(t *testing.T) {
 		t.Error("Rejected")
 	}
 }
+
+// Text from the server reaches a terminal: a clipboard write (OSC 52) or
+// a title change in the email or the workspace name is dropped before the
+// account is kept, and an older cache that holds one is cleaned when
+// shown.
+func TestFetchDropsTerminalSequencesFromTheServersText(t *testing.T) {
+	var calls atomic.Int32
+	url := server(t, &calls, 200, `{"email":"maker@example.com\u001b]52;c;ZXZpbA==\u0007","workspace":{"id":"w1","name":"Work\u001b]0;pwned\u0007shop\u202e"}}`)
+	got, err := Fetch(context.Background(), client(), url, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{got.Email, got.Workspace.Name, got.Text()} {
+		if strings.ContainsAny(s, "\x1b\x07\u202e") {
+			t.Errorf("a control sequence stayed: %q", s)
+		}
+	}
+	if got.Email != "maker@example.com]52;c;ZXZpbA==" || got.Workspace.Name != "Work]0;pwnedshop" {
+		t.Errorf("got %+v", got)
+	}
+	old := Account{Email: "a@example.com\x1b]52;c;eA==\x07"}
+	old.Workspace.Name = "W\x1b]0;t\x07"
+	if s := old.Text(); strings.ContainsAny(s, "\x1b\x07") {
+		t.Errorf("Text kept a control sequence: %q", s)
+	}
+}

@@ -22,6 +22,7 @@ import (
 	"github.com/layerdeck/cli/internal/api"
 	"github.com/layerdeck/cli/internal/fsx"
 	"github.com/layerdeck/cli/internal/state"
+	"github.com/layerdeck/cli/internal/termsafe"
 )
 
 // Path is the route.
@@ -43,12 +44,14 @@ type Account struct {
 }
 
 // Text is the account in one line: "maker@example.com · workspace
-// Workshop".
+// Workshop". It is made safe for a terminal again (termsafe.Text): a
+// cache written by an older version may hold the server's text as it came.
 func (a Account) Text() string {
-	if a.Workspace.Name == "" {
-		return a.Email
+	email, name := termsafe.Text(a.Email), termsafe.Text(a.Workspace.Name)
+	if name == "" {
+		return email
 	}
-	return a.Email + " · workspace " + a.Workspace.Name
+	return email + " · workspace " + name
 }
 
 // Rejected says the server refused the token (401).
@@ -57,7 +60,8 @@ func Rejected(err error) bool {
 	return errors.As(err, &he) && he.Status == http.StatusUnauthorized
 }
 
-// Fetch reads the account with token.
+// Fetch reads the account with token. The email and the workspace are
+// made safe for a terminal (termsafe.Text) before they are returned.
 func Fetch(ctx context.Context, c *api.Client, server, token string) (Account, error) {
 	if token == "" {
 		return Account{}, errors.New("this computer is not linked")
@@ -69,7 +73,13 @@ func Fetch(ctx context.Context, c *api.Client, server, token string) (Account, e
 		return Account{}, err
 	}
 	var a Account
-	if err := json.Unmarshal(raw, &a); err != nil || a.Email == "" {
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return Account{}, fmt.Errorf("the server's answer to %s names no account", Path)
+	}
+	// The server's text reaches a terminal: no control or format
+	// characters, before it is kept or shown.
+	a.Email, a.Workspace.ID, a.Workspace.Name = termsafe.Text(a.Email), termsafe.Text(a.Workspace.ID), termsafe.Text(a.Workspace.Name)
+	if a.Email == "" {
 		return Account{}, fmt.Errorf("the server's answer to %s names no account", Path)
 	}
 	return a, nil
