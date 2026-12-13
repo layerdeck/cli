@@ -71,9 +71,18 @@ func (w *outboxWorker) Fingerprint() string { return "" }
 func (w *outboxWorker) Run(ctx context.Context, report func(state, detail string)) error {
 	d := w.d
 	opts := d.o.Loop
-	opts.Settings, opts.Wake = d.settings, d.wake
+	// The loop reads the settings, flushes with them, then reports the
+	// flush, all on its own goroutine: used is the mark of the token the
+	// flush being reported sent.
+	var used string
+	opts.Settings = func() (string, string) {
+		server, token, mark := d.settings()
+		used = mark
+		return server, token
+	}
+	opts.Wake = d.wake
 	opts.OnFlush = func(r outbox.FlushResult, next time.Time) {
-		d.flushed(r, next)
+		d.flushed(r, next, used)
 		if r.Stopped != "" && r.Waiting > 0 {
 			report("retrying", r.Stopped)
 		} else {

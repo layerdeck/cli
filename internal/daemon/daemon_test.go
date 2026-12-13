@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -67,6 +68,43 @@ func TestARefusedTokenPausesSendingUntilARelink(t *testing.T) {
 		st := statusOf(t, r)
 		return !hasProblem(st, problem.TokenRejected) && st.Listener.State == listen.StateConnected
 	})
+}
+
+// A relink while a flush with the old token is under way, read by another
+// caller of Settings (a printer watcher) before the old token's 401
+// arrives: the 401 pauses the old token, never the new one, and the print
+// goes out with the new token.
+func TestALate401PausesTheTokenItWasFor(t *testing.T) {
+	a := newAPI(t, "old")
+	ownConfig(t)
+	save(t, config.Config{Server: a.url(), Token: "old"})
+	r := start(t, filepath.Join(t.TempDir(), "outbox"), nil)
+	eventually(t, "the listener connecting", func() bool { return statusOf(t, r).Listener.State == listen.StateConnected })
+
+	a.accept("new")
+	var once sync.Once
+	a.setBeforePrint(func(token string) {
+		if token != "old" {
+			return
+		}
+		once.Do(func() {
+			save(t, config.Config{Server: a.url(), Token: "new"})
+			if _, got := r.d.Settings(); got != "new" {
+				t.Errorf("a watcher reads token %q after the relink, want new", got)
+			}
+		})
+	})
+	putPrint(t, r.store, a.url(), "one")
+	poke(t, r)
+	eventually(t, "the old token paused", func() bool {
+		r.d.mu.Lock()
+		defer r.d.mu.Unlock()
+		return r.d.rejected == tokenDigest("old")
+	})
+	eventually(t, "the print sent with the new token", func() bool { return slices.Equal(a.sent(), []string{"new one"}) })
+	if hasProblem(statusOf(t, r), problem.TokenRejected) {
+		t.Error("the new token shows as rejected")
+	}
 }
 
 func TestTheStatusHoldsNoSecret(t *testing.T) {

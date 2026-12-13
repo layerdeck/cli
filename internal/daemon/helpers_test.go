@@ -37,6 +37,9 @@ type fakeAPI struct {
 	streams int
 	prints  []string // "<token> <key>" of each accepted print
 	tries   int      // every request to /v1/prints
+	// beforePrint, when set, runs on each request to /v1/prints, with its
+	// token, before the answer.
+	beforePrint func(token string)
 }
 
 func newAPI(t *testing.T, tokens ...string) *fakeAPI {
@@ -51,11 +54,14 @@ func newAPI(t *testing.T, tokens ...string) *fakeAPI {
 func (a *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	a.mu.Lock()
-	down, ok, cut := a.down, a.tokens[token], a.cut
+	down, ok, cut, before := a.down, a.tokens[token], a.cut, a.beforePrint
 	if r.URL.Path == "/v1/prints" {
 		a.tries++
 	}
 	a.mu.Unlock()
+	if before != nil && r.URL.Path == "/v1/prints" {
+		before(token)
+	}
 	switch {
 	case down:
 		w.WriteHeader(http.StatusServiceUnavailable)
@@ -100,6 +106,12 @@ func (a *fakeAPI) accept(tokens ...string) {
 	for _, tok := range tokens {
 		a.tokens[tok] = true
 	}
+}
+
+func (a *fakeAPI) setBeforePrint(f func(token string)) {
+	a.mu.Lock()
+	a.beforePrint = f
+	a.mu.Unlock()
 }
 
 func (a *fakeAPI) setDown(down bool) {

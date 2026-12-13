@@ -71,7 +71,6 @@ type Daemon struct {
 	cfg       config.Config
 	cfgErr    error
 	rejected  string // the digest of a token the server refused; "" for none
-	loopToken string // the digest of the token the outbox loop last used
 	lastTest  time.Time
 	nextTry   time.Time
 	lastError string
@@ -214,28 +213,37 @@ func (d *Daemon) workers() []Worker {
 	return append(ws, d.o.Watchers.Workers(cfg)...)
 }
 
-// settings is the outbox loop's server and token, read afresh: no token
+// Settings is the server and token to send with, read afresh: no token
 // while the server refuses it, so nothing is sent until a relink or until
 // the event stream connects with that token again (accepted), and no
-// server or token when the config cannot be used.
-func (d *Daemon) settings() (string, string) {
+// server or token when the config cannot be used. It changes nothing, so
+// the outbox loop and every printer watcher may call it at once.
+func (d *Daemon) Settings() (server, token string) {
+	server, token, _ = d.settings()
+	return server, token
+}
+
+// settings is Settings plus the mark of the config's token, which is set
+// while the token it gives is "" for a pause: the outbox loop keeps the
+// mark of each flush's token, so that a 401 pauses that token, never one
+// a relink brought in meanwhile.
+func (d *Daemon) settings() (server, token, mark string) {
 	cfg, err := config.Load()
 	if err != nil {
-		return "", ""
+		return "", "", ""
 	}
-	token, err := cfg.TokenValue()
+	token, err = cfg.TokenValue()
 	if err != nil {
-		return "", ""
+		return "", "", ""
 	}
-	mark := tokenDigest(token)
+	mark = tokenDigest(token)
 	d.mu.Lock()
-	d.loopToken = mark
 	paused := mark != "" && mark == d.rejected
 	d.mu.Unlock()
 	if paused {
-		return cfg.ServerOrDefault(), ""
+		return cfg.ServerOrDefault(), "", mark
 	}
-	return cfg.ServerOrDefault(), token
+	return cfg.ServerOrDefault(), token, mark
 }
 
 // reject pauses sending with the token marked mark.
@@ -270,10 +278,10 @@ func (d *Daemon) accepted(mark string) {
 	}
 }
 
-// flushed records a flush for status, and pauses on a refused token.
-func (d *Daemon) flushed(r outbox.FlushResult, next time.Time) {
+// flushed records a flush for status, and pauses on a refused token: the
+// one marked mark, which the flush sent.
+func (d *Daemon) flushed(r outbox.FlushResult, next time.Time, mark string) {
 	d.mu.Lock()
-	mark := d.loopToken
 	d.lastError = r.Stopped
 	d.nextTry = time.Time{}
 	if r.Waiting > 0 {
