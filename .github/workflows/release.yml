@@ -2,7 +2,7 @@ name: release
 
 # Builds and attests a release; it never signs or publishes. A push of a
 # v* tag runs it on a GitHub-hosted runner, with no secrets, no environment
-# and no release rights: it checks the tag, tests, builds the six binaries
+# and no release rights: it checks the tag, tests, builds the seven binaries
 # and SHA256SUMS with GoReleaser, attests every release file, and keeps
 # them as this run's release artifact. When this run completes, publish.yml
 # starts from main (workflow_run), checks that artifact against these

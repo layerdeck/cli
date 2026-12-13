@@ -30,7 +30,7 @@ func write(t *testing.T, path, content string) {
 	}
 }
 
-// releaseDir is a release folder as the build job hands it over: the six
+// releaseDir is a release folder as the build job hands it over: the seven
 // binaries, their SHA256SUMS, and GoReleaser's CHANGELOG.md.
 func releaseDir(t *testing.T) string {
 	t.Helper()
@@ -105,7 +105,7 @@ func gorelDist(t *testing.T, skip string) string {
 	return dist
 }
 
-func TestCollectTakesTheSixBinariesByTheirReleaseNames(t *testing.T) {
+func TestCollectTakesTheSevenBinariesByTheirReleaseNames(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "release")
 	if err := Collect(gorelDist(t, ""), out); err != nil {
 		t.Fatal(err)
@@ -152,7 +152,7 @@ func TestTheManifestListsExactlyTheSixBinaries(t *testing.T) {
 	}
 }
 
-func TestBuildRefusesAnythingButTheSixCheckedBinaries(t *testing.T) {
+func TestBuildRefusesAnythingButTheSevenCheckedBinaries(t *testing.T) {
 	cases := map[string]struct {
 		change func(t *testing.T, dir string)
 		want   string
@@ -165,6 +165,14 @@ func TestBuildRefusesAnythingButTheSixCheckedBinaries(t *testing.T) {
 		"an extra binary": {func(t *testing.T, dir string) {
 			write(t, filepath.Join(dir, "layerdeck_linux_386"), "x86")
 		}, "layerdeck_linux_386"},
+		"an extra launcher": {func(t *testing.T, dir string) {
+			write(t, filepath.Join(dir, "layerdeck-bg_windows_arm64.exe"), "arm")
+		}, "layerdeck-bg_windows_arm64.exe"},
+		"a missing launcher": {func(t *testing.T, dir string) {
+			if err := os.Remove(filepath.Join(dir, "layerdeck-bg_windows_amd64.exe")); err != nil {
+				t.Fatal(err)
+			}
+		}, "layerdeck-bg_windows_amd64.exe"},
 		"a binary changed after SHA256SUMS": {func(t *testing.T, dir string) {
 			write(t, filepath.Join(dir, "layerdeck_darwin_arm64"), "changed")
 		}, "layerdeck_darwin_arm64"},
@@ -247,13 +255,13 @@ func TestAnotherKeyIsRefusedOnBothSides(t *testing.T) {
 	}
 }
 
-func TestAManifestWithoutTheSixBinariesIsRefused(t *testing.T) {
+func TestAManifestWithoutTheSevenBinariesIsRefused(t *testing.T) {
 	m := Manifest{Name: "layerdeck", Version: "2.0.0-alpha.1", Channel: "pre-release", Files: map[string]string{"layerdeck_linux_amd64": strings.Repeat("0", 64)}, Tested: []string{}}
 	doc, err := Sign(m, testKey, testPinned())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Verify(doc, testPinned()); err == nil || !strings.Contains(err.Error(), "exactly the six") {
+	if _, err := Verify(doc, testPinned()); err == nil || !strings.Contains(err.Error(), "exactly the seven") {
 		t.Errorf("Verify = %v", err)
 	}
 }
@@ -398,7 +406,7 @@ func TestTheSignedVersionMustBeTheTags(t *testing.T) {
 	}
 }
 
-// published is a folder with the eight release assets, as the publish job
+// published is a folder with the nine release assets, as the publish job
 // has them after signing (plus CHANGELOG.md, which is not uploaded).
 func published(t *testing.T) string {
 	t.Helper()
@@ -421,12 +429,12 @@ func copyTree(t *testing.T, from string, names []string) string {
 }
 
 func TestTheAttachmentsMustBeTheSignedFilesByteForByte(t *testing.T) {
-	if got := Published(); len(got) != 8 || !slices.Contains(got, "manifest.json") || !slices.Contains(got, "SHA256SUMS") {
+	if got := Published(); len(got) != 9 || !slices.Contains(got, "manifest.json") || !slices.Contains(got, "SHA256SUMS") {
 		t.Fatalf("Published() = %v", got)
 	}
 	local := published(t)
 	if err := SameFiles(local, copyTree(t, local, Published())); err != nil {
-		t.Errorf("the same eight files: %v", err)
+		t.Errorf("the same nine files: %v", err)
 	}
 	cases := map[string]struct {
 		change func(t *testing.T, dir string)
@@ -452,6 +460,25 @@ func TestTheAttachmentsMustBeTheSignedFilesByteForByte(t *testing.T) {
 		c.change(t, attached)
 		if err := SameFiles(local, attached); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: SameFiles = %v, want an error naming %s", name, err, c.want)
+		}
+	}
+}
+
+// The Windows launcher is a release binary, and GoReleaser names it the
+// way install.ps1 and the updater fetch it.
+func TestTheLauncherIsTheSeventhBinary(t *testing.T) {
+	if len(Assets) != 7 || !slices.Contains(Assets, "layerdeck-bg_windows_amd64.exe") || !slices.IsSorted(Assets) {
+		t.Fatalf("Assets = %v", Assets)
+	}
+	raw, err := os.ReadFile(filepath.Join("..", "..", ".goreleaser.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	for _, want := range []string{"main: ./cmd/layerdeck-bg", "-H=windowsgui", "ids: [layerdeck, layerdeck-bg]",
+		"name_template: '{{ .Binary }}_{{ .Os }}_{{ .Arch }}'"} {
+		if !strings.Contains(text, want) {
+			t.Errorf(".goreleaser.yaml lacks %q", want)
 		}
 	}
 }

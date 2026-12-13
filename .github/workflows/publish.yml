@@ -12,7 +12,7 @@ name: publish
 # tag names exactly that run's commit and the commit is on main, main
 # refuses deletion and force pushes, the seven required CI checks passed on
 # that exact commit, and every file's attestation and SHA256SUMS. It
-# publishes only when the eight attachments are, byte for byte, the files
+# publishes only when the nine attachments are, byte for byte, the files
 # it checked and signed.
 #
 # Accepted risk: a stolen push credential can ship a signed release; the
@@ -180,7 +180,7 @@ jobs:
           fi
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
             $(cut -d' ' -f3 SHA256SUMS) SHA256SUMS manifest.json
-      - name: Publish only when the eight attachments are the signed files, byte for byte
+      - name: Publish only when the nine attachments are the signed files, byte for byte
         run: |
           rm -rf "$RUNNER_TEMP/attached"
           mkdir "$RUNNER_TEMP/attached"

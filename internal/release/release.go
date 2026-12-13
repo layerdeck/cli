@@ -35,8 +35,10 @@ const PublicKey = "/SMmLNJE1WG8iiAJ3TZ0ygjhC0KTnV5Wo+2ZW3VtEIM="
 // pre-release, and a stable tag is refused before anything is built.
 const StableReleases = false
 
-// Assets are the release's binaries, exactly, sorted.
+// Assets are the release's binaries, exactly, sorted: the six layerdeck
+// builds and the Windows launcher layerdeck-bg.
 var Assets = []string{
+	"layerdeck-bg_windows_amd64.exe",
 	"layerdeck_darwin_amd64",
 	"layerdeck_darwin_arm64",
 	"layerdeck_linux_amd64",
@@ -132,7 +134,7 @@ func copyFile(src, dst string) (err error) {
 }
 
 // Collect copies the release files out of GoReleaser's dist folder into
-// out, a new folder: the six binaries, found by their release names in
+// out, a new folder: the seven binaries, found by their release names in
 // dist/artifacts.json (GoReleaser keeps each in a build folder whose name
 // is its own, like layerdeck_linux_arm_6), then SHA256SUMS and
 // CHANGELOG.md. Paths in artifacts.json are relative to the folder
@@ -179,7 +181,7 @@ func Collect(dist, out string) error {
 	return nil
 }
 
-// WriteSums writes dir/SHA256SUMS for the six binaries in dir, in
+// WriteSums writes dir/SHA256SUMS for the seven binaries in dir, in
 // GoReleaser's format: "<sha256>  <name>" per line.
 func WriteSums(dir string) error {
 	var b strings.Builder
@@ -210,8 +212,9 @@ func ReadSums(path string) (map[string]string, error) {
 	return sums, nil
 }
 
-// Build hashes the six binaries in dir. It fails unless dir holds exactly
-// those six layerdeck_* files and dir/SHA256SUMS lists exactly them, each
+// Build hashes the seven binaries in dir. It fails unless dir holds
+// exactly those seven layerdeck_* and layerdeck-bg_* files and
+// dir/SHA256SUMS lists exactly them, each
 // with the hash the file has.
 func Build(dir, v string, tested []string) (Manifest, error) {
 	channel, err := Channel(v)
@@ -230,13 +233,14 @@ func Build(dir, v string, tested []string) (Manifest, error) {
 		return Manifest{}, err
 	}
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), "layerdeck_") && !slices.Contains(Assets, e.Name()) {
-			return Manifest{}, fmt.Errorf("%s is not one of the six release binaries", e.Name())
+		binary := strings.HasPrefix(e.Name(), "layerdeck_") || strings.HasPrefix(e.Name(), "layerdeck-bg_")
+		if binary && !slices.Contains(Assets, e.Name()) {
+			return Manifest{}, fmt.Errorf("%s is not one of the seven release binaries", e.Name())
 		}
 	}
 	for name := range sums {
 		if !slices.Contains(Assets, name) {
-			return Manifest{}, fmt.Errorf("SHA256SUMS lists %s, which is not one of the six release binaries", name)
+			return Manifest{}, fmt.Errorf("SHA256SUMS lists %s, which is not one of the seven release binaries", name)
 		}
 	}
 	m := Manifest{Name: "layerdeck", Version: v, Channel: channel, Files: map[string]string{}, Tested: tested}
@@ -272,7 +276,7 @@ func Sign(m Manifest, key ed25519.PrivateKey, pinned string) (Doc, error) {
 
 // Verify is check_signature and parse_manifest: the manifest doc signs,
 // once its signature is checked with pinned. It also requires exactly the
-// six release binaries.
+// seven release binaries.
 func Verify(doc Doc, pinned string) (Manifest, error) {
 	if pinned == "" {
 		return Manifest{}, errors.New("no signing key is pinned, so no signature can be checked")
@@ -307,7 +311,7 @@ func Verify(doc Doc, pinned string) (Manifest, error) {
 	}
 	slices.Sort(names)
 	if !slices.Equal(names, Assets) {
-		return Manifest{}, fmt.Errorf("the manifest lists %s, not exactly the six release binaries", strings.Join(names, ", "))
+		return Manifest{}, fmt.Errorf("the manifest lists %s, not exactly the seven release binaries", strings.Join(names, ", "))
 	}
 	return m, nil
 }
@@ -330,14 +334,14 @@ func VerifyRelease(doc Doc, pinned, tag string) (Manifest, error) {
 	return m, nil
 }
 
-// Published is the eight files a release carries: the six binaries,
+// Published is the nine files a release carries: the seven binaries,
 // SHA256SUMS and manifest.json.
 func Published() []string {
 	return append(slices.Clone(Assets), "SHA256SUMS", "manifest.json")
 }
 
 // SameFiles checks that attached (a release's downloaded assets) holds
-// exactly the eight Published files, each byte for byte the file of that
+// exactly the nine Published files, each byte for byte the file of that
 // name in local, the folder that was checked and signed.
 func SameFiles(local, attached string) error {
 	entries, err := os.ReadDir(attached)

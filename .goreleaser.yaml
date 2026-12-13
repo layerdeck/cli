@@ -32,15 +32,32 @@ builds:
     # CommitDate rather than the build clock: two builds of one tag then
     # produce identical binaries.
     mod_timestamp: '{{ .CommitTimestamp }}'
-  # Phase 2 adds the layerdeck-bg build here (see Decisions).
+  # The Windows launcher the scheduled task starts: a GUI program, so no
+  # console window opens at each sign-in. It runs layerdeck.exe hidden.
+  - id: layerdeck-bg
+    main: ./cmd/layerdeck-bg
+    binary: layerdeck-bg
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+      - -tags=netgo,osusergo
+    ldflags:
+      - -s -w -H=windowsgui
+      - -X github.com/layerdeck/cli/internal/version.Version={{ .Version }}
+      - -X github.com/layerdeck/cli/internal/version.Commit={{ .FullCommit }}
+      - -X github.com/layerdeck/cli/internal/version.Date={{ .CommitDate }}
+    goos: [windows]
+    goarch: [amd64]
+    mod_timestamp: '{{ .CommitTimestamp }}'
 
 archives:
   # Plain binaries: install.sh, install.ps1 and the updater fetch one file
   # and check its SHA-256; no tar or unzip.
   - id: plain
-    ids: [layerdeck]
+    ids: [layerdeck, layerdeck-bg]
     formats: [binary]
-    name_template: 'layerdeck_{{ .Os }}_{{ .Arch }}'
+    name_template: '{{ .Binary }}_{{ .Os }}_{{ .Arch }}'
 
 checksum:
   name_template: SHA256SUMS

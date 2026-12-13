@@ -83,8 +83,9 @@ owner accepted this (2026-12-02).
        git push origin v2.0.0-alpha.2
 
    Until phase 4 every release is a pre-release: a tag without a hyphen is
-   refused before anything is built. `release.yml` tests, builds the six
-   binaries, `SHA256SUMS` and the changelog with GoReleaser, and attests
+   refused before anything is built. `release.yml` tests, builds the seven
+   binaries (six `layerdeck` builds and the Windows launcher
+   `layerdeck-bg`), `SHA256SUMS` and the changelog with GoReleaser, and attests
    them. It has no secret and no release rights: it cannot touch a release.
 
 3. When that run succeeds, `publish.yml` starts by itself (`workflow_run`),
@@ -98,7 +99,7 @@ owner accepted this (2026-12-02).
    matches `SHA256SUMS`. Only then does it sign `manifest.json` with the
    release key (the signer is built from `main`), check that the signed
    version is the tag's, create the release and upload every file. It
-   publishes only when the release holds exactly the eight files and each
+   publishes only when the release holds exactly the nine files and each
    one, downloaded again, is byte for byte the file it signed.
 
    To retry, re-run the failed `publish` run (`gh run rerun RUN_ID`), or

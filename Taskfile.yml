@@ -47,7 +47,7 @@ tasks:
       - go build -tags "netgo osusergo" -trimpath -ldflags "{{.LDFLAGS}}" -o build/layerdeck ./cmd/layerdeck
 
   build:all:
-    desc: The six release binaries and SHA256SUMS into build/dist, as a release makes them, publishing nothing
+    desc: The seven release binaries and SHA256SUMS into build/dist, as a release makes them, publishing nothing
     cmds:
       - goreleaser release --snapshot --clean
 
