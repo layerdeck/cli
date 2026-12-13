@@ -1,13 +1,15 @@
 // Package controltest is a fake daemon for tests: it serves the control
-// socket at control.Path(), counts the pokes and reloads, and answers
-// status.get with the status a test sets.
+// socket at control.Path(), counts the pokes and reloads, records the
+// pauses and resumes, and answers status.get with the status a test sets.
 package controltest
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/layerdeck/cli/internal/control"
 )
@@ -21,6 +23,7 @@ type FakeDaemon struct {
 	mu      sync.Mutex
 	onPoke  func()
 	status  control.Status
+	steps   []string
 }
 
 // Poke is the control.Handler method.
@@ -63,6 +66,28 @@ func (f *FakeDaemon) SetStatus(s control.Status) {
 	f.mu.Lock()
 	f.status = s
 	f.mu.Unlock()
+}
+
+// Pause is the control.PauseHandler method: it records "pause SERIAL
+// SECONDS".
+func (f *FakeDaemon) Pause(serial string, lease time.Duration) {
+	f.record(fmt.Sprintf("pause %s %d", serial, int(lease/time.Second)))
+}
+
+// Resume is the control.PauseHandler method: it records "resume SERIAL".
+func (f *FakeDaemon) Resume(serial string) { f.record("resume " + serial) }
+
+func (f *FakeDaemon) record(step string) {
+	f.mu.Lock()
+	f.steps = append(f.steps, step)
+	f.mu.Unlock()
+}
+
+// Steps is every pause and resume, in order.
+func (f *FakeDaemon) Steps() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.steps...)
 }
 
 // Start serves the socket (the pipe on Windows) until the test ends.

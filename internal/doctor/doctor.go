@@ -250,8 +250,9 @@ func printerCheck(p control.Part) Check {
 	switch p.State {
 	case watcher.StateConnected:
 		return Check{Name: "printer", Level: OK, Detail: detail}
-	case watcher.StateConnecting, daemon.StateStarting:
-		// Passing: connecting's detail is the address it connects to.
+	case watcher.StateConnecting, daemon.StateStarting, daemon.StatePaused:
+		// Passing: connecting's detail is the address it connects to, and
+		// paused's the command that uses the printer for a while.
 		return Check{Name: "printer", Level: Note, Detail: detail}
 	case daemon.StateFailed:
 		// The detail names the error and when it is tried again.

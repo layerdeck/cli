@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"regexp"
 	"sync"
 	"time"
 
@@ -31,6 +32,12 @@ const (
 	// maxReply bounds one line a client reads: a status with every
 	// printer fits well under it.
 	maxReply = 1 << 20
+	// PauseTimeout bounds printer.pause: the daemon answers once the
+	// printer's watcher has stopped, which may take a few seconds.
+	PauseTimeout = 8 * time.Second
+	// MaxPause is the longest lease printer.pause takes: the longest
+	// capture (1800 s) and 30 s more.
+	MaxPause = 1830
 )
 
 var (
@@ -53,13 +60,16 @@ func withFix(format string, args ...any) error {
 
 // Message is every message on the socket. Status is set only on the
 // daemon's answer to status.get, and every field in it is plain text or a
-// number (TestNoMessageCanCarryASecret).
+// number (TestNoMessageCanCarryASecret). Serial and Seconds are
+// printer.pause's (Seconds is the lease) and printer.resume's.
 type Message struct {
 	Type    string  `json:"type"`
 	Version int     `json:"version,omitempty"`
 	RunID   string  `json:"run_id,omitempty"`
 	Error   string  `json:"error,omitempty"`
 	Status  *Status `json:"status,omitempty"`
+	Serial  string  `json:"serial,omitempty"`
+	Seconds int     `json:"seconds,omitempty"`
 }
 
 // Handler is what every daemon does: outbox.poke, send the outbox now.
@@ -78,6 +88,18 @@ type StatusHandler interface {
 type ReloadHandler interface {
 	Reload()
 }
+
+// PauseHandler answers printer.pause and printer.resume: another command
+// uses a printer, so the daemon stops following it for a while. Pause
+// returns once the printer's watcher has stopped; a lease that is not
+// renewed or resumed ends by itself.
+type PauseHandler interface {
+	Pause(serial string, lease time.Duration)
+	Resume(serial string)
+}
+
+// serialShape is a printer serial the daemon follows.
+var serialShape = regexp.MustCompile(`^[A-Za-z0-9]{1,40}$`)
 
 // NewRunID is 16 random hex characters naming one process's run.
 func NewRunID() string {
@@ -199,6 +221,21 @@ func (s *Server) answer(m Message) Message {
 		}
 		h.Reload()
 		return Message{Type: "ok"}
+	case "printer.pause", "printer.resume":
+		h, ok := s.handler.(PauseHandler)
+		switch {
+		case !ok:
+			return Message{Type: "error", Error: "this daemon does not step aside for another command"}
+		case !serialShape.MatchString(m.Serial):
+			return Message{Type: "error", Error: "the serial must be 1 to 40 letters and digits"}
+		case m.Type == "printer.resume":
+			h.Resume(m.Serial)
+		case m.Seconds < 1 || m.Seconds > MaxPause:
+			return Message{Type: "error", Error: fmt.Sprintf("the lease must be 1 to %d seconds", MaxPause)}
+		default:
+			h.Pause(m.Serial, time.Duration(m.Seconds)*time.Second)
+		}
+		return Message{Type: "ok"}
 	}
 	// Never repeat what the client sent: it could be anything.
 	return Message{Type: "error", Error: "unknown message type"}
@@ -280,6 +317,32 @@ func Reload(ctx context.Context, dial netx.DialFunc, path string, timeout time.D
 	}
 	if reply.Type != "ok" {
 		return fmt.Errorf("the daemon did not take the reload: %s", reply.Error)
+	}
+	return nil
+}
+
+// Pause asks a running daemon to stop following printer serial for
+// seconds (1 to MaxPause), and returns once it has. An error wrapping
+// ErrNoDaemon means no daemon runs, so nothing holds the printer.
+func Pause(ctx context.Context, dial netx.DialFunc, path string, timeout time.Duration, serial string, seconds int) error {
+	reply, err := Call(ctx, dial, path, timeout, Message{Type: "printer.pause", Serial: serial, Seconds: seconds})
+	if err != nil {
+		return err
+	}
+	if reply.Type != "ok" {
+		return fmt.Errorf("the daemon did not take the pause: %s", reply.Error)
+	}
+	return nil
+}
+
+// Resume asks a running daemon to follow printer serial again now.
+func Resume(ctx context.Context, dial netx.DialFunc, path string, timeout time.Duration, serial string) error {
+	reply, err := Call(ctx, dial, path, timeout, Message{Type: "printer.resume", Serial: serial})
+	if err != nil {
+		return err
+	}
+	if reply.Type != "ok" {
+		return fmt.Errorf("the daemon did not take the resume: %s", reply.Error)
 	}
 	return nil
 }

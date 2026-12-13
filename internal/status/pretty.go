@@ -146,7 +146,7 @@ func printerLevel(state string) style.Level {
 	switch state {
 	case watcher.StateConnected:
 		return style.Good
-	case watcher.StateConnecting, daemon.StateStarting:
+	case watcher.StateConnecting, daemon.StateStarting, daemon.StatePaused:
 		return style.Warn
 	}
 	return style.Bad

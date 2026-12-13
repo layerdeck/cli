@@ -403,8 +403,8 @@ func TestDoctorShowsTheDaemonsOwnProblems(t *testing.T) {
 }
 
 // A printer in one of the supervisor's states gets a fix: failed names its
-// error in the detail and is retried, starting passes like connecting,
-// and stopped says why and what to do.
+// error in the detail and is retried, starting and paused pass like
+// connecting, and stopped says why and what to do.
 func TestDoctorNamesAFixForAPrintersSupervisorState(t *testing.T) {
 	defer hint.SetProgram("/opt/ld/layerdeck")()
 	ownConfig(t, config.Config{})
@@ -416,6 +416,7 @@ func TestDoctorNamesAFixForAPrintersSupervisorState(t *testing.T) {
 			{Name: "printer/A", State: daemon.StateFailed, Detail: failed},
 			{Name: "printer/B", State: daemon.StateStarting},
 			{Name: "printer/C", State: daemon.StateStopped},
+			{Name: "printer/D", State: daemon.StatePaused, Detail: daemon.PausedDetail},
 		}})
 	byName := map[string]Check{}
 	for _, c := range Run(context.Background(), options(t)) {
@@ -432,6 +433,7 @@ func TestDoctorNamesAFixForAPrintersSupervisorState(t *testing.T) {
 			Fix: "the daemon stops a part only for a moment, while it shuts down or applies a changed config; " +
 				"wait a few seconds and check again with: /opt/ld/layerdeck doctor; " +
 				"if it stays stopped, start the daemon again with: /opt/ld/layerdeck run"},
+		"printer/D": {Name: "printer", Level: Note, Detail: "printer/D: paused (layerdeck ams is using the printer)"},
 	}
 	for name, w := range want {
 		if got := byName[name]; got != w {

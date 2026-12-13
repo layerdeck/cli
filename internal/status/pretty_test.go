@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/layerdeck/cli/internal/control"
+	"github.com/layerdeck/cli/internal/daemon"
 	"github.com/layerdeck/cli/internal/style"
 )
 
@@ -44,6 +45,16 @@ func TestPrettyShowsEveryPartWithHowLongAndTheFixes(t *testing.T) {
 		if !strings.Contains(got, part) {
 			t.Errorf("missing %q in\n%s", part, got)
 		}
+	}
+}
+
+// A printer another command uses for a while is not a failure.
+func TestPrettyShowsAPausedPrinterAsPassing(t *testing.T) {
+	st := control.Status{Daemon: control.Running, Token: control.Set,
+		Printers: []control.Part{{Name: "printer/A", State: daemon.StatePaused, Detail: daemon.PausedDetail}}}
+	got := Pretty(st, time.Now(), style.Terminal(true))
+	if !strings.Contains(got, "\x1b[33mpaused\x1b[0m") || !strings.Contains(got, daemon.PausedDetail) {
+		t.Errorf("got %q", got)
 	}
 }
 

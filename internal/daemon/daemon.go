@@ -92,6 +92,8 @@ type Daemon struct {
 	// account is the account's serials as the server gave them last; nil
 	// until it has answered once.
 	account map[string]bool
+	// pauses is when each paused printer's lease ends (pause.go).
+	pauses map[string]time.Time
 }
 
 // New is a daemon with o's defaults filled in. Nothing runs until Run.
@@ -222,10 +224,11 @@ func (d *Daemon) load() string {
 	if d.account != nil {
 		followed = strings.Join(slices.Sorted(maps.Keys(d.account)), ",")
 	}
+	paused := strings.Join(d.paused(time.Now()), ",")
 	d.mu.Unlock()
 	token, tokenErr := cfg.TokenValue()
 	printers, _ := json.Marshal(cfg.Printers)
-	return digest(fmt.Sprint(err), cfg.ServerOrDefault(), token, fmt.Sprint(tokenErr), string(printers), followed)
+	return digest(fmt.Sprint(err), cfg.ServerOrDefault(), token, fmt.Sprint(tokenErr), string(printers), followed, paused)
 }
 
 // followAccount follows only serials from now on, and reads the config at
@@ -249,7 +252,7 @@ func (d *Daemon) accountKnown() bool {
 // watchers keep the last good config's printers, so that a config saved
 // half-written, or broken by hand, does not stop them and lose the job
 // events they have not yet saved. Once the server has given the account's
-// printers, only those are followed.
+// printers, only those are followed. A paused printer's part waits.
 func (d *Daemon) workers() []Worker {
 	d.mu.Lock()
 	cfg, err := d.cfg, d.cfgErr
@@ -266,6 +269,7 @@ func (d *Daemon) workers() []Worker {
 		}
 		watched.Printers = followed
 	}
+	paused := d.paused(time.Now())
 	d.mu.Unlock()
 	token, tokenErr := cfg.TokenValue()
 	ws := []Worker{
@@ -276,7 +280,7 @@ func (d *Daemon) workers() []Worker {
 	if d.o.Account != nil {
 		ws = append(ws, &accountWorker{d: d, fp: digest(cfg.ServerOrDefault(), tokenDigest(token))})
 	}
-	return append(ws, d.o.Watchers.Workers(watched)...)
+	return append(ws, withPauses(d.o.Watchers.Workers(watched), paused)...)
 }
 
 // Settings is the server and token to send with, read afresh: no token
