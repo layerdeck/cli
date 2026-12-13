@@ -14,10 +14,20 @@ On its first run the binary copies the pyz's settings into
     layerdeck PATH.gcode            # the slicer hook
     layerdeck print PATH.gcode --dry-run
     layerdeck link
+    layerdeck run                   # the daemon, in the foreground
+    layerdeck status [--json]
+    layerdeck doctor [--offline]
     layerdeck listen
     layerdeck outbox
     layerdeck printers [--seconds N] [--json]   # LAN-only or cloud, bound or not
     layerdeck version
+
+`layerdeck run` is the background daemon: it answers the website's Test
+button, sends saved items, and takes each slice from the hook through a
+control socket only your user can open. Run it under your own supervisor
+for now; a later pre-release installs it as a service. `layerdeck status`
+says what it does and what is wrong, with the fix; `layerdeck doctor`
+checks the whole setup and changes nothing. Neither ever shows a token.
 
 Tested on a real machine: none yet. Linux, macOS, Windows: checked by CI
 only, not yet tested on a real machine. It may not work; please report what

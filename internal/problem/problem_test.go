@@ -63,7 +63,7 @@ func load(t *testing.T, body string) (config.Config, error) {
 }
 
 func TestNoProblemShowsTheToken(t *testing.T) {
-	const secret = "tok-7f3e9c-SECRET"
+	const secret = "tok-SECRET-0003"
 	dir := t.TempDir()
 	folder := filepath.Join(dir, "a-folder")
 	if err := os.Mkdir(folder, 0o700); err != nil {

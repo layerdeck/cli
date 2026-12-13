@@ -1,0 +1,3 @@
+# A fake token in a test, committed before it was renamed to one the scan
+# does not take for a key. Only that commit's line is ignored.
+de9c4a1e50236dcef60dc06478f4b270b42effc6:internal/problem/problem_test.go:generic-api-key:66
