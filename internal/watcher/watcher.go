@@ -301,8 +301,19 @@ func (w *Watcher) noAccessCode(err error, entry string) string {
 func (w *Watcher) follow(ctx context.Context, sess driver.Session) error {
 	progress := make(chan progressItem, 1)
 	sender := make(chan struct{})
+	// A panic in the sender fails this session, and so this worker, as one
+	// in the loop below does; left alone it would end the daemon.
+	senderFailed := make(chan error, 1)
 	senderCtx, stop := context.WithCancel(ctx)
-	go func() { defer close(sender); w.sendProgress(senderCtx, progress) }()
+	go func() {
+		defer close(sender)
+		defer func() {
+			if r := recover(); r != nil {
+				senderFailed <- logx.Recovered("the progress sender of printer "+w.printer.Serial, r)
+			}
+		}()
+		w.sendProgress(senderCtx, progress)
+	}()
 	defer func() { stop(); <-sender }()
 
 	ticker := time.NewTicker(w.tick)
@@ -312,6 +323,8 @@ func (w *Watcher) follow(ctx context.Context, sess driver.Session) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case err := <-senderFailed:
+			return err
 		case ev, ok := <-events:
 			if !ok {
 				return sess.Err()
@@ -525,19 +538,25 @@ func (w *Watcher) sendProgress(ctx context.Context, progress chan progressItem) 
 			}
 			path := "/v1/printers/" + w.printer.PrinterID + "/jobs/" + api.QuoteSegment(item.key) + "/progress"
 			_, _, err := w.deps.Client.Do(ctx, http.MethodPut, server, path, item.body, token)
-			var he *api.HTTPError
-			w.mu.Lock()
-			switch {
-			case err == nil:
-			case errors.As(err, &he) && he.Status == http.StatusTooManyRequests:
-				w.pacer.hold(w.deps.Now().Add(retryAfter(he)))
-			case errors.As(err, &he) && he.Status == http.StatusConflict:
-				w.pacer.end(item.key)
-			default:
-				logx.Infof("%s: progress of job %s not sent (%v); dropped", w.printer.Serial, item.key, err)
-			}
-			w.mu.Unlock()
+			w.progressSent(item.key, err)
 		}
+	}
+}
+
+// progressSent tells the pacer how a report went. The lock is released
+// even if this panics, so the event loop is never left waiting on it.
+func (w *Watcher) progressSent(key string, err error) {
+	var he *api.HTTPError
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	switch {
+	case err == nil:
+	case errors.As(err, &he) && he.Status == http.StatusTooManyRequests:
+		w.pacer.hold(w.deps.Now().Add(retryAfter(he)))
+	case errors.As(err, &he) && he.Status == http.StatusConflict:
+		w.pacer.end(key)
+	default:
+		logx.Infof("%s: progress of job %s not sent (%v); dropped", w.printer.Serial, key, err)
 	}
 }
 

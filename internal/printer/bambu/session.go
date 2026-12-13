@@ -21,6 +21,7 @@ const getVersion = `{"info":{"sequence_id":"1","command":"get_version"}}`
 
 // session is one MQTT connection to a printer.
 type session struct {
+	serial string
 	client *mqtt.Client
 	in     chan []byte
 	events chan driver.Event
@@ -28,8 +29,10 @@ type session struct {
 	lost   chan error    // the connection's end, from paho
 	stop   chan struct{}
 	done   chan struct{} // closed when run returns
+	broken chan struct{} // closed when a callback of the client panicked
 
 	closeOnce sync.Once
+	breakOnce sync.Once
 	mu        sync.Mutex
 	err       error
 }
@@ -65,6 +68,18 @@ func (s *session) end(err error) {
 	s.mu.Unlock()
 }
 
+// guard, deferred on a goroutine of the session's (run, or the MQTT
+// client's for a callback), turns a panic there into the session's end:
+// the watcher's Run returns the error and the daemon starts it again,
+// where a panic left alone would end the daemon. The client is closed by
+// run, on its way out, never from the client's own callback.
+func (s *session) guard(where string) {
+	if r := recover(); r != nil {
+		s.end(logx.Recovered(where+" of printer "+s.serial, r))
+		s.breakOnce.Do(func() { close(s.broken) })
+	}
+}
+
 // Connect opens a session: TLS with the printer's pin, the access code, a
 // full report and, briefly, the AMS models. It returns once the first event
 // (a Snapshot) is ready.
@@ -85,26 +100,29 @@ func (d *Driver) Connect(ctx context.Context, p driver.Printer) (driver.Session,
 		model = DefaultAMSModel
 	}
 	s := &session{
-		in: make(chan []byte, 256), events: make(chan driver.Event, 64), ready: make(chan struct{}),
-		lost: make(chan error, 1), stop: make(chan struct{}), done: make(chan struct{}),
+		serial: p.Serial, in: make(chan []byte, 256), events: make(chan driver.Event, 64), ready: make(chan struct{}),
+		lost: make(chan error, 1), stop: make(chan struct{}), done: make(chan struct{}), broken: make(chan struct{}),
 	}
 	subscribed := make(chan error, 1)
 	s.client = mqtt.New(mqtt.Options{
 		Host: p.Address, AccessCode: p.AccessCode, Serial: p.Serial, Port: d.MQTTPort,
 		ClientID: clientID(), TLSConfig: tlsCfg, Dialer: d.dialer(), ConnectTimeout: d.connectTimeout(),
 		OnReport: func(payload []byte) {
+			defer s.guard("the report callback")
 			select {
 			case s.in <- payload:
 			case <-s.stop:
 			}
 		},
 		OnConnect: func(err error) {
+			defer s.guard("the connect callback")
 			select {
 			case subscribed <- err:
 			default:
 			}
 		},
 		OnConnectionLost: func(err error) {
+			defer s.guard("the connection-lost callback")
 			select {
 			case s.lost <- err:
 			default:
@@ -131,6 +149,8 @@ func (d *Driver) Connect(ctx context.Context, p driver.Printer) (driver.Session,
 		if err != nil {
 			return fail(err)
 		}
+	case <-s.broken:
+		return fail(s.Err())
 	case <-ctx.Done():
 		return fail(ctx.Err())
 	case <-time.After(d.connectTimeout()):
@@ -159,10 +179,13 @@ func (d *Driver) Connect(ctx context.Context, p driver.Printer) (driver.Session,
 // once the report is full (and get_version answered, or versionGrace
 // passed). It ends the session after Resnapshot, for a fresh full report.
 // A session that ends itself closes its client, so no report waits on in.
+// A panic in it, or in a callback of the client, ends the session with an
+// error that names it.
 func (s *session) run(d *Driver, model string) {
 	defer close(s.done)
 	defer close(s.events)
 	defer s.shutdown()
+	defer s.guard("the session")
 	state := NewState()
 	now := d.now()
 	deadline := time.NewTimer(d.connectTimeout())
@@ -189,6 +212,8 @@ func (s *session) run(d *Driver, model string) {
 	for {
 		select {
 		case <-s.stop:
+			return
+		case <-s.broken: // the callback's guard set the error
 			return
 		case err := <-s.lost:
 			s.end(fmt.Errorf("the printer connection was lost: %w", err))

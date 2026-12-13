@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -444,5 +445,80 @@ func TestChecks(t *testing.T) {
 	d.MQTTPort = "1"
 	if got := levels(d.Checks(t.Context(), gone)); got != "printer=fail" {
 		t.Errorf("unreachable printer: %s", got)
+	}
+}
+
+// ended waits for the session's events to close and returns its error.
+func ended(t *testing.T, s driver.Session) error {
+	t.Helper()
+	for {
+		select {
+		case _, ok := <-s.Events():
+			if !ok {
+				return s.Err()
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("the session did not end")
+		}
+	}
+}
+
+// panicsAfter is a clock that panics from its n+1st reading on, with a
+// value that must not reach the error.
+func panicsAfter(n int32) func() time.Time {
+	var calls atomic.Int32
+	return func() time.Time {
+		if calls.Add(1) > n {
+			panic("code-SECRET")
+		}
+		return time.Now()
+	}
+}
+
+// A panic in the session's goroutine fails Connect, or ends a session
+// under way, with an error that names it: the watcher's Run returns it and
+// the daemon starts the watcher again. Left alone, it would end the daemon.
+func TestAPanicInTheSessionEndsIt(t *testing.T) {
+	want := "the session of printer " + bambutest.DefaultSerial + " panicked (string)"
+	t.Run("before the first event", func(t *testing.T) {
+		_, d, p := fake(t)
+		d.Now = panicsAfter(0)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		s, err := d.Connect(ctx, p)
+		if s != nil || err == nil || err.Error() != want {
+			t.Fatalf("Connect = %v, %v; want %q", s, err, want)
+		}
+	})
+	t.Run("under way", func(t *testing.T) {
+		printer, d, p := fake(t)
+		d.Now = panicsAfter(2) // the first event reads the clock twice
+		s := connect(t, d, p)
+		next(t, s)
+		printer.Report([]byte(`{"print":{"command":"push_status","mc_percent":12}}`))
+		if err := ended(t, s); err == nil || err.Error() != want {
+			t.Fatalf("Err = %v, want %q", err, want)
+		}
+	})
+}
+
+// A panic in a callback of the MQTT client, which runs on the client's
+// goroutine, ends the session in the same way, and run closes the client.
+func TestAPanicInACallbackEndsTheSession(t *testing.T) {
+	_, d, p := fake(t)
+	s := connect(t, d, p)
+	next(t, s)
+	func() {
+		defer s.(*session).guard("the report callback")
+		panic("code-SECRET")
+	}()
+	want := "the report callback of printer " + bambutest.DefaultSerial + " panicked (string)"
+	if err := ended(t, s); err == nil || err.Error() != want {
+		t.Fatalf("Err = %v, want %q", err, want)
+	}
+	select {
+	case <-s.(*session).done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("run did not return")
 	}
 }

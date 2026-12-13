@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -990,5 +991,44 @@ func TestProgressWaitsUntilTheStartEventIsDelivered(t *testing.T) {
 		case strings.HasSuffix(q.Path, "/progress") && events < 2:
 			t.Fatal("progress was sent before the start event was delivered")
 		}
+	}
+}
+
+// A panic in the progress sender, a goroutine of the watcher's own, fails
+// the watcher (Run returns its error, and the daemon starts it again)
+// instead of ending the daemon. The panic's value is not kept: it could
+// hold part of a request.
+func TestAPanicInTheProgressSenderFailsTheWatcher(t *testing.T) {
+	r := newRig(t, printerConfig())
+	var boom atomic.Bool
+	url := r.srv.URL
+	r.w.deps.Settings = func() (string, string) {
+		if boom.Load() {
+			panic("tok-SECRET")
+		}
+		return url, "tok"
+	}
+	r.run()
+	s := r.session()
+	s.events <- runningJob(r, "job/1")
+	progress := "/v1/printers/" + printerID + "/jobs/job%2F1/progress"
+	eventually(t, "the first progress", func() bool { return len(r.srv.seen("PUT", progress)) == 1 })
+
+	// From here only the sender reads the settings: nothing is pending and
+	// no sync is due.
+	boom.Store(true)
+	r.clock.add(20 * time.Second)
+	next := runningJob(r, "job/1")
+	next.Snapshot, next.Job.Percent = false, intp(50)
+	s.events <- next
+	select {
+	case err := <-r.done:
+		r.cancel = nil
+		want := "the progress sender of printer 01P00A000000001 panicked (string)"
+		if err == nil || err.Error() != want {
+			t.Fatalf("Run = %v, want %q", err, want)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not fail after its progress sender panicked")
 	}
 }

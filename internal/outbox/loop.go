@@ -36,8 +36,11 @@ func orDefault(d, def time.Duration) time.Duration {
 
 func (s *Store) flushSafely(ctx context.Context, o FlushOptions) (r FlushResult) {
 	defer func() {
-		if p := recover(); p != nil { // the flusher must outlive any one bad item
-			logx.Errorf("sending saved items failed: %v", p)
+		// The flusher must outlive any one bad item. The value is logged
+		// only when the Go runtime raised it: any other could hold part of
+		// a request.
+		if p := recover(); p != nil {
+			logx.Errorf("%v; the next try sends them again", logx.Recovered("sending saved items", p))
 			r = FlushResult{Waiting: 1, Stopped: "error"}
 		}
 	}()
