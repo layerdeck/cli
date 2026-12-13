@@ -80,6 +80,17 @@ func (r *runner) once(ctx context.Context, entry config.Printer) error {
 	if err != nil {
 		return err
 	}
+	if r.o.ask {
+		assigned, err := r.askForSpools(ctx, p, slots)
+		if err != nil {
+			return err
+		}
+		if assigned {
+			if slots, err = r.sync(ctx, p, r.env.Now()); err != nil {
+				return err
+			}
+		}
+	}
 	if err := r.push(ctx, conn, p, slots); err != nil {
 		return err
 	}
@@ -213,6 +224,9 @@ func (r *runner) sync(ctx context.Context, p *printer, observed time.Time) ([]ma
 		case "auto_assigned":
 			r.say("slot %d: matched automatically; undo on the printer page if it is wrong", int(index)+1)
 		case "needs_confirmation":
+			if r.o.ask {
+				break // the question follows
+			}
 			r.say("slot %d: pick its spool on the printer page or run %s", int(index)+1,
 				hint.Command("ams", "--serial", serial, "--ask"))
 		}

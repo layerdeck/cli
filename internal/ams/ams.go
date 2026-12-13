@@ -37,6 +37,7 @@ this command uses a printer, a running daemon steps aside.
 
     layerdeck ams --serial SN --printer-ip IP --printer-id UUID   # once, saved
     layerdeck ams                      # sync every configured printer once
+    layerdeck ams --ask                # ... and pick spools for unknown trays
     layerdeck ams --push               # also set each tray to its spool's filament
     layerdeck ams --dry-run            # print what would be sent, send nothing
     layerdeck ams --from-file r.json --serial SN   # a saved report instead
@@ -49,6 +50,7 @@ Options:
   --ca-file FILE       Bambu's CA certificate: it, and the serial, decide whether the printer is trusted
   --trust-new-cert SHA256   trust a first-seen certificate with this fingerprint
   --repin              accept a changed printer certificate once
+  --ask                pick the spool for trays Layerdeck cannot identify (at a terminal)
   --push               set each idle tray without an RFID tag to the filament of the spool you chose
   --push-k             experimental: also set your tuned pressure advance (implies --push)
   --from-file FILE     read a saved full report or a capture instead of the printer (needs --serial)
@@ -95,7 +97,8 @@ type options struct {
 	serial, printerIP, printerID, amsModel string
 	caFile, trustNewCert                   string
 	fromFile                               string
-	repin, push, pushK, dryRun, verbose    bool
+	repin, ask, push, pushK, dryRun        bool
+	verbose                                bool
 }
 
 // usageError is a wrong use of the options: exit 2.
@@ -138,6 +141,7 @@ func parse(args []string) (options, error) {
 	fs.StringVar(&o.caFile, "ca-file", "", "")
 	fs.StringVar(&o.trustNewCert, "trust-new-cert", "", "")
 	fs.BoolVar(&o.repin, "repin", false, "")
+	fs.BoolVar(&o.ask, "ask", false, "")
 	fs.BoolVar(&o.push, "push", false, "")
 	fs.BoolVar(&o.pushK, "push-k", false, "")
 	fs.StringVar(&o.fromFile, "from-file", "", "")
@@ -222,6 +226,10 @@ func (r *runner) run(ctx context.Context) int {
 	}
 	if o.fromFile != "" && o.serial == "" {
 		r.say("layerdeck ams: --from-file needs --serial: a saved report belongs to one printer")
+		return 2
+	}
+	if o.ask && !r.env.Terminal {
+		r.say("layerdeck ams: --ask asks at a terminal, and this is not one; run it in a terminal, or pick the spools on the printer page")
 		return 2
 	}
 	selected, entries := r.selected(cfg)

@@ -86,6 +86,12 @@ func (a *fakeAPI) sent() []map[string]any {
 	return append([]map[string]any(nil), a.bodies...)
 }
 
+func (a *fakeAPI) assigned() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]string(nil), a.puts...)
+}
+
 func (a *fakeAPI) answerSlots(slots ...map[string]any) {
 	a.mu.Lock()
 	a.slots = slots

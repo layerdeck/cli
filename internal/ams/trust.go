@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 
@@ -69,13 +70,16 @@ func (r *runner) trusted(fingerprint, head, tail, question string) bool {
 	return answer == "y" || answer == "yes"
 }
 
-// ask shows question and reads one line of the answer; "" at the end of
-// the input.
-func (r *runner) ask(question string) string {
+// ask shows question on stderr and reads one line of the answer; "" at
+// the end of the input.
+func (r *runner) ask(question string) string { return r.askOn(r.env.Stderr, question) }
+
+// askOn is ask, with the question on out.
+func (r *runner) askOn(out io.Writer, question string) string {
 	if r.in == nil {
 		r.in = bufio.NewReader(r.env.Stdin)
 	}
-	fmt.Fprint(r.env.Stderr, question)
+	fmt.Fprint(out, question)
 	line, _ := r.in.ReadString('\n')
 	return strings.TrimRight(line, "\r\n")
 }
