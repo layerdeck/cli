@@ -5,6 +5,7 @@
 package problem
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 
@@ -25,15 +26,32 @@ const (
 )
 
 // ConfigFile is the config's path, absolute when it can be made so.
-func ConfigFile() string {
-	if abs, err := filepath.Abs(config.Path()); err == nil {
+func ConfigFile() string { return absolute(config.Path()) }
+
+func absolute(path string) string {
+	if abs, err := filepath.Abs(path); err == nil {
 		return abs
 	}
-	return config.Path()
+	return path
 }
 
-// Config: the config cannot be read or is newer than this binary.
+// Config: the config cannot be read or is newer than this binary. The
+// summary holds only the cause: a BrokenError's or a NewerError's own
+// advice would be a second fix. A newer config is valid, so its fix is a
+// newer layerdeck, never replacing the config.
 func Config(err error) control.Problem {
+	var broken *config.BrokenError
+	var newer *config.NewerError
+	switch {
+	case errors.As(err, &newer):
+		return control.Problem{ID: ConfigUnreadable,
+			Summary: fmt.Sprintf("the config %s is version %d, written by a newer layerdeck than this one, so nothing is sent", absolute(newer.Path), newer.Version),
+			Fix:     "update layerdeck with: " + hint.Command("update")}
+	case errors.As(err, &broken):
+		return control.Problem{ID: ConfigUnreadable,
+			Summary: fmt.Sprintf("the config %s cannot be read as a Layerdeck config (%v), so nothing is sent", absolute(broken.Path), broken.Err),
+			Fix:     "fix or replace " + absolute(broken.Path) + "; a running daemon reads it again within seconds"}
+	}
 	return control.Problem{ID: ConfigUnreadable,
 		Summary: fmt.Sprintf("the config cannot be used (%v), so nothing is sent", err),
 		Fix:     "fix or replace " + ConfigFile() + "; a running daemon reads it again within seconds"}
