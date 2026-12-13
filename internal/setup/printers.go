@@ -437,9 +437,15 @@ func Verify(ctx context.Context, d Deps, p Printer, command func(...string) stri
 }
 
 func certCheck(name string, p Printer, t Trust, presented, pin string, caErr error) Check {
+	// What waits on this certificate: the access code is sent over MQTT
+	// only; an FTPS certificate of its own holds back the plate previews.
+	held := "The access code was not sent."
+	if name == "FTPS cert" {
+		held = "Plate previews are not read from it yet."
+	}
 	switch t {
 	case TrustRefused:
-		c := Check{Name: name, Level: style.Bad, Detail: caErr.Error() + ". The access code was not sent.",
+		c := Check{Name: name, Level: style.Bad, Detail: caErr.Error() + ". " + held,
 			Fix: "Point ca_file in the config at the CA that signed this printer's certificate (a PEM file), or remove ca_file to pin the certificate instead; then check again."}
 		if errors.Is(caErr, driver.ErrWrongPrinter) {
 			c.Fix = "Something else answers at " + p.Address + ", or the serial is not this printer's: check the address on the printer's screen (its network settings)."
@@ -453,11 +459,11 @@ func certCheck(name string, p Printer, t Trust, presented, pin string, caErr err
 		return Check{Name: name, Level: style.Good, Detail: how}
 	case TrustNew:
 		return Check{Name: name, Level: style.Warn,
-			Detail: "The printer presents a certificate with sha256 " + presented + ". Nothing is pinned for it yet, so the access code was not sent.",
+			Detail: "The printer presents a certificate with sha256 " + presented + ". Nothing is pinned for it yet. " + held,
 			Fix:    "Trust it if this is your printer, on a network you trust."}
 	case TrustChanged:
 		return Check{Name: name, Level: style.Bad,
-			Detail: "The printer presents a different certificate than the one pinned (pinned " + Short(pin) + ", now " + presented + "). The access code was not sent.",
+			Detail: "The printer presents a different certificate than the one pinned (pinned " + Short(pin) + ", now " + presented + "). " + held,
 			Fix:    "Trust the new one only if you replaced or reset this printer; otherwise something else answers at " + p.Address + "."}
 	}
 	return Check{Name: name, Level: style.Info, Detail: "not checked: the port did not answer"}

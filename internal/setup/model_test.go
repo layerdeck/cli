@@ -196,7 +196,7 @@ func TestACertificateNotTrustedKeepsTheCode(t *testing.T) {
 	f := newFake()
 	w := open(t, f, 100, 40)
 	w.press("2", "enter", accessCode, "enter", "n")
-	w.has("Nothing is pinned for it yet, so the access code was not sent.", "Access code not checked: the certificate is not trusted yet")
+	w.has("Nothing is pinned for it yet. The access code was not sent.", "Access code not checked: the certificate is not trusted yet")
 	if len(f.prober.checked) != 0 {
 		t.Errorf("the code was tried: %q", f.prober.checked)
 	}
@@ -490,7 +490,7 @@ func TestEachNewCertificateIsAskedAboutOnItsOwn(t *testing.T) {
 	if p := w.m.st.Printers.Rows[0]; p.NewPin != certA || p.NewFTPSPin != "" {
 		t.Errorf("pins %q %q", p.NewPin, p.NewFTPSPin)
 	}
-	w.has("Certificate trusted", "FTPS cert The printer presents a certificate with sha256 "+certB, "Access code accepted")
+	w.has("Certificate trusted", "FTPS cert The printer presents a certificate with sha256 "+certB+". Nothing is pinned for it yet. Plate previews are not read from it yet.", "Access code accepted")
 	// No to the MQTT one, yes to the FTPS one: only the FTPS one is pinned.
 	w = open(t, newFakeWith(func(f *fake) { f.prober.cert["192.168.1.50:990"] = certB }), 100, 50)
 	w.press("2", "enter", accessCode, "enter", "n", "y")

@@ -259,7 +259,7 @@ func TestHeadlessLinkingStopsOnEndlessExpiries(t *testing.T) {
 func TestHeadlessNamesTheCommandThatTrustsACertificate(t *testing.T) {
 	f := newFake()
 	out, _ := headless(t, f, "--non-interactive", "--printer", serial, "--access-code-file", serial+"="+codeFile(t, accessCode))
-	contains(t, out, "Nothing is pinned for it yet, so the access code was not sent.",
+	contains(t, out, "Nothing is pinned for it yet. The access code was not sent.",
 		"Then run: /home/me/bin/layerdeck init --non-interactive --printer "+serial+" --trust-cert "+serial+"="+certA)
 	if len(f.prober.checked) != 0 {
 		t.Errorf("the code was tried: %q", f.prober.checked)
