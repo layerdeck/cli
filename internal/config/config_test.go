@@ -587,7 +587,7 @@ func TestAWronglyTypedPythonKeyIsDroppedByTheImport(t *testing.T) {
 					t.Errorf("imported %+v", c)
 				}
 			}},
-		{"a key of config.v2.json", `{"token":"mat_ok","channel":7,"printers":"x","version":"1","token_file":false}`, "channel", "",
+		{"a key of config.v2.json", `{"token":"mat_ok","update_channel":7,"printers":"x","version":"1","token_file":false}`, "update_channel", "",
 			func(t *testing.T, c Config) {
 				if len(c.Extra) != 0 || c.Token != "mat_ok" {
 					t.Errorf("imported %+v", c)
@@ -631,7 +631,7 @@ func TestAWronglyTypedPythonKeyIsDroppedByTheImport(t *testing.T) {
 // Whatever reaches Extra, a key the structs know is never written from it.
 func TestExtraNeverCarriesAKnownKey(t *testing.T) {
 	c := Config{Token: "t", Extra: map[string]json.RawMessage{
-		"token": json.RawMessage(`123`), "channel": json.RawMessage(`7`), "future": json.RawMessage(`true`)}}
+		"token": json.RawMessage(`123`), "update_channel": json.RawMessage(`7`), "future": json.RawMessage(`true`)}}
 	raw, err := json.Marshal(c)
 	if err != nil {
 		t.Fatal(err)
@@ -640,7 +640,7 @@ func TestExtraNeverCarriesAKnownKey(t *testing.T) {
 	if err := json.Unmarshal(raw, &back); err != nil {
 		t.Fatalf("the written config does not load: %v: %s", err, raw)
 	}
-	if back.Token != "t" || back.Channel != "" || string(back.Extra["future"]) != "true" || len(back.Extra) != 1 {
+	if back.Token != "t" || back.UpdateChannel != "" || string(back.Extra["future"]) != "true" || len(back.Extra) != 1 {
 		t.Errorf("round trip %+v", back)
 	}
 }

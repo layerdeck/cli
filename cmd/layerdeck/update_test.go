@@ -1,0 +1,303 @@
+package main
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/layerdeck/cli/internal/config"
+	"github.com/layerdeck/cli/internal/control/controltest"
+	"github.com/layerdeck/cli/internal/hint"
+	"github.com/layerdeck/cli/internal/launch"
+	"github.com/layerdeck/cli/internal/netx"
+	"github.com/layerdeck/cli/internal/release"
+	"github.com/layerdeck/cli/internal/update"
+	"github.com/layerdeck/cli/internal/version"
+)
+
+// releases is a website and a release host in one TLS server on this
+// machine, with a release key of the test's own.
+type releases struct {
+	t      *testing.T
+	srv    *httptest.Server
+	key    ed25519.PrivateKey
+	pinned string
+	mu     sync.Mutex
+	paths  map[string][]byte
+	seen   []string
+}
+
+func newReleases(t *testing.T) *releases {
+	t.Helper()
+	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &releases{t: t, key: key, pinned: base64.StdEncoding.EncodeToString(pub), paths: map[string][]byte{}}
+	r.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		r.mu.Lock()
+		body, ok := r.paths[req.URL.Path]
+		r.seen = append(r.seen, req.URL.Path)
+		r.mu.Unlock()
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":"no_release","message":"No layerdeck release is published on the stable channel yet."}`))
+			return
+		}
+		_, _ = w.Write(body)
+	}))
+	t.Cleanup(r.srv.Close)
+	roots := x509.NewCertPool()
+	roots.AddCert(r.srv.Certificate())
+	u, _ := url.Parse(r.srv.URL)
+	old := updateSource
+	updateSource = func(site string) *update.Source {
+		s := &update.Source{Site: site, ReleaseBase: r.srv.URL + "/gh", Hosts: []string{u.Host}, Key: r.pinned, UserAgent: "layerdeck/test"}
+		return s.WithTransport(update.Transport(netx.Dial(), roots))
+	}
+	t.Cleanup(func() { updateSource = old })
+	return r
+}
+
+func releaseBinary(v, name string) []byte { return []byte("binary " + name + " " + v) }
+
+// publish serves release v's files and manifest, and with onChannel also
+// as its channel's manifest on the website.
+func (r *releases) publish(v string, onChannel bool) {
+	r.t.Helper()
+	channel, err := release.Channel(v)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	m := release.Manifest{Name: "layerdeck", Version: v, Channel: channel, Files: map[string]string{}, Tested: []string{"linux"}}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, name := range release.Assets {
+		b := releaseBinary(v, name)
+		s := sha256.Sum256(b)
+		m.Files[name] = hex.EncodeToString(s[:])
+		r.paths["/gh/v"+v+"/"+name] = b
+	}
+	doc, err := release.Sign(m, r.key, r.pinned)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	raw, _ := json.Marshal(doc)
+	r.paths["/gh/v"+v+"/manifest.json"] = raw
+	if onChannel {
+		r.paths["/downloads/layerdeck/"+channel+"/manifest.json"] = raw
+	}
+}
+
+func (r *releases) downloads() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	for _, p := range r.seen {
+		if strings.HasPrefix(p, "/gh/") && !strings.HasSuffix(p, "manifest.json") {
+			n++
+		}
+	}
+	return n
+}
+
+// updateSetup is a linked config whose site is r's, this binary at
+// version v as a file in a temp folder, and this platform as linux/amd64.
+func updateSetup(t *testing.T, r *releases, v string, cfg config.Config) (exe, cfgPath string) {
+	t.Helper()
+	cfgPath, _ = isolate(t)
+	t.Cleanup(config.SetPath(cfgPath))
+	cfg.Site = r.srv.URL
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	exe = filepath.Join(t.TempDir(), "layerdeck")
+	if err := os.WriteFile(exe, []byte("this binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(hint.SetProgram(exe))
+	oldV, oldOS, oldArch, oldAside := version.Version, updateGOOS, updateGOARCH, updateAside
+	version.Version, updateGOOS, updateGOARCH, updateAside = v, "linux", "amd64", false
+	t.Cleanup(func() { version.Version, updateGOOS, updateGOARCH, updateAside = oldV, oldOS, oldArch, oldAside })
+	return exe, cfgPath
+}
+
+func fileText(t *testing.T, path string) string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func TestUpdateInstallsTheChannelsNewerRelease(t *testing.T) {
+	r := newReleases(t)
+	r.publish("2.0.0-alpha.3", true)
+	exe, _ := updateSetup(t, r, "2.0.0-alpha.2", config.Config{})
+	var out, errOut bytes.Buffer
+	if code := run([]string{"update"}, &out, &errOut); code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut.String())
+	}
+	if got := fileText(t, exe); got != string(releaseBinary("2.0.0-alpha.3", "layerdeck_linux_amd64")) {
+		t.Errorf("binary %q", got)
+	}
+	if !strings.Contains(out.String(), "updated "+exe+" from 2.0.0-alpha.2 to 2.0.0-alpha.3") {
+		t.Errorf("stdout %q", out.String())
+	}
+	rec, err := update.ReadRecord()
+	if err != nil || rec.Latest != "2.0.0-alpha.3" || rec.Channel != update.PreRelease || !slices.Equal(rec.Tested, []string{"linux"}) {
+		t.Errorf("record %+v %v", rec, err)
+	}
+}
+
+func TestUpdateCheckChangesNothing(t *testing.T) {
+	r := newReleases(t)
+	r.publish("2.0.0-alpha.3", true)
+	exe, _ := updateSetup(t, r, "2.0.0-alpha.2", config.Config{})
+	var out, errOut bytes.Buffer
+	if code := run([]string{"update", "--check"}, &out, &errOut); code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut.String())
+	}
+	if !strings.Contains(out.String(), "layerdeck 2.0.0-alpha.3 is available (this is 2.0.0-alpha.2); install it with: "+hint.Command("update")) {
+		t.Errorf("stdout %q", out.String())
+	}
+	if fileText(t, exe) != "this binary" || r.downloads() != 0 {
+		t.Errorf("--check changed the binary or downloaded it")
+	}
+}
+
+func TestUpdateOnTheNewestSaysSo(t *testing.T) {
+	r := newReleases(t)
+	r.publish("2.0.0-alpha.3", true)
+	updateSetup(t, r, "2.0.0-alpha.3", config.Config{})
+	var out, errOut bytes.Buffer
+	if code := run([]string{"update"}, &out, &errOut); code != 0 || !strings.Contains(out.String(), "is the newest on the pre-release channel; nothing to do") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, out.String(), errOut.String())
+	}
+}
+
+func TestADowngradeNeedsItsFlag(t *testing.T) {
+	r := newReleases(t)
+	r.publish("2.0.0-alpha.1", false)
+	exe, _ := updateSetup(t, r, "2.0.0-alpha.3", config.Config{})
+	var out, errOut bytes.Buffer
+	if code := run([]string{"update", "--to", "2.0.0-alpha.1"}, &out, &errOut); code != 1 {
+		t.Errorf("exit %d", code)
+	}
+	if !strings.Contains(out.String(), "older than this layerdeck 2.0.0-alpha.3; nothing was changed") ||
+		!strings.Contains(out.String(), hint.Command("update", "--to", "2.0.0-alpha.1", "--allow-downgrade")) || fileText(t, exe) != "this binary" {
+		t.Errorf("stdout %q", out.String())
+	}
+	out.Reset()
+	if code := run([]string{"update", "--to", "2.0.0-alpha.1", "--allow-downgrade"}, &out, &errOut); code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut.String())
+	}
+	if fileText(t, exe) != string(releaseBinary("2.0.0-alpha.1", "layerdeck_linux_amd64")) {
+		t.Errorf("binary %q", fileText(t, exe))
+	}
+}
+
+func TestUpdateChannelIsSavedInTheConfig(t *testing.T) {
+	r := newReleases(t)
+	updateSetup(t, r, "2.0.0-alpha.3", config.Config{})
+	var out, errOut bytes.Buffer
+	if code := run([]string{"update", "--channel", "stable", "--check"}, &out, &errOut); code != 1 {
+		t.Errorf("exit %d", code)
+	}
+	if !strings.Contains(errOut.String(), "No layerdeck release is published on the stable channel yet.") {
+		t.Errorf("stderr %q", errOut.String())
+	}
+	cfg, err := config.Load()
+	if err != nil || cfg.UpdateChannel != "stable" {
+		t.Errorf("update_channel %q %v", cfg.UpdateChannel, err)
+	}
+	if code := run([]string{"update", "--channel", "nightly"}, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), `there is no "nightly" channel`) {
+		t.Errorf("exit %d, stderr %q", code, errOut.String())
+	}
+}
+
+func TestUpdateNeverReplacesAPackageManagersBinary(t *testing.T) {
+	r := newReleases(t)
+	r.publish("2.0.0-alpha.3", true)
+	exe, _ := updateSetup(t, r, "2.0.0-alpha.2", config.Config{})
+	if err := os.Chmod(exe, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	if code := run([]string{"update"}, &out, &errOut); code != 1 {
+		t.Errorf("exit %d", code)
+	}
+	if !strings.Contains(errOut.String(), "2.0.0-alpha.3 is available, but "+exe+" is read-only") || r.downloads() != 0 {
+		t.Errorf("stderr %q, %d downloads", errOut.String(), r.downloads())
+	}
+}
+
+func TestUpdateTellsARunningDaemonToRestart(t *testing.T) {
+	r := newReleases(t)
+	r.publish("2.0.0-alpha.3", true)
+	updateSetup(t, r, "2.0.0-alpha.2", config.Config{})
+	fake := controltest.Start(t)
+	var out, errOut bytes.Buffer
+	if code := run([]string{"update"}, &out, &errOut); code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut.String())
+	}
+	if !slices.Equal(fake.Steps(), []string{"restart"}) || !strings.Contains(out.String(), "the daemon starts again with the new version") {
+		t.Errorf("steps %v, stdout %q", fake.Steps(), out.String())
+	}
+}
+
+func TestASelfHostedServerNeedsItsWebsite(t *testing.T) {
+	cfg, _ := isolate(t)
+	t.Cleanup(config.SetPath(cfg))
+	if err := config.Save(config.Config{Server: "https://api.self.example"}); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	if code := run([]string{"update", "--check"}, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "the website of https://api.self.example is not known") {
+		t.Errorf("exit %d, stderr %q", code, errOut.String())
+	}
+}
+
+// layerdeck run, stopped for an update, puts the new binary in its own
+// place on Linux and macOS.
+func TestTheDaemonExecutesTheUpdatedBinary(t *testing.T) {
+	isolate(t)
+	exe := filepath.Join(t.TempDir(), "layerdeck")
+	t.Cleanup(hint.SetProgram(exe))
+	var got []string
+	old := execSelf
+	execSelf = func(path string, argv, _ []string) error {
+		got = append([]string{path}, argv...)
+		return errors.New("exec refused")
+	}
+	t.Cleanup(func() { execSelf = old })
+	var errOut bytes.Buffer
+	code := restartDaemon([]string{"layerdeck", "run", "--config", "c.json"}, nil, &errOut)
+	if runtime.GOOS == "windows" {
+		if code != launch.RestartExitCode || got != nil {
+			t.Errorf("exit %d, exec %q", code, got)
+		}
+		return
+	}
+	if code != 1 || !slices.Equal(got, []string{exe, "layerdeck", "run", "--config", "c.json"}) ||
+		!strings.Contains(errOut.String(), "could not start the updated "+exe+" (exec refused)") {
+		t.Errorf("exit %d, exec %q, stderr %q", code, got, errOut.String())
+	}
+}

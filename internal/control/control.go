@@ -255,6 +255,9 @@ func (s *Server) answer(m Message) Message {
 		}
 		return Message{Type: "ok", Lease: id}
 	}
+	if reply, ok := s.answerMore(m); ok {
+		return reply
+	}
 	// Never repeat what the client sent: it could be anything.
 	return Message{Type: "error", Error: "unknown message type"}
 }

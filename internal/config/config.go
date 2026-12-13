@@ -59,18 +59,18 @@ func (p Printer) On() bool { return p.Enabled == nil || *p.Enabled }
 
 // Config is the whole file.
 type Config struct {
-	Version      int                        `json:"version"`
-	Server       string                     `json:"server,omitempty"`
-	Site         string                     `json:"site,omitempty"`
-	Token        string                     `json:"token,omitempty"`
-	TokenFile    string                     `json:"token_file,omitempty"`
-	PendingLink  *PendingLink               `json:"pending_link,omitempty"`
-	AutoUpdate   *bool                      `json:"auto_update,omitempty"`
-	Channel      string                     `json:"channel,omitempty"`
-	AMSPreview   *bool                      `json:"ams_preview,omitempty"`
-	Printers     []Printer                  `json:"printers,omitempty"`
-	ImportedFrom string                     `json:"imported_from,omitempty"`
-	Extra        map[string]json.RawMessage `json:"-"`
+	Version       int                        `json:"version"`
+	Server        string                     `json:"server,omitempty"`
+	Site          string                     `json:"site,omitempty"`
+	Token         string                     `json:"token,omitempty"`
+	TokenFile     string                     `json:"token_file,omitempty"`
+	PendingLink   *PendingLink               `json:"pending_link,omitempty"`
+	AutoUpdate    *bool                      `json:"auto_update,omitempty"`
+	UpdateChannel string                     `json:"update_channel,omitempty"`
+	AMSPreview    *bool                      `json:"ams_preview,omitempty"`
+	Printers      []Printer                  `json:"printers,omitempty"`
+	ImportedFrom  string                     `json:"imported_from,omitempty"`
+	Extra         map[string]json.RawMessage `json:"-"`
 }
 
 // ServerOrDefault is the saved API address, or the public one.

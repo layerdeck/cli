@@ -29,6 +29,7 @@ import (
 	"github.com/layerdeck/cli/internal/printhook"
 	"github.com/layerdeck/cli/internal/status"
 	"github.com/layerdeck/cli/internal/style"
+	"github.com/layerdeck/cli/internal/update"
 	"github.com/layerdeck/cli/internal/version"
 	"github.com/layerdeck/cli/internal/watcher"
 )
@@ -83,6 +84,7 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 	}
 	logx.Setup(printhook.LogPath())
 	defer logx.Close()
+	update.RemoveOld(hint.Program())
 	client := api.NewClient("layerdeck/"+version.Version, netx.Dial())
 	store := printhook.OpenStore(client)
 	socket := control.Path()
@@ -115,6 +117,8 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 	switch {
 	case err == nil:
 		return 0
+	case errors.Is(err, daemon.ErrRestart):
+		return restartDaemon(os.Args, os.Environ(), stderr)
 	case errors.Is(err, control.ErrAlreadyRunning):
 		fmt.Fprintf(stderr, "layerdeck run: %v; see it with: %s\n", err, hint.Command("status"))
 		return 1

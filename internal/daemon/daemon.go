@@ -78,6 +78,9 @@ type Daemon struct {
 	sup     *Supervisor
 	wake    chan struct{} // the outbox loop's: a poke, a hello, a config change
 	reload  chan struct{}
+	// restart ends Run with ErrRestart: daemon.restart, or an update
+	// installed by the daemon itself (restart.go).
+	restart chan struct{}
 	// accountWake makes the account part read now: the server took a
 	// paused token again.
 	accountWake chan struct{}
@@ -126,7 +129,8 @@ func New(o Options) *Daemon {
 	}
 	return &Daemon{o: o, runID: control.NewRunID(), started: time.Now(),
 		sup:  NewSupervisor(o.RestartFirst, o.RestartMax),
-		wake: make(chan struct{}, 1), reload: make(chan struct{}, 1), accountWake: make(chan struct{}, 1)}
+		wake: make(chan struct{}, 1), reload: make(chan struct{}, 1), restart: make(chan struct{}, 1),
+		accountWake: make(chan struct{}, 1)}
 }
 
 // RunID names this run on the socket, in status and in the log.
@@ -168,6 +172,10 @@ func (d *Daemon) Run(ctx context.Context) error {
 			}
 			stop()
 			return fmt.Errorf("the control socket %s stopped serving (%w)", d.o.Socket, err)
+		case <-d.restart:
+			stop()
+			logx.Infof("the Layerdeck daemon stopped to start again with the updated binary (run %s)", d.runID)
+			return ErrRestart
 		case <-tick.C:
 		case <-d.reload:
 		}

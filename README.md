@@ -23,6 +23,7 @@ On its first run the binary copies the pyz's settings into
     layerdeck outbox
     layerdeck printers [--seconds N] [--json]   # LAN-only or cloud, bound or not
     layerdeck ams [--serial SN] [--dry-run]     # sync a printer's AMS trays once
+    layerdeck update [--channel stable|pre-release] [--check] [--to VERSION] [--allow-downgrade]
     layerdeck version
 
 `layerdeck run` is the background daemon: it answers the website's Test
@@ -87,9 +88,21 @@ to another address. It keeps that address, in the state folder and never
 in the config, only once the printer's pinned certificate and its access
 code work there, and tries it first until it stops answering.
 
-Tested on a real machine: none yet. Linux, macOS, Windows: checked by CI
-only, not yet tested on a real machine. It may not work; please report what
-happens.
+Tested on a real machine: Linux. macOS, Windows: checked by CI only, not
+yet tested on a real machine. It may not work; please report what happens.
+
+`layerdeck update` installs the newest release of its channel
+(`pre-release` for a pre-release, else `stable`; `--channel` saves
+`update_channel` in the config). The website serves each channel's
+`manifest.json`, signed with the release key this binary pins; the binary
+itself comes from GitHub Releases over https, from GitHub's release hosts
+only, and must match the manifest's SHA-256. A running daemon then starts
+again with it. A binary in the Nix store, from Homebrew, or one you cannot
+write is never replaced: update says how to update it there. The website
+is the config's `site`, which `link` saves; with the public server it is
+`https://www.layerdeck.net`. On Windows the running `layerdeck.exe` and
+`layerdeck-bg.exe` are renamed to `.old` and removed at the daemon's next
+start.
 
 On Windows, the commands Layerdeck prints are written for cmd.exe. In
 PowerShell, if the path to `layerdeck.exe` has a space in it, type `& `
@@ -151,7 +164,7 @@ the runner guard's YAML subset; its job is skipped unless the ref is a
 `v*` tag, and the `publish` run each such run starts is skipped too.
 
 `release/tested` lists the platforms tested on a real machine, one per
-line; it is empty until the owner has run a real slice on one. The
+line: Linux since 2026-12-13. The
 manifest, the release notes and the sentence near the top of this README
 are built from it (a test keeps the README in step), so a platform is
 claimed tested only by a change to that file.

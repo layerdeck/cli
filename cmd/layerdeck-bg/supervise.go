@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"time"
+
+	launchinfo "github.com/layerdeck/cli/internal/launch"
 )
 
 // restartDelay is how long the launcher waits after the daemon exits
@@ -12,7 +14,9 @@ import (
 // launchd agent.
 const restartDelay = time.Minute
 
-// supervise runs start until it gives exit code 0, then returns 0. After
+// supervise runs start until it gives exit code 0, then returns 0. Exit
+// code launchinfo.RestartExitCode is the daemon that updated its binary: it is
+// started again at once, with no wait and nothing logged. After
 // a non-zero exit, or a start that fails (err), it waits restartDelay and
 // starts it again, with no limit: the task ending ends the launcher and
 // the daemon with it. A failure is logged the first time, and again only
@@ -25,6 +29,9 @@ func supervise(ctx context.Context, start func() (int, error), wait func(context
 		code, err := start()
 		if err == nil && code == 0 {
 			return 0
+		}
+		if err == nil && code == launchinfo.RestartExitCode {
+			continue
 		}
 		what := fmt.Sprintf("exited with code %d", code)
 		if err != nil {
