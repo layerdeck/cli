@@ -106,7 +106,7 @@ func runStatus(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	defer logx.Close()
 	client := api.NewClient("layerdeck/"+version.Version, netx.Dial())
 	st := status.Collect(ctx, status.Options{Dial: netx.Dial(), Socket: control.Path(),
-		Store: printhook.OpenStore(client), Version: version.Version})
+		Store: printhook.ReadStore(client), Version: version.Version})
 	if asJSON {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
@@ -142,6 +142,6 @@ func runDoctor(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	defer logx.Close()
 	client := api.NewClient("layerdeck/"+version.Version, netx.Dial())
 	checks := doctor.Run(ctx, doctor.Options{Client: client, Dial: netx.Dial(), Socket: control.Path(),
-		Store: printhook.OpenStore(client), Offline: offline})
+		Store: printhook.ReadStore(client), Offline: offline})
 	return doctor.Print(stdout, checks)
 }

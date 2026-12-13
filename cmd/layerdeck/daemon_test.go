@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -140,5 +143,39 @@ func TestStatusTextWithNoDaemon(t *testing.T) {
 	var out bytes.Buffer
 	if code := run([]string{"status"}, &out, io.Discard); code != 1 || !strings.Contains(out.String(), "Daemon    not running") {
 		t.Errorf("exit %d\n%s", code, out.String())
+	}
+}
+
+// status and doctor change nothing: with only Python's config and outbox
+// on this computer, neither copies Python's items into a new outbox (that
+// is the hook's and the daemon's job), nor makes the state folder.
+func TestStatusAndDoctorLeavePythonsOutboxAlone(t *testing.T) {
+	isolate(t)
+	t.Cleanup(config.SetPath(filepath.Join(t.TempDir(), "config", config.FileName)))
+	pyDir := t.TempDir()
+	py := filepath.Join(pyDir, "config.json")
+	if err := os.WriteFile(py, []byte(`{"server":"http://127.0.0.1:9"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LAYERDECK_CONFIG", py)
+	item := `{"format": "layerdeck-outbox", "kind": "print", "key": "k", "group": "", "label": "k", "method": "POST", ` +
+		`"path": "/v1/prints", "server": "http://127.0.0.1:9", "created_at": "2026-12-01T10:00:00Z", "attempts": 0, ` +
+		`"last_error": "", "body": {}}`
+	if err := os.MkdirAll(filepath.Join(pyDir, "outbox"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pyDir, "outbox", "1764583200000000001-print-k.json"), []byte(item), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	base := filepath.Join(t.TempDir(), "base")
+	t.Setenv("XDG_STATE_HOME", base)
+	t.Setenv("HOME", base)
+	t.Setenv("LOCALAPPDATA", base)
+
+	for _, args := range [][]string{{"status"}, {"status", "--json"}, {"doctor", "--offline"}} {
+		run(args, io.Discard, io.Discard)
+		if _, err := os.Stat(base); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("%q made the state folder %s (%v)", args, base, err)
+		}
 	}
 }

@@ -87,13 +87,22 @@ func linkWait() time.Duration {
 // each to its own); an incomplete copy is tried again next time.
 func OpenStore(client *api.Client) *outbox.Store { return openStore(client, time.Time{}) }
 
+// ReadStore is the outbox in the state folder as OpenStore makes it, but
+// without the Python import: for status and doctor, which only read it and
+// change nothing. Python's items are not counted until the hook or the
+// daemon has copied them in.
+func ReadStore(client *api.Client) *outbox.Store {
+	store := outbox.New(state.OutboxDir(), client)
+	store.Root = state.Dir()
+	return store
+}
+
 // openStore is OpenStore with a deadline (the hook's). The one-time import
 // of Python's outbox, its lock waits and its copying, ends saveReserve
 // before the deadline, and goes on next run (outbox.ImportPythonBy); the
 // wait for the write lock in Put ends by the deadline.
 func openStore(client *api.Client, deadline time.Time) *outbox.Store {
-	store := outbox.New(state.OutboxDir(), client)
-	store.Root = state.Dir()
+	store := ReadStore(client)
 	var importBy time.Time
 	if !deadline.IsZero() {
 		importBy = deadline.Add(-saveReserve)
