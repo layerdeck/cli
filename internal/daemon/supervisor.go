@@ -38,8 +38,11 @@ const (
 	// SlowStop is when the supervisor logs that it still waits for a
 	// worker to stop.
 	SlowStop = 3 * time.Second
-	// StopLimit is when Stop gives up on a worker and returns without it.
-	// Reconcile never gives up: two of one part must not run at once.
+	// StopLimit is when Stop or Reconcile gives up on a worker and goes on
+	// without it, so that a stuck worker never blocks a config change or
+	// the daemon's shutdown (Ctrl-C). Until then, Reconcile does not start
+	// a worker's replacement, so two of one part run at once only after a
+	// worker has ignored its context this long.
 	StopLimit = 10 * time.Second
 )
 
@@ -94,8 +97,9 @@ func NewSupervisor(first, max time.Duration) *Supervisor {
 // Reconcile makes the running workers want: a worker whose name and
 // fingerprint are unchanged keeps running, one whose fingerprint changed
 // is stopped and started anew, a new one is started, and one not in want
-// is stopped. It returns once the stopped ones have ended. When two names
-// repeat in want, the first one counts.
+// is stopped. It returns once the stopped ones have ended, or after
+// StopLimit, when it logs the ones that have not and goes on. When two
+// names repeat in want, the first one counts.
 //
 // ctx gives the workers its values only: its end does not stop them. Only
 // a later Reconcile or Stop does. After Stop, Reconcile does nothing.
@@ -124,8 +128,9 @@ func (s *Supervisor) Reconcile(ctx context.Context, want []Worker) {
 	for _, e := range stop {
 		e.cancel()
 	}
+	giveUp := time.Now().Add(s.stopLimit)
 	for _, e := range stop {
-		s.await(e, time.Time{})
+		s.await(e, giveUp, "the daemon goes on without it")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -231,31 +236,28 @@ func (s *Supervisor) Stop() {
 	}
 	giveUp := time.Now().Add(s.stopLimit)
 	for _, e := range all {
-		s.await(e, giveUp)
+		s.await(e, giveUp, "the daemon stops without it")
 	}
 }
 
 // await waits for e's worker, already asked to stop, to end. Past
-// slowStop it logs what it waits for. A non-zero giveUp is when it stops
-// waiting and says so; it then returns false.
-func (s *Supervisor) await(e *entry, giveUp time.Time) bool {
+// slowStop it logs what it waits for. At giveUp it stops waiting and logs
+// that, ending with then (what the daemon does next); it then returns
+// false.
+func (s *Supervisor) await(e *entry, giveUp time.Time, then string) bool {
 	slow := time.NewTimer(s.slowStop)
 	defer slow.Stop()
-	var limit <-chan time.Time
-	if !giveUp.IsZero() {
-		t := time.NewTimer(time.Until(giveUp))
-		defer t.Stop()
-		limit = t.C
-	}
+	limit := time.NewTimer(time.Until(giveUp))
+	defer limit.Stop()
 	for {
 		select {
 		case <-e.done:
 			return true
 		case <-slow.C:
 			logx.Warnf("waiting for %s to stop: it was asked %s ago and is still running", e.worker.Name(), s.slowStop)
-		case <-limit:
-			logx.Warnf("%s did not stop within %s of being asked, so the daemon stops without it; "+
-				"if this happens again, keep the log and report it, as this part is stuck", e.worker.Name(), s.stopLimit)
+		case <-limit.C:
+			logx.Warnf("%s did not stop within %s of being asked, so %s; "+
+				"if this happens again, keep the log and report it, as this part is stuck", e.worker.Name(), s.stopLimit, then)
 			return false
 		}
 	}

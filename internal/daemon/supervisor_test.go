@@ -398,8 +398,9 @@ func TestStopGivesUpOnAWorkerThatIgnoresItsContext(t *testing.T) {
 	}
 }
 
-// A Reconcile that replaces a worker which ignores its context keeps
-// waiting (two of one part must never run at once) but says so.
+// A Reconcile that replaces a worker which ignores its context waits,
+// up to StopLimit, before it starts the replacement (two of one part must
+// not run at once), and says so.
 func TestReconcileSaysWhatItWaitsFor(t *testing.T) {
 	log := captureLog(t)
 	release := make(chan struct{})
@@ -420,6 +421,40 @@ func TestReconcileSaysWhatItWaitsFor(t *testing.T) {
 	close(release)
 	<-done
 	eventually(t, "the new A running", func() bool { return next.starts.Load() == 1 })
+}
+
+// A worker that ignores its context holds up neither a config change nor
+// the shutdown waiting behind it for good: Reconcile gives up after the
+// same bound as Stop, names the worker, and starts the replacement.
+func TestReconcileGivesUpOnAWorkerThatIgnoresItsContext(t *testing.T) {
+	log := captureLog(t)
+	release := make(chan struct{})
+	defer close(release)
+	s := NewSupervisor(10*time.Millisecond, 40*time.Millisecond)
+	s.slowStop, s.stopLimit = 20*time.Millisecond, 100*time.Millisecond
+	s.Reconcile(context.Background(), []Worker{stuck("printer/A", "1", release)})
+	eventually(t, "A running", func() bool { return partOf(s, "printer/A").State == "running" })
+
+	next := &fakeWorker{name: "printer/A", fp: "2"}
+	began := time.Now()
+	reconciled, stopped := make(chan struct{}), make(chan struct{})
+	go func() { s.Reconcile(context.Background(), []Worker{next}); close(reconciled) }()
+	eventually(t, "the wait logged", func() bool { return strings.Contains(log.String(), "waiting for printer/A to stop") })
+	go func() { s.Stop(); close(stopped) }() // Ctrl-C while the Reconcile waits
+	for what, ch := range map[string]chan struct{}{"Reconcile": reconciled, "Stop": stopped} {
+		select {
+		case <-ch:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s still waits for a worker that ignores its context", what)
+		}
+	}
+	if took := time.Since(began); took < 100*time.Millisecond {
+		t.Errorf("Reconcile gave up after %s, before its bound", took)
+	}
+	if out := log.String(); !strings.Contains(out, "printer/A did not stop within 100ms of being asked, so the daemon goes on without it") {
+		t.Errorf("the log does not name the stuck worker:\n%s", out)
+	}
+	eventually(t, "the new A started", func() bool { return next.starts.Load() == 1 })
 }
 
 // A runtime panic's stack goes to the log: its frames hold no values.
