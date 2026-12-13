@@ -1,0 +1,154 @@
+package setup
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/layerdeck/cli/internal/api"
+	"github.com/layerdeck/cli/internal/config"
+	"github.com/layerdeck/cli/internal/control"
+	"github.com/layerdeck/cli/internal/me"
+)
+
+// State is every choice init has made so far, and what it found. Both
+// front-ends fill it step by step; Apply carries it out.
+type State struct {
+	Cfg      config.Config
+	CfgErr   error
+	ReadOnly string
+	// Skip marks the steps skipped, by StepAccount … StepUpdates.
+	Skip       [StepApply]bool
+	Account    AccountState
+	Printers   PrintersState
+	Background BackgroundState
+	Slicers    []Slicer
+	Updates    UpdatesState
+}
+
+// AccountState is the link: the server, whether a token is set, and what
+// the server said about it.
+type AccountState struct {
+	Server   string
+	TokenSet bool
+	// TokenErr is why the token cannot be read (a token_file).
+	TokenErr string
+	Checked  bool
+	Me       *me.Account
+	Rejected bool
+	// Err is why the account could not be checked (the network).
+	Err string
+}
+
+// Linked says whether the server accepted the token.
+func (a AccountState) Linked() bool { return a.Me != nil }
+
+// BackgroundState is the service: how it stands, and what to do.
+type BackgroundState struct {
+	Status  control.Service
+	Install bool
+	Linger  bool
+}
+
+// UpdatesState is auto-update and the channel.
+type UpdatesState struct {
+	Auto    bool
+	Channel string
+}
+
+// Load is the state as the config stands: every step starts from the
+// current settings. Auto-update is preselected on unless the config says
+// otherwise (headless turns it off unless --auto-update).
+func Load(d Deps) State {
+	var st State
+	st.Cfg, st.CfgErr = d.Config()
+	st.ReadOnly = d.ReadOnly()
+	st.Account.Server = st.Cfg.ServerOrDefault()
+	token, err := st.Cfg.TokenValue()
+	st.Account.TokenSet = token != ""
+	if err != nil {
+		st.Account.TokenErr = err.Error()
+	}
+	st.Updates = UpdatesState{Auto: true, Channel: "stable"}
+	if st.Cfg.AutoUpdate != nil {
+		st.Updates.Auto = *st.Cfg.AutoUpdate
+	}
+	if st.Cfg.Channel != "" {
+		st.Updates.Channel = st.Cfg.Channel
+	}
+	st.Background = BackgroundState{Install: true, Linger: d.GOOS == "linux"}
+	return st
+}
+
+// token is the config's token, "" when there is none or it cannot be
+// read.
+func (st State) token() string {
+	t, _ := st.Cfg.TokenValue()
+	return t
+}
+
+// Site is the website of the config's server, "" when it is not known.
+func (st State) Site() string {
+	site := st.Cfg.Site
+	if site == "" && api.SameServer(st.Cfg.ServerOrDefault(), config.DefaultServer) {
+		site = "https://www.layerdeck.net"
+	}
+	return strings.TrimRight(site, "/")
+}
+
+// sitePage is a page of the website, or a sentence naming it when the
+// website is not known.
+func (st State) sitePage(path, what string) string {
+	if site := st.Site(); site != "" {
+		return site + path
+	}
+	return "the " + what + " page of your Layerdeck website"
+}
+
+// CheckAccount asks the server whose token this computer holds.
+func CheckAccount(ctx context.Context, d Deps, st State) AccountState {
+	a := st.Account
+	a.Checked, a.Me, a.Rejected, a.Err = true, nil, false, ""
+	token := st.token()
+	if token == "" {
+		return a
+	}
+	got, err := d.Account(ctx, st.Cfg.ServerOrDefault(), token)
+	switch {
+	case me.Rejected(err):
+		a.Rejected = true
+	case err != nil:
+		a.Err = reason(err)
+	default:
+		a.Me = &got
+	}
+	return a
+}
+
+// reason is an error as a person reads it: an HTTP status says what the
+// server answered.
+func reason(err error) string {
+	var he *api.HTTPError
+	if errors.As(err, &he) {
+		if he.Status >= http.StatusInternalServerError {
+			return fmt.Sprintf("the server answered %d; try again in a few minutes", he.Status)
+		}
+		return fmt.Sprintf("the server answered %d", he.Status)
+	}
+	return err.Error()
+}
+
+// canTakeToken says why a token claimed now could not be kept, "" when
+// it can: a read-only config takes one only through token_file.
+func (st State) canTakeToken(command func(...string) string) string {
+	if st.ReadOnly != "" && st.Cfg.TokenFile == "" {
+		return fmt.Sprintf("The config is read-only (%s), so it cannot take a token. Add %s to it, naming a file this user can write, then run: %s",
+			st.ReadOnly, config.Line("token_file", "FILE"), command("init"))
+	}
+	if err := config.CheckTokenFile(st.Cfg); err != nil {
+		return err.Error()
+	}
+	return ""
+}

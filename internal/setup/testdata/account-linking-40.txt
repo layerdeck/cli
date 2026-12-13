@@ -1,0 +1,44 @@
+Layerdeck setup 2.0.0-test
+[7m [m[7m1 Account[m[7m [m 2 Printers  3 Background 
+ 4 Slicer  5 Updates  6 Apply 
+
+Server and account
+○ Server      api.layerdeck.net
+● Account     The server rejected this
+              computer's token
+              (revoked?).
+
+Approve this computer
+○ Open        https://www.layerdeck.net/
+              link?code=ABCD-0001
+○ Code        ABCD-0001
+Sign in to Layerdeck there, on any
+device, and check that it shows this
+code. Or scan:
+  █████████████████████████████████
+  ██ ▄▄▄▄▄ ██▀▄██▀▄▀▀▄  ██ ▄▄▄▄▄ ██
+  ██ █   █ █▄▀█▄▀▀▀█▀█ ▄██ █   █ ██
+  ██ █▄▄▄█ ██▄▀▀ █▄  ▀   █ █▄▄▄█ ██
+  ██▄▄▄▄▄▄▄█ █▄▀▄▀▄▀ ▀ █▄█▄▄▄▄▄▄▄██
+  ██ ▄▄█  ▄  ▀█▀ ▀██  ▀▄   ██▀▄█▀██
+  ████ ▄▀▀▄█▄▀ ▄   ▀ ▀███ ██▀█▄ ▄██
+  ██▀█▄ ▄ ▄█▄█  █▀██ ▄▄█   ▀█ █▄ ██
+  ██▀▀█▀██▄▀▄▀▀▀█▀██▀ ▀▀▀█▄▄█ █ ▄██
+  ██▄█▄█▄▀▄ ▄▀▀▀ ▄▄▄ ▄██ ▄ ▄█ ▀▄ ██
+  ██▄▀▄█▀▄▄  ▄▀▄ ▀▀██▀█▀ ██▄█▀█ ▄██
+  ██▄█▄█▄█▄█▀ ▀ ▄  █ ▄█▀ ▄▄▄ █▀▀▀██
+  ██ ▄▄▄▄▄ █ █▀▀█▀▄█▀▀ ▄ █▄█  █▄▄██
+  ██ █   █ █▄▄███  ▄█▄█▀ ▄▄▄ █▀ ▀██
+  ██ █▄▄▄█ █ ▄▀▀▄▀▄██ ██ ██▄ ▄█▀▄██
+  ██▄▄▄▄▄▄▄█▄████▄▄▄▄▄█▄▄▄▄▄▄▄█▄▄██
+  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+Waiting for approval; asking every 5 s.
+
+
+
+
+
+
+
+esc stop linking · enter ask now
+q quit

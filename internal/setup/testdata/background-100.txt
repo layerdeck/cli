@@ -1,0 +1,44 @@
+Layerdeck setup 2.0.0-test
+ 1 Account  2 Printers [7m [m[7m3 Background[m[7m [m 4 Slicer  5 Updates  6 Apply 
+
+Background
+The daemon follows your printers and answers the website's Test button. It runs as your own user.
+○ Service     not installed (systemd)
+
+[7m▸ [x] Run the daemon in the background, from login                                                  [m
+  [x] Keep it running while you are logged out (at boot)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+space change · enter next · s skip · 1-6 step · q quit

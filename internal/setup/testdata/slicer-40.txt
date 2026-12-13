@@ -1,0 +1,44 @@
+Layerdeck setup 2.0.0-test
+ 1 Account  2 Printers  3 Background 
+[7m [m[7m4 Slicer[m[7m [m 5 Updates  6 Apply 
+
+Slicer hook
+Your slicer runs this line after each
+slice, so Layerdeck records the print.
+Put it in the slicer's post-processing
+scripts:
+
+  /home/me/bin/layerdeck
+
+Found here
+● Bambu Studio
+              not in a preset yet ·
+              Prepare, then the process
+              settings: Others, Post-
+              processing Scripts (turn
+              on Advanced to see it).
+              Save the process preset.
+
+Layerdeck never changes a slicer's
+files.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+c copy the line · enter next · s skip
+1-6 step · q quit

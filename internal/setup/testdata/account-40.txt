@@ -1,0 +1,44 @@
+Layerdeck setup 2.0.0-test
+[7m [m[7m1 Account[m[7m [m 2 Printers  3 Background 
+ 4 Slicer  5 Updates  6 Apply 
+
+Server and account
+○ Server      api.layerdeck.net
+● Account     maker@example.com ·
+              workspace Workshop
+
+This computer is linked. Enter goes on;
+r links it to another account; e to
+another server.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+enter next · r link again
+e other server · s skip · 1-6 step
+q quit

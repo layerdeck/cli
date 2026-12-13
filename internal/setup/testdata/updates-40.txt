@@ -1,0 +1,44 @@
+Layerdeck setup 2.0.0-test
+ 1 Account  2 Printers  3 Background 
+ 4 Slicer [7m [m[7m5 Updates[m[7m [m 6 Apply 
+
+Updates
+  SETTING       VALUE
+[7m▸ Auto-update   on[m
+  Channel       stable
+
+With auto-update on, the daemon installs
+a new signed release of its channel by
+itself, at most every 6 hours, never in
+the middle of sending a print.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+space change · enter next · s skip
+1-6 step · q quit

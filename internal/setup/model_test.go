@@ -1,0 +1,416 @@
+package setup
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/layerdeck/cli/internal/config"
+	"github.com/layerdeck/cli/internal/control"
+	"github.com/layerdeck/cli/internal/service"
+	"github.com/layerdeck/cli/internal/style"
+)
+
+var update = flag.Bool("update", false, "rewrite the wizard snapshots in testdata")
+
+// Each step, at a desktop terminal's width and at a phone's, matches its
+// snapshot, and no line is wider than the terminal.
+func TestEachStepMatchesItsSnapshot(t *testing.T) {
+	for _, width := range []int{100, 40} {
+		f := newFake()
+		f.rejected = true
+		w := open(t, f, width, 44)
+		shots := map[string]string{"account-rejected": w.view()}
+		d := w.m.d
+		d.Sleep = func(context.Context, time.Duration) error { return errors.New("the test looks now") }
+		w.m.d = d
+		w.press("enter")
+		shots["account-linking"] = w.view()
+		w = open(t, newFake(), width, 44)
+		shots["account"] = w.view()
+		w.press("enter")
+		shots["printers"] = w.view()
+		w.press("enter", accessCode, "enter")
+		shots["printer-trust"] = w.view()
+		w.press("y")
+		shots["printer-checked"] = w.view()
+		w.press("esc", "n")
+		shots["background"] = w.view()
+		w.press("enter")
+		shots["slicer"] = w.view()
+		w.press("enter")
+		shots["updates"] = w.view()
+		w.press("enter")
+		shots["summary"] = w.view()
+		w.press("enter")
+		shots["applied"] = w.view()
+		for name, got := range shots {
+			golden(t, fmt.Sprintf("%s-%d", name, width), got, width)
+			if lines := strings.Count(got, "\n") + 1; lines != 44 {
+				t.Errorf("%s at %d: %d lines, want the terminal's 44", name, width, lines)
+			}
+		}
+	}
+}
+
+// Step 1: a linked computer shows its account and goes on; the untested
+// notice shows on macOS and Windows only.
+func TestTheAccountStepShowsTheLinkedAccount(t *testing.T) {
+	w := open(t, newFake(), 100, 40)
+	w.has("Account maker@example.com · workspace Workshop", "Server api.layerdeck.net", "This computer is linked.")
+	if strings.Contains(w.text(), "Not yet tested") {
+		t.Errorf("Linux is tested:\n%s", w.view())
+	}
+	w.press("enter")
+	if w.m.tabs.Active != StepPrinters {
+		t.Errorf("enter stayed on step %d", w.m.tabs.Active)
+	}
+	for goos, want := range map[string]string{"darwin": "Not yet tested on a real Mac.", "windows": "Not yet tested on a real Windows PC."} {
+		f := newFake()
+		d := f.deps()
+		d.GOOS = goos
+		w := &wizard{t: t, m: New(d, false, waits)}
+		w.feed(tea.WindowSizeMsg{Width: 100, Height: 40})
+		w.do(w.m.Init())
+		w.has(want + " It may not work; please report what happens.")
+	}
+}
+
+// A rejected token is linked again: a code, the page, a QR code, then
+// approval, which shows the account.
+func TestARejectedTokenIsLinkedAgainWithACodeAndAQRCode(t *testing.T) {
+	f := newFake()
+	f.rejected = true
+	f.claims = 2 // pending twice, then approved
+	w := open(t, f, 100, 60)
+	w.has("The server rejected this computer's token (revoked?).", "Enter links it again")
+	w.press("enter")
+	w.has("Linked.", "Account maker@example.com · workspace Workshop")
+	if f.started != 1 {
+		t.Errorf("%d links started", f.started)
+	}
+	if f.cfg.Token != newToken {
+		t.Errorf("the token was not saved")
+	}
+}
+
+func TestTheLinkScreenShowsTheCodeThePageAndAQRCode(t *testing.T) {
+	f := newFake()
+	f.cfg.Token = ""
+	w := open(t, f, 100, 60)
+	w.has("Account not linked yet", "Enter links this computer")
+	// Stop the fake's claims from approving: show the waiting screen.
+	d := w.m.d
+	d.Claim = func(context.Context, *config.Config, config.PendingLink) (string, error) { return "", nil }
+	d.Sleep = func(context.Context, time.Duration) error { return errors.New("the test looks now") }
+	w.m.d = d
+	w.feed(tea.KeyPressMsg{Code: tea.KeyEnter})
+	w.has("Approve this computer", "Open https://www.layerdeck.net/link?code=ABCD-0001", "Code ABCD-0001", "Or scan:")
+	if !strings.Contains(w.view(), "█") {
+		t.Errorf("no QR code:\n%s", w.view())
+	}
+	w.press("esc")
+	w.has("The link was not finished")
+}
+
+// A read-only config without token_file cannot take a token: init says
+// so before asking the server for a code.
+func TestAReadOnlyConfigCannotTakeAToken(t *testing.T) {
+	f := newFake()
+	f.cfg.Token = ""
+	f.readOnly = "it is a link to /nix/store/abc-config (managed elsewhere, such as Nix); change that file instead"
+	w := open(t, f, 100, 40)
+	w.press("enter")
+	w.has("cannot take a token", `"token_file": "FILE"`)
+	if f.started != 0 {
+		t.Errorf("a link was started")
+	}
+}
+
+// Another server: init hands the terminal to link --server.
+func TestAnotherServerRunsLinkWithTheTerminal(t *testing.T) {
+	f := newFake()
+	w := open(t, f, 100, 40)
+	w.press("e", "https://layerdeck.example.org", "enter")
+	if len(f.ran) != 1 || strings.Join(f.ran[0], " ") != "link --server https://layerdeck.example.org" {
+		t.Errorf("ran %q", f.ran)
+	}
+	w.press("e", "http://not-secure.example.org", "enter")
+	w.has("cannot be used")
+}
+
+// Step 2: the account's printers and the ones heard, matched by serial,
+// each with what it needs.
+func TestThePrintersStepMatchesTheAccountAndTheNetwork(t *testing.T) {
+	w := open(t, newFake(), 120, 40)
+	w.press("2")
+	w.has("[x] Bench P1S 192.168.1.50 heard", "[x] Office A1 192.168.1.51 not heard",
+		"[ ] Prusa MK4 not supported yet (prusa)", "[ ] Garage X1C 192.168.1.70 heard · not on your account")
+	w.press("down", "down", "down")
+	w.has("is on this network but not on your account. Add it at https://www.layerdeck.net/workshop/printers")
+	w.press("space")
+	if w.m.st.Printers.Rows[3].Chosen {
+		t.Error("a printer not on the account was chosen")
+	}
+}
+
+// Setting up a printer: the access code typed as dots, the ports and the
+// certificate checked with the daemon's watcher paused, the certificate
+// trusted on yes, then the code tried.
+func TestSettingUpAPrinterAsksTheCodeAndTrustsTheCertificate(t *testing.T) {
+	f := newFake()
+	w := open(t, f, 100, 40)
+	w.press("2", "enter")
+	if w.m.prompt == nil || !w.m.prompt.secret {
+		t.Fatalf("no hidden prompt for the code:\n%s", w.view())
+	}
+	w.press(accessCode)
+	if strings.Contains(w.view(), accessCode) || !strings.Contains(w.view(), "••••••••") {
+		t.Errorf("the code shows:\n%s", w.view())
+	}
+	w.press("enter")
+	w.has("presents a certificate with sha256 "+certA, "Trust it?")
+	w.press("y")
+	w.has("Port 8883 answers (MQTT)", "Port 990 answers (FTPS)", "Certificate trusted (sha256 abababababababab…)",
+		"Access code accepted", "LAN-only on", "Dev mode unknown on this firmware")
+	if got := strings.Join(f.Steps(), ","); got != "pause "+serial+",resume "+serial+",pause "+serial+",resume "+serial {
+		t.Errorf("pauses %s", got)
+	}
+	if p := w.m.st.Printers.Rows[0]; p.NewPin != certA || p.NewFTPSPin != "" {
+		t.Errorf("pins %q %q", p.NewPin, p.NewFTPSPin)
+	}
+}
+
+// A certificate not trusted: the code is never sent.
+func TestACertificateNotTrustedKeepsTheCode(t *testing.T) {
+	f := newFake()
+	w := open(t, f, 100, 40)
+	w.press("2", "enter", accessCode, "enter", "n")
+	w.has("Nothing is pinned for it yet, so the access code was not sent.", "Access code not checked: the certificate is not trusted yet")
+	if len(f.prober.checked) != 0 {
+		t.Errorf("the code was tried: %q", f.prober.checked)
+	}
+	w.press("t", "y")
+	w.has("Access code accepted")
+}
+
+// A failing check names what is blocked and what to change.
+func TestAFailingCheckSaysItsFix(t *testing.T) {
+	f := newFake()
+	f.prober.down["192.168.1.50:8883"] = true
+	f.prober.down["192.168.1.50:990"] = true
+	w := open(t, f, 100, 50)
+	w.press("2", "enter", accessCode, "enter")
+	w.has("Bench at 192.168.1.50 does not answer on port 8883 (MQTT): connection refused. Layerdeck cannot follow it.",
+		"fix Check that the printer is on and on this network, and that 192.168.1.50 is its address",
+		"does not answer on port 990 (FTPS)", "Access code not checked: port 8883 does not answer")
+}
+
+// A changed certificate is refused until the person says the printer was
+// replaced or reset.
+func TestAChangedCertificateNeedsAYes(t *testing.T) {
+	f := newFake()
+	f.cfg.Printers = []config.Printer{{Serial: serial, PrinterID: "p1", Name: "Bench", IP: "192.168.1.50", AccessCode: accessCode, CertSHA256: certB}}
+	w := open(t, f, 100, 50)
+	w.press("2", "enter")
+	w.has("presents a different certificate than the one pinned", "Trust the new one only if you replaced or reset this printer")
+	w.press("t")
+	w.has("only if you replaced or reset it")
+	w.press("y")
+	w.has("Certificate trusted", "Access code accepted")
+}
+
+// A wrong access code is refused with the fix.
+func TestAWrongAccessCodeIsRefused(t *testing.T) {
+	f := newFake()
+	w := open(t, f, 100, 50)
+	w.press("2", "enter", "11111111", "enter", "y")
+	w.has("The printer did not take the access code", "Type the code again exactly as the printer's screen shows it")
+	w.press("c", accessCode, "enter")
+	w.has("Access code accepted")
+}
+
+// A printer not heard gets its address typed.
+func TestAPrinterNotHeardTakesATypedAddress(t *testing.T) {
+	f := newFake()
+	f.remote[1].LocalIP = ""
+	w := open(t, f, 100, 40)
+	w.press("2", "down")
+	w.has("not heard · enter its address", "Press a to type its address")
+	w.press("a", "not an address!", "enter")
+	w.has("is not an IP address or a host name")
+	w.press("a", "192.168.1.60", "enter")
+	if p := w.m.st.Printers.Rows[1]; p.Address != "192.168.1.60" || !p.Chosen {
+		t.Errorf("row %+v", p)
+	}
+}
+
+// Step 3: the service choice, lingering on Linux, and a unit managed
+// elsewhere left as it is.
+func TestTheBackgroundStep(t *testing.T) {
+	f := newFake()
+	w := open(t, f, 100, 40)
+	w.press("3")
+	w.has("[x] Run the daemon in the background, from login", "[x] Keep it running while you are logged out")
+	w.press("down", "space")
+	if w.m.st.Background.Linger {
+		t.Error("linger stayed on")
+	}
+	f.svc = serviceManaged()
+	w = open(t, f, 100, 40)
+	w.press("3")
+	w.has("It is managed outside Layerdeck", "init leaves it as it is, shows the lines to put in it")
+	f.noManager = true
+	f.svc.Manager = service.None
+	w = open(t, f, 100, 40)
+	w.press("3")
+	w.has("No service manager here: start the daemon yourself with: /home/me/bin/layerdeck run")
+}
+
+// Step 4: the line for the OS, where it goes, and nothing written.
+func TestTheSlicerStepShowsTheLineAndTheMenu(t *testing.T) {
+	f := newFake()
+	f.slicers[0].Hooked = 1
+	w := open(t, f, 100, 40)
+	w.press("4")
+	w.has("/home/me/bin/layerdeck", "Bambu Studio in 1 preset already", "Others, Post-processing Scripts", "never changes a slicer's files")
+	w.press("c")
+	w.has("Copied the line")
+	f.slicers = nil
+	w = open(t, f, 100, 40)
+	w.press("4")
+	w.has("No Bambu Studio, OrcaSlicer or PrusaSlicer settings found", "PrusaSlicer Print Settings, Output options")
+}
+
+// Step 5: auto-update preselected on; the channel switches.
+func TestTheUpdatesStep(t *testing.T) {
+	w := open(t, newFake(), 100, 40)
+	w.press("5")
+	w.has("Auto-update on", "Channel stable")
+	w.press("space", "down", "space")
+	w.has("Auto-update off", "Channel pre-release")
+	// A config that says off starts off.
+	f := newFake()
+	off := false
+	f.cfg.AutoUpdate = &off
+	w = open(t, f, 100, 40)
+	w.press("5")
+	w.has("Auto-update off")
+}
+
+// Step 6: every choice applied, with a result each.
+func TestApplyRunsEveryStepWithAResult(t *testing.T) {
+	f := newFake()
+	f.tests = 3
+	w := open(t, f, 100, 60)
+	w.press("2", "enter", accessCode, "enter", "y", "esc", "6")
+	w.has("Account maker@example.com", "Printers Bench, Office (not checked)", "Background install the service, running while logged out",
+		"Updates auto-update on · stable channel")
+	w.press("enter")
+	w.has("Config saved", "Service installed and started", "Daemon running", "Bench connected", "Office connected", "Test answered", "Done. q quits")
+	if len(f.cfg.Printers) != 2 {
+		t.Fatalf("printers %+v", f.cfg.Printers)
+	}
+	bench := f.cfg.Printers[0]
+	if bench.Serial != serial || bench.IP != "192.168.1.50" || bench.AccessCode != accessCode || bench.CertSHA256 != certA || bench.PrinterID != "p1" {
+		t.Errorf("bench %+v", bench)
+	}
+	if f.cfg.AutoUpdate == nil || !*f.cfg.AutoUpdate {
+		t.Error("auto-update was not saved on")
+	}
+	if !strings.Contains(strings.Join(f.Steps(), ","), "install linger=true") {
+		t.Errorf("steps %q", f.Steps())
+	}
+}
+
+// A failed step says its fix and the others still run.
+func TestAFailedApplyStepLeavesTheOthersInPlace(t *testing.T) {
+	f := newFake()
+	f.installErr = errors.New("could not write the unit file /home/me/.config/systemd/user/layerdeck.service (permission denied); make that folder writable, then run: layerdeck service install")
+	w := open(t, f, 100, 60)
+	w.press("6", "enter")
+	w.has("Config saved", "Service Could not install it: could not write the unit file", "Daemon not running, so nothing follows the printers yet.",
+		"fix Start it with: /home/me/bin/layerdeck service install", "Printers none chosen",
+		"Done, with a step that failed")
+	if f.saves != 1 {
+		t.Errorf("the config was saved %d times", f.saves)
+	}
+}
+
+// A read-only config gets the lines to put in it, never the access code.
+func TestAReadOnlyConfigGetsTheLines(t *testing.T) {
+	f := newFake()
+	f.readOnly = "it is a link to /nix/store/abc-config (managed elsewhere, such as Nix); change that file instead"
+	w := open(t, f, 160, 60)
+	w.press("2", "enter", accessCode, "enter", "y", "esc", "6")
+	w.has("the config is read-only")
+	w.press("enter")
+	w.has("Nothing was written", "Put these lines in it", `"auto_update": true`, `"serial": "`+serial+`", "ip": "192.168.1.50"`,
+		`"cert_sha256": "`+certA+`"`, `"access_code": "<the code on its screen>"`)
+	if strings.Contains(w.view(), accessCode) {
+		t.Errorf("the code shows:\n%s", w.view())
+	}
+}
+
+// A running daemon is told to read the new settings, and a skipped
+// service is not installed.
+func TestARunningDaemonReadsTheNewSettings(t *testing.T) {
+	f := newFake()
+	f.daemon = f.running()
+	w := open(t, f, 100, 60)
+	w.press("3", "s", "6", "enter")
+	w.has("Service skipped", "Daemon running; it read the new settings")
+	if s := strings.Join(f.Steps(), ","); strings.Contains(s, "install") || !strings.Contains(s, "reload") {
+		t.Errorf("steps %s", s)
+	}
+}
+
+// Skipped steps change nothing on apply.
+func TestSkippedStepsChangeNothing(t *testing.T) {
+	f := newFake()
+	w := open(t, f, 100, 60)
+	w.press("2", "s", "s", "s", "s")
+	if w.m.tabs.Active != StepApply {
+		t.Fatalf("on step %d", w.m.tabs.Active)
+	}
+	w.has("Printers skipped", "Updates skipped")
+	w.press("enter")
+	if f.saves != 0 || len(f.cfg.Printers) != 0 || f.cfg.AutoUpdate != nil {
+		t.Errorf("saved %d: %+v", f.saves, f.cfg)
+	}
+}
+
+// Running init again starts from the current settings: a printer in the
+// config keeps its address and code, and is not asked for them.
+func TestRunningAgainStartsFromTheCurrentSettings(t *testing.T) {
+	f := newFake()
+	f.cfg.Printers = []config.Printer{{Serial: serial, PrinterID: "p1", Name: "Bench", IP: "192.168.1.99", AccessCode: accessCode, CertSHA256: certA}}
+	ch := "pre-release"
+	f.cfg.Channel = ch
+	w := open(t, f, 100, 50)
+	w.press("2")
+	w.has("Bench P1S 192.168.1.99")
+	w.press("enter")
+	if w.m.prompt != nil {
+		t.Fatalf("asked again: %s", w.m.prompt.label)
+	}
+	w.has("Certificate trusted", "Access code accepted")
+	w.press("esc", "5")
+	w.has("Channel pre-release")
+}
+
+func serviceManaged() control.Service {
+	return control.Service{Manager: service.Systemd, Unit: "layerdeck.service", State: service.Managed, Path: "/home/me/.config/systemd/user/layerdeck.service", Running: true}
+}
+
+func TestFailedIsABadCheck(t *testing.T) {
+	if Failed([]Check{{Level: style.Warn}}) || !Failed([]Check{{Level: style.Good}, {Level: style.Bad}}) {
+		t.Error("Failed")
+	}
+}

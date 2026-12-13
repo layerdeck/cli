@@ -1,0 +1,326 @@
+package setup
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/layerdeck/cli/internal/config"
+	"github.com/layerdeck/cli/internal/control"
+	"github.com/layerdeck/cli/internal/daemon"
+	"github.com/layerdeck/cli/internal/listen"
+	"github.com/layerdeck/cli/internal/status"
+	"github.com/layerdeck/cli/internal/style"
+	"github.com/layerdeck/cli/internal/watcher"
+)
+
+// How long Apply waits for each thing it checks, and how often it looks.
+type Waits struct {
+	Daemon, Printers, Test time.Duration
+	Every                  time.Duration
+}
+
+// DefaultWaits are a person's: a Test is pressed by hand.
+var DefaultWaits = Waits{Daemon: 20 * time.Second, Printers: 45 * time.Second, Test: 3 * time.Minute, Every: 500 * time.Millisecond}
+
+// ApplyStep is one step of the apply list: its name, what it does in a
+// few words, and the step.
+type ApplyStep struct {
+	Name, Doing string
+	Run         func(ctx context.Context) []Check
+}
+
+// chosen is the printers to set up: chosen, driven by this client, with
+// an address.
+func (st State) chosen() []Printer {
+	if st.Skip[StepPrinters] {
+		return nil
+	}
+	var out []Printer
+	for _, p := range st.Printers.Rows {
+		if p.Chosen && p.Supported && p.Address != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// Steps is the apply list for st: write the config, install the unit,
+// start the daemon, connect each printer, answer a Test. A step that
+// fails says its fix and the next ones still run, each saying what it
+// could not check.
+func Steps(d Deps, st State, w Waits) []ApplyStep {
+	d.defaults()
+	running := false
+	installed := false
+	return []ApplyStep{
+		{Name: "Config", Doing: "Writing the config…", Run: func(ctx context.Context) []Check { return []Check{writeConfig(d, st)} }},
+		{Name: "Service", Doing: "Installing the service…", Run: func(ctx context.Context) []Check {
+			c := installService(ctx, d, st)
+			installed = c.Level == style.Good
+			return []Check{c}
+		}},
+		{Name: "Daemon", Doing: "Waiting for the daemon to answer…", Run: func(ctx context.Context) []Check {
+			c := startDaemon(ctx, d, st, w, installed)
+			running = c.Level == style.Good
+			return []Check{c}
+		}},
+		{Name: "Printers", Doing: "Waiting for each printer to connect…", Run: func(ctx context.Context) []Check { return connectPrinters(ctx, d, st, w, running) }},
+		{Name: "Test", Doing: "Waiting for a Test from the website…", Run: func(ctx context.Context) []Check { return []Check{answerTest(ctx, d, st, w, running)} }},
+	}
+}
+
+// change is the config change st makes: each chosen printer's entry,
+// auto-update and the channel.
+func (st State) change(c *config.Config) bool {
+	before, _ := json.Marshal(*c)
+	if !st.Skip[StepUpdates] {
+		auto := st.Updates.Auto
+		c.AutoUpdate = &auto
+		if st.Updates.Channel != "stable" || c.Channel != "" {
+			c.Channel = st.Updates.Channel
+		}
+	}
+	for _, p := range st.chosen() {
+		i := slices.IndexFunc(c.Printers, func(e config.Printer) bool { return sameSerial(e.Serial, p.Serial) })
+		if i < 0 {
+			c.Printers = append(c.Printers, config.Printer{Serial: p.Serial})
+			i = len(c.Printers) - 1
+		}
+		e := &c.Printers[i]
+		if p.PrinterID != "" {
+			e.PrinterID = p.PrinterID
+		}
+		if p.Name != "" {
+			e.Name = p.Name
+		}
+		e.IP = p.Address
+		switch {
+		case p.Code != "":
+			e.AccessCode, e.AccessCodeFile = p.Code, ""
+		case p.CodeFile != "":
+			e.AccessCode, e.AccessCodeFile = "", p.CodeFile
+		}
+		if p.NewPin != "" {
+			e.CertSHA256 = p.NewPin
+		}
+		if p.NewFTPSPin != "" {
+			e.FTPSCertSHA256 = p.NewFTPSPin
+		}
+		e.Enabled = nil
+	}
+	after, _ := json.Marshal(*c)
+	return !bytes.Equal(before, after)
+}
+
+// Lines is what to put in a config that cannot be written, by hand: never
+// an access code, only where it goes.
+func (st State) Lines() []string {
+	var out []string
+	if !st.Skip[StepUpdates] {
+		out = append(out, config.Line("auto_update", st.Updates.Auto)+",", config.Line("channel", st.Updates.Channel)+",")
+	}
+	for _, p := range st.chosen() {
+		parts := []string{config.Line("serial", p.Serial), config.Line("ip", p.Address)}
+		if p.PrinterID != "" {
+			parts = append(parts, config.Line("printer_id", p.PrinterID))
+		}
+		if p.NewPin != "" {
+			parts = append(parts, config.Line("cert_sha256", p.NewPin))
+		}
+		if p.NewFTPSPin != "" {
+			parts = append(parts, config.Line("ftps_cert_sha256", p.NewFTPSPin))
+		}
+		switch {
+		case p.CodeFile != "":
+			parts = append(parts, config.Line("access_code_file", p.CodeFile))
+		case p.Code != "":
+			parts = append(parts, `"access_code": "<the code on its screen>"`)
+		}
+		out = append(out, "in \"printers\": {"+strings.Join(parts, ", ")+"}")
+	}
+	return out
+}
+
+func writeConfig(d Deps, st State) Check {
+	const name = "Config"
+	if st.CfgErr != nil {
+		return Check{Name: name, Level: style.Bad, Detail: "The config cannot be read: " + st.CfgErr.Error() + ".",
+			Fix: "Fix it or move it aside, then run: " + d.Command("init")}
+	}
+	err := d.Update(func(c *config.Config) (bool, error) { return st.change(c), nil })
+	var ro *config.ReadOnlyError
+	switch {
+	case errors.As(err, &ro):
+		lines := st.Lines()
+		if len(lines) == 0 {
+			return Check{Name: name, Level: style.Good, Detail: "read-only, and nothing in it needs to change"}
+		}
+		return Check{Name: name, Level: style.Warn, Detail: "Nothing was written: " + err.Error() + ".",
+			Fix: "Put these lines in it, where it is managed:", Lines: lines}
+	case err != nil:
+		return Check{Name: name, Level: style.Bad, Detail: "Could not write the config: " + err.Error() + ".",
+			Fix: "Fix what it names, then run: " + d.Command("init")}
+	}
+	return Check{Name: name, Level: style.Good, Detail: "saved"}
+}
+
+func installService(ctx context.Context, d Deps, st State) Check {
+	const name = "Service"
+	switch {
+	case st.Skip[StepBackground] || !st.Background.Install:
+		return Check{Name: name, Level: style.Info, Detail: "skipped. Install it later with: " + d.Command("service", "install")}
+	case d.Install == nil:
+		return Check{Name: name, Level: style.Warn, Detail: "No service manager here, so nothing starts the daemon at login.",
+			Fix: "Start it under your own supervisor with: " + d.Command("run")}
+	}
+	out, err := d.Install(ctx, st.Background.Linger)
+	lines := nonEmpty(out)
+	if err != nil {
+		return Check{Name: name, Level: style.Bad, Detail: "Could not install it: " + err.Error(), Lines: lines}
+	}
+	return Check{Name: name, Level: style.Good, Detail: "installed and started", Lines: lines}
+}
+
+func nonEmpty(text string) []string {
+	var out []string
+	for _, l := range strings.Split(text, "\n") {
+		if l = strings.TrimRight(l, " \r"); strings.TrimSpace(l) != "" {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// poll calls look every w.Every until it says done or for passes.
+func poll(ctx context.Context, d Deps, wait, every time.Duration, look func() bool) bool {
+	deadline := d.Now().Add(wait)
+	for {
+		if look() {
+			return true
+		}
+		if !d.Now().Before(deadline) || d.Sleep(ctx, every) != nil {
+			return false
+		}
+	}
+}
+
+func startDaemon(ctx context.Context, d Deps, st State, w Waits, installed bool) Check {
+	const name = "Daemon"
+	var last error
+	up := func() bool {
+		_, last = d.Daemon(ctx)
+		return last == nil
+	}
+	if installed {
+		if poll(ctx, d, w.Daemon, w.Every, up) {
+			return Check{Name: name, Level: style.Good, Detail: "running"}
+		}
+		return Check{Name: name, Level: style.Bad, Detail: fmt.Sprintf("The service was started, but the daemon does not answer (%v).", last),
+			Fix: "See what it says with: " + d.Command("status")}
+	}
+	if !up() {
+		if errors.Is(last, control.ErrNoDaemon) {
+			return Check{Name: name, Level: style.Warn, Detail: "not running, so nothing follows the printers yet.",
+				Fix: "Start it with: " + d.Command("service", "install") + " (or run it yourself: " + d.Command("run") + ")"}
+		}
+		return Check{Name: name, Level: style.Bad, Detail: fmt.Sprintf("It does not answer (%v).", last), Fix: "See what it says with: " + d.Command("status")}
+	}
+	if err := d.Reload(ctx); err != nil {
+		return Check{Name: name, Level: style.Good, Detail: fmt.Sprintf("running; it reads the new settings within a few seconds (%v)", err)}
+	}
+	return Check{Name: name, Level: style.Good, Detail: "running; it read the new settings"}
+}
+
+// fails are the watcher states only a person can fix.
+var fails = []string{watcher.StateNoAddress, watcher.StateNoAccessCode, watcher.StateNotTrusted, watcher.StateCertificateChanged,
+	watcher.StateAccessRefused, watcher.StateCAFile, watcher.StateWrongPrinter, watcher.StateArchived}
+
+func connectPrinters(ctx context.Context, d Deps, st State, w Waits, running bool) []Check {
+	chosen := st.chosen()
+	if len(chosen) == 0 {
+		return []Check{{Name: "Printers", Level: style.Info, Detail: "none chosen"}}
+	}
+	if !running {
+		return []Check{{Name: "Printers", Level: style.Info, Detail: "not checked: the daemon is not running"}}
+	}
+	parts := map[string]control.Part{}
+	settled := func() bool {
+		s, err := d.Daemon(ctx)
+		if err != nil {
+			return false
+		}
+		for _, p := range s.Printers {
+			parts[strings.ToUpper(status.PrinterName(p.Name))] = p
+		}
+		for _, p := range chosen {
+			part, ok := parts[strings.ToUpper(p.Serial)]
+			if !ok || (part.State != watcher.StateConnected && !slices.Contains(fails, part.State)) {
+				return false
+			}
+		}
+		return true
+	}
+	poll(ctx, d, w.Printers, w.Every, settled)
+	var out []Check
+	for _, p := range chosen {
+		part, ok := parts[strings.ToUpper(p.Serial)]
+		c := Check{Name: p.Label()}
+		switch {
+		case !ok:
+			c.Level, c.Detail = style.Warn, "the daemon does not follow it yet."
+			c.Fix = "It picks it up from your account within 5 minutes; see it with: " + d.Command("status")
+		case part.State == watcher.StateConnected:
+			c.Level, c.Detail = style.Good, "connected"
+		case slices.Contains(fails, part.State):
+			c.Level, c.Detail = style.Bad, status.Words(part.State)+": "+part.Detail
+		default:
+			c.Level, c.Detail = style.Warn, "still "+status.Words(part.State)
+			if part.Detail != "" {
+				c.Detail += ": " + part.Detail
+			}
+			c.Fix = "It keeps trying; see it with: " + d.Command("status")
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// TestPage is where the website's Test button is.
+func (st State) TestPage() string { return st.sitePage("/workshop/scripts", "Scripts") }
+
+func answerTest(ctx context.Context, d Deps, st State, w Waits, running bool) Check {
+	const name = "Test"
+	press := "Press Test on " + st.TestPage() + "; the Overview of " + d.Command() + " shows when it was last answered."
+	switch {
+	case w.Test <= 0:
+		return Check{Name: name, Level: style.Info, Detail: "skipped. " + press}
+	case !running:
+		return Check{Name: name, Level: style.Info, Detail: "not checked: the daemon is not running. " + press}
+	}
+	s, _ := d.Daemon(ctx)
+	before := s.Listener.LastTest
+	var l control.Part
+	answered := poll(ctx, d, w.Test, w.Every, func() bool {
+		s, err := d.Daemon(ctx)
+		l = s.Listener
+		return err == nil && l.LastTest != "" && l.LastTest != before
+	})
+	switch {
+	case answered:
+		return Check{Name: name, Level: style.Good, Detail: "answered"}
+	case ctx.Err() != nil:
+		return Check{Name: name, Level: style.Info, Detail: "skipped. " + press}
+	case l.State == daemon.StateStarting || l.State == listen.StateConnecting:
+		return Check{Name: name, Level: style.Warn, Detail: "the daemon is still connecting to the website.", Fix: press}
+	case l.State != listen.StateConnected && l.State != "":
+		return Check{Name: name, Level: style.Bad, Detail: "The daemon is not connected to the website: " + strings.TrimSpace(status.Words(l.State)+" "+l.Detail),
+			Fix: "Once it connects, " + press}
+	}
+	return Check{Name: name, Level: style.Warn, Detail: fmt.Sprintf("No Test came within %s.", w.Test.Round(time.Second)), Fix: press}
+}

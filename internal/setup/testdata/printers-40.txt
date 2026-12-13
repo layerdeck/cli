@@ -1,0 +1,44 @@
+Layerdeck setup 2.0.0-test
+ 1 Account [7m [m[7m2 Printers[m[7m [m 3 Background 
+ 4 Slicer  5 Updates  6 Apply 
+
+Printers
+Choose the printers this computer
+follows. Enter sets one up.
+[7m▸ [x] Bench                             [m
+[7m  P1S · at 192.168.1.50 · heard         [m
+  [x] Office
+  A1 · at 192.168.1.51 · not heard
+  [ ] Prusa
+  MK4 · not supported yet (prusa)
+  [ ] Garage
+  X1C · at 192.168.1.70 · heard · not on
+  your account
+
+Enter checks it: its ports, its
+certificate and its access code.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+enter set up · space choose · a address
+l look again · n next · s skip
+1-6 step · q quit

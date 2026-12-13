@@ -1,0 +1,44 @@
+Layerdeck setup 2.0.0-test
+[7m [m[7m1 Account[m[7m [m 2 Printers  3 Background  4 Slicer  5 Updates  6 Apply 
+
+Server and account
+○ Server      api.layerdeck.net
+● Account     The server rejected this computer's token (revoked?).
+
+Enter links it again: you approve a code on the website.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+enter link · e other server · s skip · 1-6 step · q quit
