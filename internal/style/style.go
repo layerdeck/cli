@@ -40,6 +40,10 @@ func For(w io.Writer, getenv func(string) string) Style {
 // IsTerminal is whether the output is a terminal, so the dressed layout.
 func (s Style) IsTerminal() bool { return s.terminal }
 
+// HasColor is whether the output takes colour: a terminal, with no
+// NO_COLOR and a TERM that is not dumb.
+func (s Style) HasColor() bool { return s.color }
+
 // Level is how a line came out; it picks its symbol and colour.
 type Level int
 

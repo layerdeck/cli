@@ -11,6 +11,9 @@ func TestAPipeIsPlainAndNoColorKeepsTheLayout(t *testing.T) {
 	if s := For(&bytes.Buffer{}, func(string) string { return "" }); s.IsTerminal() || s.Green("x") != "x" {
 		t.Errorf("a buffer got %+v", s)
 	}
+	if Terminal(false).HasColor() || !Terminal(true).HasColor() || Plain.HasColor() {
+		t.Error("HasColor does not follow the style")
+	}
 	if got := Terminal(false).Red("x"); got != "x" {
 		t.Errorf("no colour: %q", got)
 	}
