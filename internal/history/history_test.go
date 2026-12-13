@@ -1,6 +1,7 @@
 package history
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"runtime"
@@ -136,5 +137,52 @@ func TestABadLineIsSkippedAndClearRemovesAll(t *testing.T) {
 	}
 	if got, err := Read(); err != nil || len(got) != 0 {
 		t.Errorf("after Clear: %v, %v", got, err)
+	}
+}
+
+// A line past maxLine, with no end, is dropped like a bad one: the
+// history is still read, and the next write leaves it out.
+func TestAnOverlongLineIsDropped(t *testing.T) {
+	fresh(t)
+	if err := Append(Entry{Title: "before"}); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(Path(), os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(strings.Repeat("x", maxLine+10)); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Read(); err != nil || len(got) != 1 || got[0].Title != "before" {
+		t.Fatalf("Read: %v, %v", got, err)
+	}
+	if err := Append(Entry{Title: "after"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Read()
+	if err != nil || len(got) != 2 || got[0].Title != "after" || got[1].Title != "before" {
+		t.Fatalf("Read after: %v, %v", got, err)
+	}
+	if raw, _ := os.ReadFile(Path()); strings.Contains(string(raw), "xxx") {
+		t.Errorf("the overlong line was written back")
+	}
+}
+
+// AppendIf adds the entry only when current says, under the history's
+// lock, that it still belongs to this account; a Clear before it wins.
+func TestAppendIfSkipsAnotherAccountsEntry(t *testing.T) {
+	fresh(t)
+	if err := AppendIf(Entry{Title: "old"}, func() bool { return false }); !errors.Is(err, ErrOtherAccount) {
+		t.Errorf("AppendIf: %v", err)
+	}
+	if err := AppendIf(Entry{Title: "kept"}, func() bool { return true }); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Read(); err != nil || len(got) != 1 || got[0].Title != "kept" {
+		t.Errorf("Read: %v, %v", got, err)
 	}
 }

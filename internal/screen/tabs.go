@@ -13,6 +13,7 @@ import (
 	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/history"
+	"github.com/layerdeck/cli/internal/outbox"
 	"github.com/layerdeck/cli/internal/service"
 	"github.com/layerdeck/cli/internal/status"
 	"github.com/layerdeck/cli/internal/style"
@@ -338,7 +339,8 @@ func siteURL(c config.Config) string {
 }
 
 // result is a history entry's result: a printer's job result, or for a
-// print from the slicer whether it was sent, waits or was refused.
+// print from the slicer whether it was sent, waits or was refused. An
+// item that left the outbox was sent unless the outbox noted it unsent.
 func (m Model) result(e history.Entry) (style.Level, string) {
 	if e.From == history.FromSlicer {
 		for _, it := range m.data.box {
@@ -348,6 +350,13 @@ func (m Model) result(e history.Entry) (style.Level, string) {
 				}
 				return style.Warn, "waiting"
 			}
+		}
+		switch m.data.notSent[e.Outbox] {
+		case "":
+		case outbox.NotSentRefused:
+			return style.Bad, "refused"
+		default:
+			return style.Bad, "not sent"
 		}
 		return style.Good, "sent"
 	}

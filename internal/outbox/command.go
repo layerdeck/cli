@@ -85,6 +85,7 @@ func Command(ctx context.Context, args []string, s *Store, server, token string,
 			}
 		}
 		deleted := 0
+		var gone []string
 		for _, f := range files {
 			err := removeFile(f)
 			if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -93,6 +94,10 @@ func Command(ctx context.Context, args []string, s *Store, server, token string,
 				continue
 			}
 			deleted++ // a file already gone is as good as deleted
+			gone = append(gone, filepath.Base(f))
+		}
+		if args[1] == "--other-servers" {
+			s.noteNotSent(gone, NotSentCleared) // a refused item is noted already
 		}
 		if deleted < len(files) {
 			fmt.Fprintf(stdout, "deleted %d of %s\n", deleted, plural(len(files), "item"))

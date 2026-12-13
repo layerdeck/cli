@@ -42,6 +42,7 @@ type fake struct {
 	readOnly string
 	hist     []history.Entry
 	box      []Item
+	notSent  map[string]string
 	reloads  int
 	pokes    int
 	flushes  int
@@ -129,6 +130,7 @@ func (f *fake) deps() Deps {
 		},
 		History: func() ([]history.Entry, error) { return f.hist, nil },
 		Outbox:  func() []Item { return f.box },
+		NotSent: func() map[string]string { return f.notSent },
 		Requeue: func(name string) error {
 			f.requeued = append(f.requeued, name)
 			return nil
@@ -630,5 +632,22 @@ func TestPrinterTextIsShownSafely(t *testing.T) {
 		if !strings.Contains(got, "x[2J]52;c;eA==y") {
 			t.Errorf("the text is not shown:\n%s", got)
 		}
+	}
+}
+
+// A print the server refused shows as refused after its refused copy is
+// deleted, and one cleared while it waited as not sent; never as sent.
+func TestARefusedPrintIsNeverShownAsSent(t *testing.T) {
+	f := newFake()
+	f.box = nil
+	f.hist = append(f.hist, history.Entry{At: stamp(now.Add(-30 * time.Hour)), From: history.FromSlicer, Title: "cleared one",
+		Printer: "Bambu Lab P1S", Grams: gp(5), Outbox: "0002-print-bb.json"})
+	f.notSent = map[string]string{"0001-print-aa.json": "refused", "0002-print-bb.json": "cleared"}
+	s := open(t, f, 100, 30)
+	s.press("3")
+	got := s.text()
+	if strings.Contains(got, "yesterday sent") || !strings.Contains(got, "cable clips plate 1 Bambu Lab P1S yesterday refused") ||
+		!strings.Contains(got, "cleared one Bambu Lab P1S yesterday not sent") {
+		t.Errorf("history:\n%s", got)
 	}
 }

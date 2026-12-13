@@ -251,7 +251,7 @@ func TestASliceIsSavedPostedWithTheTokenAndRemoved(t *testing.T) {
 	}
 	h := entries[0]
 	if h.From != history.FromSlicer || h.Printer != "Bambu Lab P2S" || h.Title == "" || h.Grams == nil || *h.Grams <= 0 ||
-		!strings.HasSuffix(h.Outbox, ".json") || h.Result != "" {
+		!strings.HasSuffix(h.Outbox, ".json") || h.Result != "" || h.Server != srv.url {
 		t.Errorf("history entry %+v", h)
 	}
 }
@@ -1480,7 +1480,7 @@ func TestNoDaemonIsNotLogged(t *testing.T) {
 func TestTheHistoryGetsTheSlicersTextMadeSafe(t *testing.T) {
 	newHookEnv(t, nil)
 	body := Body{ProjectName: "box\x1b[2J", PlateName: "plate\x1b]52;c;eA==\x07 1", PrinterModel: "P1S\u202e", GCodeHash: strings.Repeat("a", 64)}
-	remember(body, label(body), "/outbox/0001-print-aa.json")
+	remember(body, label(body), "/outbox/0001-print-aa.json", config.DefaultServer)
 	entries, err := history.Read()
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("history: %+v, %v", entries, err)

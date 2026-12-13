@@ -8,7 +8,6 @@
 package history
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -32,7 +31,8 @@ const (
 	// lockWait bounds the wait for another writer, which holds the lock
 	// for milliseconds.
 	lockWait = 2 * time.Second
-	// maxLine bounds one line read back: an entry is a few hundred bytes.
+	// maxLine bounds one line read back: an entry is a few hundred bytes,
+	// so a longer line is dropped.
 	maxLine = 64 << 10
 )
 
@@ -46,7 +46,8 @@ const (
 // a printer's job result (completed, failed, cancelled) and "" for a
 // print from the slicer, which has not run yet. Outbox is a slicer
 // print's outbox item (its file name): while that file waits in the
-// outbox, the print is still waiting to be sent.
+// outbox, the print is still waiting to be sent. Server is the server
+// the entry was recorded for, when the writer knows it.
 type Entry struct {
 	At      string   `json:"at"`
 	From    string   `json:"from"`
@@ -55,6 +56,7 @@ type Entry struct {
 	Result  string   `json:"result,omitempty"`
 	Grams   *float64 `json:"grams,omitempty"`
 	Outbox  string   `json:"outbox,omitempty"`
+	Server  string   `json:"server,omitempty"`
 }
 
 // Path is the history in the state folder.
@@ -64,11 +66,22 @@ func lock() (*fsx.Lock, error) {
 	return fsx.TryLock(filepath.Join(state.Dir(), lockName), lockWait)
 }
 
+// ErrOtherAccount is AppendIf's answer for an entry that no longer
+// belongs to the account the history is kept for.
+var ErrOtherAccount = errors.New("the entry belongs to another account")
+
 // Append adds e, stamped now when At is empty, under the history's lock,
 // so two writers never lose each other's entry. Under MaxEntries the line
 // is added at the end; at the limit (or after a bad line) the file is
 // replaced atomically without the oldest entries.
-func Append(e Entry) error {
+func Append(e Entry) error { return AppendIf(e, nil) }
+
+// AppendIf is Append when current, asked under the history's lock, says e
+// still belongs to this computer's account (nil is always). A server
+// change and an unlink change the config before they Clear under the same
+// lock, so an entry of the old account is either refused here or added
+// before the Clear removes it. It is ErrOtherAccount when refused.
+func AppendIf(e Entry, current func() bool) error {
 	if e.At == "" {
 		e.At = time.Now().UTC().Format(time.RFC3339)
 	}
@@ -81,6 +94,9 @@ func Append(e Entry) error {
 		return err
 	}
 	defer func() { _ = l.Unlock() }()
+	if current != nil && !current() {
+		return ErrOtherAccount
+	}
 	lines, whole, err := readLines()
 	if err != nil {
 		return err
@@ -133,17 +149,20 @@ func readLines() (lines [][]byte, whole bool, err error) {
 		return nil, false, err
 	}
 	whole = len(raw) == 0 || raw[len(raw)-1] == '\n'
-	in := bufio.NewScanner(bytes.NewReader(raw))
-	in.Buffer(make([]byte, 0, 4096), maxLine)
-	for in.Scan() {
+	for rest := raw; len(rest) > 0; {
+		var line []byte
+		line, rest, _ = bytes.Cut(rest, []byte{'\n'})
+		line = bytes.TrimSuffix(line, []byte{'\r'})
 		var e Entry
-		if json.Unmarshal(in.Bytes(), &e) != nil {
-			whole = false // a line another version wrote badly is dropped, not fatal
+		// A line another version wrote badly, or one far too long for an
+		// entry, is dropped, not fatal.
+		if len(line) > maxLine || json.Unmarshal(line, &e) != nil {
+			whole = false
 			continue
 		}
-		lines = append(lines, bytes.Clone(in.Bytes()))
+		lines = append(lines, line)
 	}
-	return lines, whole, in.Err()
+	return lines, whole, nil
 }
 
 // Read is the history, newest first.

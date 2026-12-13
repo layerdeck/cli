@@ -176,3 +176,23 @@ func TestUnlinkWithNoTokenStillClears(t *testing.T) {
 	}
 	assertCleared(t)
 }
+
+// A job end the daemon records after an unlink or a server change, for
+// the old account, is not added to the cleared history.
+func TestAnOldAccountsJobEndIsNotRecorded(t *testing.T) {
+	linkedState(t, "https://api.example", config.Config{Token: "tok-1"})
+	if err := history.Clear(); err != nil {
+		t.Fatal(err)
+	}
+	recordJob(history.Entry{From: history.FromPrinter, Title: "kept", Server: "https://API.example/"})
+	recordJob(history.Entry{From: history.FromPrinter, Title: "other server", Server: "https://old.example"})
+	recordJob(history.Entry{From: history.FromPrinter, Title: "no server"})
+	if err := config.Update(func(c *config.Config) (bool, error) { c.Token = ""; return true, nil }); err != nil {
+		t.Fatal(err)
+	}
+	recordJob(history.Entry{From: history.FromPrinter, Title: "after the unlink", Server: "https://api.example"})
+	got, err := history.Read()
+	if err != nil || len(got) != 1 || got[0].Title != "kept" {
+		t.Errorf("history %+v, %v", got, err)
+	}
+}

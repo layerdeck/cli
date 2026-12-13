@@ -325,6 +325,9 @@ func (s *Store) reject(path string, item *Item, status int, resp map[string]any)
 	if err != nil {
 		return fmt.Errorf("cannot move %s to %s: %w", filepath.Base(path), folder, err)
 	}
+	if item != nil {
+		s.noteNotSent([]string{filepath.Base(path)}, NotSentRefused)
+	}
 	kept := listJSON(folder)
 	if extra := len(kept) - s.MaxRejected; extra > 0 {
 		sort.Strings(kept)

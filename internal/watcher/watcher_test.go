@@ -1206,7 +1206,7 @@ func TestAJobsEndIsRecordedInTheHistory(t *testing.T) {
 	eventually(t, "the end recorded", func() bool { return len(recorded()) > 0 })
 	h := recorded()
 	if len(h) != 1 || h[0].Title != "benchy" || h[0].Printer != "Bench" || h[0].Result != "completed" ||
-		h[0].From != history.FromPrinter || h[0].At == "" {
+		h[0].From != history.FromPrinter || h[0].At == "" || h[0].Server == "" {
 		t.Errorf("recorded %+v", h)
 	}
 }

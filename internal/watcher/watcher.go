@@ -862,7 +862,7 @@ var colourHex = regexp.MustCompile(`^[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$`)
 
 // record adds a job's end to the local history: its title, this
 // printer's name (else its serial) and its result, made safe for a
-// terminal.
+// terminal, and the server it was recorded for.
 func (w *Watcher) record(e JobEvent) {
 	if w.deps.Record == nil || e.State == "started" {
 		return
@@ -875,8 +875,9 @@ func (w *Watcher) record(e JobEvent) {
 	if name == "" {
 		name = w.printer.Serial
 	}
+	w.settings() // the server the event goes to: lastServer
 	w.deps.Record(history.Entry{At: e.EndedAt, From: history.FromPrinter, Title: termsafe.Text(title),
-		Printer: termsafe.Text(name), Result: termsafe.Text(e.State)})
+		Printer: termsafe.Text(name), Result: termsafe.Text(e.State), Server: w.lastServer})
 }
 
 func label(e JobEvent) string {

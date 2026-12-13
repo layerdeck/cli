@@ -78,9 +78,11 @@ type Deps struct {
 	// says what happened in a sentence.
 	Flush func(ctx context.Context) string
 	// History is the local history, newest first; Outbox the waiting and
-	// refused items.
+	// refused items; NotSent the items that left the outbox unsent, by
+	// file name, with why (outbox.Store.NotSent).
 	History func() ([]history.Entry, error)
 	Outbox  func() []Item
+	NotSent func() map[string]string
 	// Requeue puts a refused item back in the queue; ClearRejected deletes
 	// every refused item.
 	Requeue       func(name string) error
@@ -129,6 +131,7 @@ type data struct {
 	hist     []history.Entry
 	histErr  error
 	box      []Item
+	notSent  map[string]string
 }
 
 // New is the screen with deps, drawn with colour or without.
@@ -168,6 +171,9 @@ func (m Model) fetch(chained bool) tea.Cmd {
 		x.readOnly = d.ReadOnly()
 		x.hist, x.histErr = d.History()
 		x.box = d.Outbox()
+		if d.NotSent != nil {
+			x.notSent = d.NotSent()
+		}
 		return dataMsg{data: x, chained: chained}
 	}
 }

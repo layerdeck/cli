@@ -140,10 +140,16 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 	return 1
 }
 
-// recordJob adds a job a printer ended to the local history. A history
-// that cannot be written is logged and the job goes on to the server.
+// recordJob adds a job a printer ended to the local history, unless it
+// belongs to an account this computer left meanwhile (an unlink or a
+// server change cleared the history). A history that cannot be written
+// is logged and the job goes on to the server.
 func recordJob(e history.Entry) {
-	if err := history.Append(e); err != nil {
+	err := history.AppendIf(e, printhook.HistoryCurrent(e.Server, true))
+	switch {
+	case errors.Is(err, history.ErrOtherAccount):
+		logx.Infof("%s is not added to the local history: this computer is no longer linked to %s", e.Title, api.Shown(e.Server))
+	case err != nil:
 		logx.Warnf("the local history %s could not be written (%v); the status screen will not list %s; check that this user can write that folder",
 			history.Path(), err, e.Title)
 	}

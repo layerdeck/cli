@@ -516,20 +516,45 @@ func requestReason(err error, server string) string {
 }
 
 // remember adds the print to the local history, with its outbox item
-// (saved), which tells the status screen whether it still waits. A
-// history that cannot be written is logged: the print itself is saved.
-func remember(body Body, what, saved string) {
+// (saved), which tells the status screen whether it still waits, and the
+// server it was saved for. A history that cannot be written is logged:
+// the print itself is saved.
+func remember(body Body, what, saved, server string) {
 	var grams float64
 	for _, c := range body.Consumptions {
 		grams += c.EstimatedG
 	}
 	total := pyfmt.Round(grams, 2)
 	// The names come from the G-code, so they are made safe for a terminal.
-	err := history.Append(history.Entry{At: body.SlicedAt, From: history.FromSlicer, Title: termsafe.Text(what),
-		Printer: termsafe.Text(body.PrinterModel), Grams: &total, Outbox: filepath.Base(saved)})
-	if err != nil {
+	err := history.AppendIf(history.Entry{At: body.SlicedAt, From: history.FromSlicer, Title: termsafe.Text(what),
+		Printer: termsafe.Text(body.PrinterModel), Grams: &total, Outbox: filepath.Base(saved), Server: server},
+		HistoryCurrent(server, false))
+	switch {
+	case errors.Is(err, history.ErrOtherAccount):
+		logx.Infof("print %s is saved for %s, which this computer no longer uses, so the local history does not list it", what, server)
+	case err != nil:
 		logx.Warnf("print %s is saved, but the local history %s could not be written (%s); the status screen will not list it",
 			what, history.Path(), reason(err))
+	}
+}
+
+// HistoryCurrent is, for history.AppendIf, whether an entry recorded for
+// server still belongs to this computer's account, as the config says
+// now: the same server and, with linked, a token or a pending link. A
+// server change and an unlink change the config before they clear the
+// history, and an unlink removes the token and the pending link. A print
+// from the slicer is kept without a link: it is sent once there is one.
+func HistoryCurrent(server string, linked bool) func() bool {
+	return func() bool {
+		cfg, err := config.LoadReadOnly()
+		if err != nil || server == "" || !api.SameServer(cfg.ServerOrDefault(), server) {
+			return false
+		}
+		if !linked || cfg.PendingLink != nil {
+			return true
+		}
+		token, err := cfg.TokenValue()
+		return err == nil && token != ""
 	}
 }
 
@@ -595,7 +620,7 @@ func submit(ctx context.Context, client *api.Client, linker *link.Linker, cfg *c
 			what, store.Dir, bounded(err.Error()))
 		return nil
 	}
-	remember(sent, what, saved)
+	remember(sent, what, saved, server)
 	// 2. A running daemon sends it. No daemon is the usual case before
 	// `layerdeck run` and says nothing; a daemon that did not take the
 	// poke (too slow, another version, a pipe held by another user) is

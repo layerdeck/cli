@@ -16,6 +16,8 @@ func TestARefusedItemCanBeSentAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// It was tried before it was refused.
+	item.Attempts, item.LastError, item.LastAttemptAt = PreviewTries, "the print for this job is not recorded yet (404)", nowUTC()
 	lock, err := s.lockQueue(time.Time{})
 	if err != nil {
 		t.Fatal(err)
@@ -35,7 +37,8 @@ func TestARefusedItemCanBeSentAgain(t *testing.T) {
 		t.Fatalf("after Requeue: %d waiting, %d refused", s.Count(), len(s.RejectedFiles()))
 	}
 	back, err := ReadItem(s.Files()[0])
-	if err != nil || back.Rejected != nil || back.Key != "k" {
+	// It starts again: a plate image gets all its tries.
+	if err != nil || back.Rejected != nil || back.Key != "k" || back.Attempts != 0 || back.LastError != "" || back.LastAttemptAt != "" {
 		t.Errorf("requeued %+v, %v", back, err)
 	}
 	for _, bad := range []string{"../x.json", "missing.json", ""} {

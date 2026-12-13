@@ -78,6 +78,7 @@ func screenDeps(opts status.Options, store *outbox.Store) screen.Deps {
 		Flush:         func(ctx context.Context) string { return flushHere(ctx, store) },
 		History:       history.Read,
 		Outbox:        func() []screen.Item { return outboxItems(store) },
+		NotSent:       store.NotSent,
 		Requeue:       store.Requeue,
 		ClearRejected: store.ClearRejected,
 		Command:       hint.Command,

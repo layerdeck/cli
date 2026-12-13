@@ -1,6 +1,7 @@
 package outbox
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -700,5 +701,63 @@ func TestAnAttemptThatCannotBeNotedIsSaid(t *testing.T) {
 	r := s.Flush(context.Background(), FlushOptions{Server: srv.url, Token: "tok"})
 	if r.Waiting != 1 || !strings.Contains(log.String(), "could not note the attempt on saved print a (disk full)") {
 		t.Errorf("result %+v, log %q", r, log.String())
+	}
+}
+
+// An item the server refused stays known as not sent after its file is
+// deleted: by the cap on rejected/, by ClearRejected, or by a clear of
+// another server's items. One sent is never in that record, and one put
+// back in the queue leaves it.
+func TestARefusedItemIsKnownAfterItsFileIsGone(t *testing.T) {
+	answers := make([]answer, 4)
+	for i := range answers {
+		answers[i] = answer{status: 400, body: "{}"}
+	}
+	answers[3] = answer{status: 201, body: `{"id":"p1"}`}
+	srv := newServer(t, 0, answers...)
+	captureSaid(t)
+	s, _ := newStore(t)
+	s.MaxRejected = 1
+	var names []string
+	for _, k := range []string{"a", "b", "c", "d"} {
+		names = append(names, filepath.Base(s.put(t, "print", k, srv.url, "")))
+	}
+	other := filepath.Base(s.put(t, "print", "other", "https://old.example", ""))
+	s.Flush(context.Background(), FlushOptions{Server: srv.url, Token: "tok"})
+	want := map[string]string{names[0]: NotSentRefused, names[1]: NotSentRefused, names[2]: NotSentRefused}
+	if got := s.NotSent(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("after the flush %v, want %v", got, want)
+	}
+	if err := s.Requeue(names[2]); err != nil {
+		t.Fatal(err)
+	}
+	delete(want, names[2])
+	if _, err := s.ClearRejected(); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	if code := Command(context.Background(), []string{"clear", "--other-servers"}, s, srv.url, "tok", &out, &errOut); code != 0 {
+		t.Fatalf("clear: %d %s", code, errOut.String())
+	}
+	want[other] = NotSentCleared
+	if got := s.NotSent(); !reflect.DeepEqual(got, want) {
+		t.Errorf("after the clears %v, want %v", got, want)
+	}
+}
+
+// The record keeps the newest names only.
+func TestTheNotSentRecordIsCapped(t *testing.T) {
+	s, _ := newStore(t)
+	lock, err := s.lockQueue(time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range maxNotSent + 5 {
+		s.noteNotSent([]string{fmt.Sprintf("%019d-print-x.json", i)}, NotSentRefused)
+	}
+	_ = lock.Unlock()
+	got := s.NotSent()
+	if len(got) != maxNotSent || got[fmt.Sprintf("%019d-print-x.json", 4)] != "" || got[fmt.Sprintf("%019d-print-x.json", 5)] == "" {
+		t.Errorf("%d names kept", len(got))
 	}
 }
