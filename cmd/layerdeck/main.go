@@ -39,6 +39,7 @@ const usage = `layerdeck — Layerdeck's client in one file.
     layerdeck listen                      # the Test button and saved items, when no daemon runs
     layerdeck outbox [flush | clear --rejected | clear --other-servers]   # what waits to be sent
     layerdeck printers [--seconds N] [--json]   # printers here: LAN-only or cloud, bound or not
+    layerdeck ams [--serial SN] [--dry-run]     # sync a printer's AMS trays once; see ams --help
     layerdeck version [-v]                # also --version
 
 Every command takes --config FILE (default: config.v2.json in the config folder).
@@ -47,17 +48,17 @@ Every command takes --config FILE (default: config.v2.json in the config folder)
 // Commands of later phases. They are known names, so they are never taken
 // for a G-code path.
 var later = map[string]bool{
-	"ams": true, "update": true, "verify": true, "install": true,
+	"update": true, "verify": true, "install": true,
 	"init": true, "logs": true, "config": true,
 }
 
 // The later commands the Python bundle has today.
-var python = map[string]bool{"ams": true, "update": true, "verify": true, "install": true}
+var python = map[string]bool{"update": true, "verify": true, "install": true}
 
 // known is every first argument that names a command, never a G-code path.
 func known(name string) bool {
 	switch name {
-	case "help", "-h", "--help", "version", "--version", "link", "listen", "print", "outbox", "printers", "run", "status", "doctor", "service":
+	case "help", "-h", "--help", "version", "--version", "link", "listen", "print", "outbox", "printers", "run", "status", "doctor", "service", "ams":
 		return true
 	}
 	return later[name]
@@ -150,6 +151,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runPrinters(args[1:], stdout, stderr)
 	case command == "service":
 		return runService(context.Background(), args[1:], stdout, stderr)
+	case command == "ams":
+		return runAMS(args[1:], stdout, stderr)
 	}
 	// Any other first argument is a G-code path, or an option before one:
 	// the slicer's call.

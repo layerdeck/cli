@@ -815,20 +815,7 @@ func (w *Watcher) sync(ctx context.Context) error {
 	if now.Before(w.syncHold) || token == "" || !w.trays.Complete {
 		return nil
 	}
-	trays := make([]driver.Tray, len(w.trays.Trays))
-	for i, t := range w.trays.Trays {
-		t.Reloaded = w.emptied[t.Slot] && t.State != driver.TrayEmpty
-		trays[i] = t
-	}
-	body := map[string]any{
-		"complete":    w.trays.Complete,
-		"trays":       trays,
-		"bridge":      map[string]string{"instance": w.deps.Instance, "host": w.deps.Host},
-		"observed_at": utc(now),
-	}
-	if device := w.device(now); len(device) > 0 {
-		body["device"] = device
-	}
+	body := TrayBody(w.trays, w.emptied, w.deps.Instance, w.deps.Host, now, w.device(now))
 	_, answer, err := w.deps.Client.Do(ctx, http.MethodPost, server, "/v1/printers/"+w.printer.PrinterID+"/ams", body, token)
 	var he *api.HTTPError
 	switch {
