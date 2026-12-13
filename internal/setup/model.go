@@ -391,9 +391,7 @@ func (m Model) accountKey(key string) (tea.Model, tea.Cmd) {
 		}
 	case "enter":
 		switch {
-		case m.link != nil:
-			return m, m.claim()
-		case m.checking:
+		case m.link != nil, m.checking:
 			return m, nil
 		case a.Linked() || (a.Err != "" && a.TokenSet):
 			m.st.Skip[StepAccount] = false

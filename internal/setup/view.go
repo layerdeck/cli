@@ -81,7 +81,7 @@ func (m Model) keys() []tui.Key {
 	case StepAccount:
 		switch {
 		case m.link != nil:
-			return []tui.Key{{Keys: "esc", Help: "stop linking"}, {Keys: "enter", Help: "ask now"}, quit}
+			return []tui.Key{{Keys: "esc", Help: "stop linking"}, quit}
 		case m.st.Account.Linked() || (m.st.Account.Err != "" && m.st.Account.TokenSet):
 			ks = append(ks, tui.Key{Keys: "enter", Help: "next"}, tui.Key{Keys: "r", Help: "link again"})
 		default:

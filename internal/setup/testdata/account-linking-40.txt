@@ -40,5 +40,5 @@ Waiting for approval; asking every 5 s.
 
 
 
-esc stop linking · enter ask now
-q quit
+
+esc stop linking · q quit

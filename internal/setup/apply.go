@@ -58,6 +58,9 @@ func Steps(d Deps, st State, w Waits) []ApplyStep {
 	d.defaults()
 	running := false
 	installed := false
+	// A watcher's state from before this apply says nothing about the
+	// settings it writes.
+	start := d.Now().Truncate(time.Second)
 	return []ApplyStep{
 		{Name: "Config", Doing: "Writing the config…", Run: func(ctx context.Context) []Check { return []Check{writeConfig(d, st)} }},
 		{Name: "Service", Doing: "Installing the service…", Run: func(ctx context.Context) []Check {
@@ -70,7 +73,9 @@ func Steps(d Deps, st State, w Waits) []ApplyStep {
 			running = c.Level == style.Good
 			return []Check{c}
 		}},
-		{Name: "Printers", Doing: "Waiting for each printer to connect…", Run: func(ctx context.Context) []Check { return connectPrinters(ctx, d, st, w, running) }},
+		{Name: "Printers", Doing: "Waiting for each printer to connect…", Run: func(ctx context.Context) []Check {
+			return connectPrinters(ctx, d, st, w, running, start)
+		}},
 		{Name: "Test", Doing: "Waiting for a Test from the website…", Run: func(ctx context.Context) []Check { return []Check{answerTest(ctx, d, st, w, running)} }},
 	}
 }
@@ -219,6 +224,7 @@ func startDaemon(ctx context.Context, d Deps, st State, w Waits, installed bool)
 	}
 	if installed {
 		if poll(ctx, d, w.Daemon, w.Every, up) {
+			_ = d.Reload(ctx) // a unit managed elsewhere may not have restarted
 			return Check{Name: name, Level: style.Good, Detail: "running"}
 		}
 		return Check{Name: name, Level: style.Bad, Detail: fmt.Sprintf("The service was started, but the daemon does not answer (%v).", last),
@@ -241,7 +247,13 @@ func startDaemon(ctx context.Context, d Deps, st State, w Waits, installed bool)
 var fails = []string{watcher.StateNoAddress, watcher.StateNoAccessCode, watcher.StateNotTrusted, watcher.StateCertificateChanged,
 	watcher.StateAccessRefused, watcher.StateCAFile, watcher.StateWrongPrinter, watcher.StateArchived}
 
-func connectPrinters(ctx context.Context, d Deps, st State, w Waits, running bool) []Check {
+// stale says whether a part's state began before the apply did.
+func stale(p control.Part, start time.Time) bool {
+	since, err := time.Parse(time.RFC3339, p.Since)
+	return err == nil && since.Before(start)
+}
+
+func connectPrinters(ctx context.Context, d Deps, st State, w Waits, running bool, start time.Time) []Check {
 	chosen := st.chosen()
 	if len(chosen) == 0 {
 		return []Check{{Name: "Printers", Level: style.Info, Detail: "none chosen"}}
@@ -260,7 +272,8 @@ func connectPrinters(ctx context.Context, d Deps, st State, w Waits, running boo
 		}
 		for _, p := range chosen {
 			part, ok := parts[strings.ToUpper(p.Serial)]
-			if !ok || (part.State != watcher.StateConnected && !slices.Contains(fails, part.State)) {
+			failed := slices.Contains(fails, part.State) && !stale(part, start)
+			if !ok || (part.State != watcher.StateConnected && !failed) {
 				return false
 			}
 		}

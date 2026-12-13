@@ -15,6 +15,7 @@ import (
 	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/service"
 	"github.com/layerdeck/cli/internal/style"
+	"github.com/layerdeck/cli/internal/watcher"
 )
 
 var update = flag.Bool("update", false, "rewrite the wizard snapshots in testdata")
@@ -413,4 +414,29 @@ func TestFailedIsABadCheck(t *testing.T) {
 	if Failed([]Check{{Level: style.Warn}}) || !Failed([]Check{{Level: style.Good}, {Level: style.Bad}}) {
 		t.Error("Failed")
 	}
+}
+
+// A watcher's failure from before the apply is not its result: init
+// waits for the daemon to take the new settings.
+func TestApplyWaitsOutAStaleWatcherState(t *testing.T) {
+	f := newFake()
+	f.daemon = &control.Status{Daemon: control.Running, Listener: control.Part{State: "connected"},
+		Printers: []control.Part{{Name: "printer/" + serial, State: watcher.StateNoAddress, Since: t0.Add(-time.Hour).Format(time.RFC3339)}}}
+	calls := 0
+	f.onStatus = func(st *control.Status) {
+		if calls++; calls == 4 {
+			st.Printers[0] = control.Part{Name: "printer/" + serial, State: watcher.StateConnected, Since: t0.Add(time.Second).Format(time.RFC3339)}
+		}
+	}
+	w := open(t, f, 100, 60)
+	w.press("2", "enter", accessCode, "enter", "y", "esc", "down", "space", "3", "s", "6", "enter")
+	w.has("Bench connected")
+	// A failure that comes after the apply started is its result.
+	f = newFake()
+	f.daemon = &control.Status{Daemon: control.Running, Listener: control.Part{State: "connected"},
+		Printers: []control.Part{{Name: "printer/" + serial, State: watcher.StateAccessRefused, Detail: "the printer refused the LAN access code",
+			Since: t0.Add(time.Second).Format(time.RFC3339)}}}
+	w = open(t, f, 100, 60)
+	w.press("2", "enter", accessCode, "enter", "y", "esc", "down", "space", "3", "s", "6", "enter")
+	w.has("Bench access refused: the printer refused the LAN access code", "Done, with a step that failed")
 }

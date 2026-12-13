@@ -101,7 +101,8 @@ type fake struct {
 	noManager  bool
 	installErr error
 	daemon     *control.Status
-	tests      int // daemon status calls before LastTest changes
+	tests      int                      // daemon status calls before LastTest changes
+	onStatus   func(st *control.Status) // changes the daemon's status at each call
 	slicers    []Slicer
 	now        time.Time
 	ran        [][]string
@@ -230,6 +231,9 @@ func (f *fake) deps() Deps {
 			defer f.mu.Unlock()
 			if f.daemon == nil {
 				return control.Status{}, fmt.Errorf("dial: %w", control.ErrNoDaemon)
+			}
+			if f.onStatus != nil {
+				f.onStatus(f.daemon)
 			}
 			st := *f.daemon
 			if f.tests > 0 {
