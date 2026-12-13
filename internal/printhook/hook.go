@@ -320,10 +320,27 @@ func runLink(ctx context.Context, linker *link.Linker, cfg *config.Config, stder
 		return 1
 	}
 	fmt.Fprintln(stderr, "linked")
+	tellDaemon()
 	return 0
 }
 
+// tellDaemon asks a running daemon to read the config now, so it uses the
+// new token at once rather than at its next look. With no daemon it does
+// nothing.
+func tellDaemon() {
+	if err := control.Reload(context.Background(), netx.Dial(), control.Path(), control.PokeTimeout); err == nil {
+		logx.Infof("told the running daemon to use the new link")
+	}
+}
+
 func runListen(client *api.Client, store *outbox.Store, stderr io.Writer) int {
+	// A running daemon already holds the stream and sends saved items; a
+	// second stream would show this computer twice on the website.
+	if hello, err := control.Call(context.Background(), netx.Dial(), control.Path(), control.PokeTimeout, control.Message{}); err == nil {
+		fmt.Fprintf(stderr, "the Layerdeck daemon (run %s) already answers the website's Test button and sends saved items, so listen stops here; see it with: %s\n",
+			hello.RunID, hint.Command("status"))
+		return 0
+	}
 	fmt.Fprintf(stderr, "%s %s listening for website tests; Ctrl-C to stop\n", ScriptName, version.Version)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

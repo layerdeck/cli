@@ -51,7 +51,7 @@ func TestHelpListsTheCommands(t *testing.T) {
 		if code := run([]string{arg}, &out, &errOut); code != 0 {
 			t.Fatalf("%s: exit %d", arg, code)
 		}
-		for _, want := range []string{"layerdeck PATH.gcode", "layerdeck link", "layerdeck listen", "layerdeck outbox", "layerdeck printers", "layerdeck version", "--config FILE"} {
+		for _, want := range []string{"layerdeck PATH.gcode", "layerdeck link", "layerdeck run", "layerdeck status", "layerdeck doctor", "layerdeck listen", "layerdeck outbox", "layerdeck printers", "layerdeck version", "--config FILE"} {
 			if !strings.Contains(out.String(), want) {
 				t.Errorf("%s: help lacks %q", arg, want)
 			}
