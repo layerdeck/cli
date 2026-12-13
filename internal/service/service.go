@@ -169,6 +169,15 @@ type Manager interface {
 	Status(ctx context.Context) control.Service
 }
 
+// For is the Manager of goos, or nil where there is none.
+func For(goos string, env Env) Manager {
+	switch goos {
+	case "linux":
+		return &systemdManager{env}
+	}
+	return nil
+}
+
 // NoneStatus is the status where no service manager can run the daemon.
 func NoneStatus() control.Service { return control.Service{Manager: None, State: Missing} }
 
