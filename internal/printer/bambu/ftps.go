@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/layerdeck/bambu-mqtt/ftps"
@@ -24,12 +27,18 @@ const (
 // CA file, checked before the access code is sent (Python 1.6.13's
 // FtpsSource). It dials on first use, and again after a call left the
 // connection closed: a ranged read cut short closes it. Each step has
-// previewStep, and none goes past the deadline.
+// previewStep, and none goes past the deadline. abort closes every
+// connection it opened, from any goroutine, so a read blocked on the
+// printer returns at once.
 type ftpsSource struct {
 	d        *Driver
 	p        driver.Printer
 	deadline time.Time
 	client   *ftps.Client
+
+	mu      sync.Mutex
+	conns   []net.Conn
+	aborted bool
 }
 
 var _ fileSource = (*ftpsSource)(nil)
@@ -57,7 +66,7 @@ func (s *ftpsSource) conn(ctx context.Context) (*ftps.Client, error) {
 		return nil, err
 	}
 	c, err := ftps.Dial(ctx, s.p.Address, s.p.AccessCode, ftps.Options{
-		Port: s.d.FTPSPort, Timeout: previewStep, TLSConfig: cfg, Dialer: s.d.dialer(), Now: s.clock,
+		Port: s.d.FTPSPort, Timeout: previewStep, TLSConfig: cfg, Dialer: dialer(s.dial), Now: s.clock,
 	})
 	if err != nil {
 		if refused := t.refused(); refused != nil {
@@ -67,6 +76,34 @@ func (s *ftpsSource) conn(ctx context.Context) (*ftps.Client, error) {
 	}
 	s.client = c
 	return c, nil
+}
+
+// dial opens a control or a data connection and keeps it for abort. One
+// that opens after abort is closed at once.
+func (s *ftpsSource) dial(ctx context.Context, network, address string) (net.Conn, error) {
+	c, err := s.d.dialer()(ctx, network, address)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.aborted {
+		_ = c.Close()
+		return nil, context.Canceled
+	}
+	s.conns = append(s.conns, c)
+	return c, nil
+}
+
+// abort closes every connection: the attempt's context ended.
+func (s *ftpsSource) abort() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.aborted = true
+	for _, c := range s.conns {
+		_ = c.Close()
+	}
+	s.conns = nil
 }
 
 // untrusted says which printer's FTPS server was refused, and how a person
@@ -81,7 +118,8 @@ func (s *ftpsSource) untrusted(err error) error {
 }
 
 // Size is the file's length: errNoFile for 550, -1 when the printer does
-// not know SIZE.
+// not know SIZE or answers it with something that is not a length (Python's
+// size()).
 func (s *ftpsSource) Size(ctx context.Context, path string) (int64, error) {
 	c, err := s.conn(ctx)
 	if err != nil {
@@ -91,10 +129,18 @@ func (s *ftpsSource) Size(ctx context.Context, path string) (int64, error) {
 	switch {
 	case errors.Is(err, ftps.ErrNotFound):
 		return 0, errNoFile
-	case errors.Is(err, ftps.ErrUnsupported):
+	case errors.Is(err, ftps.ErrUnsupported), err != nil && notALength(c, path, err):
 		return -1, nil
 	}
 	return n, err
+}
+
+// notALength is ftps's error for a SIZE that succeeded (a 2xx reply, the
+// connection still open) but gave no length: "ftps SIZE <path>: 213 ...".
+// ftps gives it no type of its own; a refusal reads "ftps SIZE <path>:"
+// followed by a reply of another class.
+func notALength(c *ftps.Client, path string, err error) bool {
+	return !c.Closed() && strings.HasPrefix(err.Error(), "ftps SIZE "+path+": 2")
 }
 
 // SupportsRest is false too when the printer cannot be asked: the
@@ -158,5 +204,7 @@ func (d *Driver) preview(ctx context.Context, p driver.Printer, job driver.Job) 
 	defer cancel()
 	src := &ftpsSource{d: d, p: p, deadline: deadline}
 	defer src.Close()
+	stop := context.AfterFunc(ctx, src.abort)
+	defer stop()
 	return readPreview(ctx, src, job.File, job.Name)
 }

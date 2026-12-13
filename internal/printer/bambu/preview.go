@@ -509,9 +509,11 @@ func (e *xmlElem) indexMetadata() *xmlElem {
 }
 
 // parseXML reads a whole XML document: one element, with nothing but
-// white space, comments and processing instructions around it, as
-// ElementTree requires.
+// white space, comments and processing instructions around it, and no
+// element that repeats an attribute, as ElementTree requires. A UTF-8 byte
+// order mark at the start is skipped, as ElementTree skips it.
 func parseXML(raw []byte) (*xmlElem, error) {
+	raw = bytes.TrimPrefix(raw, []byte("\ufeff"))
 	d := xml.NewDecoder(bytes.NewReader(raw))
 	var root *xmlElem
 	for {
@@ -542,7 +544,29 @@ func parseXML(raw []byte) (*xmlElem, error) {
 	if root == nil {
 		return nil, errors.New("no element")
 	}
+	if err := root.uniqueAttrs(); err != nil {
+		return nil, err
+	}
 	return root, nil
+}
+
+// uniqueAttrs refuses an element, here or below, that gives one attribute
+// twice: expat does, so Python reads nothing from such a document. Names
+// are compared with their namespace resolved, as expat compares them.
+func (e *xmlElem) uniqueAttrs() error {
+	for i, a := range e.Attrs {
+		for _, b := range e.Attrs[:i] {
+			if a.Name == b.Name {
+				return fmt.Errorf("element <%s> repeats the attribute %s", e.XMLName.Local, a.Name.Local)
+			}
+		}
+	}
+	for i := range e.Children {
+		if err := e.Children[i].uniqueAttrs(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // rangeReader is a remote file as an io.ReaderAt made of ranged reads, for

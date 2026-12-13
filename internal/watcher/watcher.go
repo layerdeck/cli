@@ -187,8 +187,10 @@ func (w *Watcher) Fingerprint() string {
 // file that cannot be used, also ends the wait when what access_code_file
 // or ca_file holds changes, as the fix may be made in that file, which the
 // settings only name. A printer with no address at all also wakes when it
-// announces itself.
+// announces itself. Run ends the preview fetches it started before it
+// returns: their context is ctx, and it waits for them.
 func (w *Watcher) Run(ctx context.Context, report func(state, detail string)) error {
+	defer w.previews.wait()
 	for {
 		p, err := w.driverPrinter()
 		if err == nil {
@@ -711,6 +713,7 @@ func (w *Watcher) sync(ctx context.Context) error {
 		// Refused: trying again at once would be refused again.
 		logx.Warnf("%s: the server refused the tray report (%d)", w.printer.Serial, he.Status)
 		w.lastSync, w.changed = now, false
+	case ctx.Err() != nil: // the watcher stops: nothing to tell
 	default:
 		logx.Warnf("%s: tray report not delivered (%v); retrying in %s", w.printer.Serial, err, retryDelay)
 		w.syncHold = now.Add(retryDelay)

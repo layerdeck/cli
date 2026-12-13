@@ -428,3 +428,40 @@ func TestSliceInfoMustBeOneWellFormedDocument(t *testing.T) {
 		t.Errorf("a declaration and a comment: %v", err)
 	}
 }
+
+// ElementTree takes a document that starts with a UTF-8 byte order mark,
+// with or without a declaration, and so do the grams.
+func TestSliceInfoMayStartWithAByteOrderMark(t *testing.T) {
+	for _, doc := range []string{
+		"\ufeff<config><plate><filament id=\"1\" used_g=\"2.5\"/></plate></config>",
+		"\ufeff<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<config><plate><filament id=\"1\" used_g=\"2.5\"/></plate></config>",
+	} {
+		root, err := parseXML([]byte(doc))
+		if err != nil {
+			t.Fatalf("parseXML(%q) = %v", doc, err)
+		}
+		if got := filamentGrams(root.children("plate")[0]); !reflect.DeepEqual(got, []float64{2.5}) {
+			t.Errorf("grams %v", got)
+		}
+	}
+	if _, err := parseXML([]byte("<config/>\ufeff")); err == nil {
+		t.Error("a byte order mark after the element was taken")
+	}
+}
+
+// Expat refuses an element that repeats an attribute, so Python reads no
+// grams from such a document; neither does this.
+func TestARepeatedAttributeRefusesTheDocument(t *testing.T) {
+	for _, doc := range []string{
+		`<config><plate><filament id="1" used_g="2" used_g="9"/></plate></config>`,
+		`<config a="1" a="1"/>`,
+		`<config xmlns:x="urn:x" xmlns:y="urn:x"><plate x:k="1" y:k="2"/></config>`,
+	} {
+		if _, err := parseXML([]byte(doc)); err == nil {
+			t.Errorf("parseXML(%q) took it", doc)
+		}
+	}
+	if _, err := parseXML([]byte(`<config xmlns:x="urn:x"><plate k="1" x:k="2"/></config>`)); err != nil {
+		t.Errorf("one name in two namespaces: %v", err)
+	}
+}

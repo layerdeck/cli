@@ -395,3 +395,40 @@ func TestTheFetcherRemembersFiftyJobs(t *testing.T) {
 		t.Fatalf("%d remembered, oldest %q", len(ready), ready[0].key)
 	}
 }
+
+// Run ends the fetches it started before it returns: a fetch blocked on
+// the printer is told the watcher's context ended, and Run waits for it.
+// The fetch here takes a moment more to end, so a Run that did not wait
+// would return first.
+func TestRunEndsItsFetchesBeforeItReturns(t *testing.T) {
+	started := make(chan struct{})
+	var over atomic.Bool
+	r, _ := previewRig(t, func(ctx context.Context, _ int32, _ driver.Job) (driver.Preview, error) {
+		close(started)
+		<-ctx.Done()
+		release := make(chan struct{})
+		time.AfterFunc(100*time.Millisecond, func() { close(release) })
+		<-release
+		over.Store(true)
+		return driver.Preview{}, ctx.Err()
+	})
+	r.start()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no fetch")
+	}
+	r.cancel()
+	r.cancel = nil
+	select {
+	case err := <-r.done:
+		if err != nil {
+			t.Fatalf("Run = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not return while a fetch was ending")
+	}
+	if !over.Load() {
+		t.Fatal("Run returned before its fetch ended")
+	}
+}

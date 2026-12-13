@@ -56,8 +56,9 @@ func previewBody(p driver.Preview, mapping []*int) *PreviewBody {
 // previewFetcher fetches each job's plate preview at most twice, each on a
 // goroutine of its own so the event loop never waits on the printer, and
 // keeps the body until it is saved or sent (Python 1.6.13's
-// PreviewFetcher). It is the watcher's, so it outlives a session. A fetch
-// that fails or panics is logged, never raised.
+// PreviewFetcher). It is the watcher's, so it outlives a session, but not
+// Run, which waits for its fetches. A fetch that fails or panics is
+// logged, never raised.
 type previewFetcher struct {
 	serial string // for the log
 	mu     sync.Mutex
@@ -190,7 +191,7 @@ func (f *previewFetcher) later(key string, d time.Duration, now time.Time) {
 	}
 }
 
-// wait returns once no fetch runs (tests).
+// wait returns once no fetch runs.
 func (f *previewFetcher) wait() { f.wg.Wait() }
 
 // schedulePreview starts the fetch of a job event's preview, when the

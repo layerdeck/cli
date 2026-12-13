@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -194,5 +195,109 @@ func TestACAFileReplacesThePinsForFTPS(t *testing.T) {
 	p.Serial = "01P00A000000009" // the certificate names another serial
 	if _, err := previewWithin(t, d, p, cubeJob); !errors.Is(err, driver.ErrWrongPrinter) {
 		t.Fatalf("err = %v, want ErrWrongPrinter", err)
+	}
+}
+
+// A SIZE reply that is not a number leaves the size unknown, as Python's
+// size() makes it -1, and the file is downloaded.
+func TestASizeThatIsNotANumberIsUnknown(t *testing.T) {
+	for _, reply := range []string{"213 lots", "213 -5", "213 12abc"} {
+		printer, d, p, read := ftpsFake(t)
+		printer.Answer("SIZE", reply)
+		data := threeMF(t, map[string][]byte{"Metadata/plate_1.png": testPNG("n")}, 1<<20)
+		printer.PutFile("/cache/Cube.gcode.3mf", data)
+		got, err := previewWithin(t, d, p, cubeJob)
+		if err != nil || got.Path != "/cache/Cube.gcode.3mf" {
+			t.Fatalf("%q: got %q, %v", reply, got.Path, err)
+		}
+		if n := read.Load(); n < int64(len(data)) {
+			t.Fatalf("%q: read %d bytes of a %d byte file: not downloaded", reply, n, len(data))
+		}
+	}
+}
+
+// A refusal that is not a size still fails the attempt.
+func TestASizeRefusedForAPassingReasonFailsThePreview(t *testing.T) {
+	printer, d, p, _ := ftpsFake(t)
+	printer.Answer("SIZE", "450 Requested file action not taken.")
+	if _, err := previewWithin(t, d, p, cubeJob); err == nil || !strings.Contains(err.Error(), "450") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// stallingConn stops answering once it has read after bytes: a printer
+// that went quiet in the middle of a transfer. A blocked read returns only
+// when the connection is closed; no deadline ends it.
+type stallingConn struct {
+	net.Conn
+	after   int64
+	read    *atomic.Int64
+	stalled chan<- struct{}
+	closed  chan struct{}
+	once    *sync.Once
+}
+
+func (c stallingConn) Read(p []byte) (int, error) {
+	if c.read.Load() >= c.after {
+		select {
+		case c.stalled <- struct{}{}:
+		default:
+		}
+		<-c.closed
+		return 0, net.ErrClosed
+	}
+	n, err := c.Conn.Read(p)
+	c.read.Add(int64(n))
+	return n, err
+}
+
+func (c stallingConn) Close() error {
+	c.once.Do(func() { close(c.closed) })
+	return c.Conn.Close()
+}
+
+// When its context ends, a preview read stops at once: its connections
+// are closed, so a read blocked on the printer returns.
+func TestAPreviewStopsWhenItsContextEnds(t *testing.T) {
+	printer, d, p, _ := ftpsFake(t)
+	printer.Refuse("REST") // the whole file is downloaded on one data connection
+	printer.PutFile("/cache/Cube.gcode.3mf", threeMF(t, map[string][]byte{"Metadata/plate_1.png": testPNG("x")}, 1<<20))
+	stalled := make(chan struct{}, 1)
+	var dials atomic.Int32
+	dial := netx.Dial()
+	d.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
+		c, err := dial(ctx, network, address)
+		if err != nil {
+			return nil, err
+		}
+		after := int64(1 << 62) // the control connection keeps answering
+		if dials.Add(1) > 1 {
+			after = 64 << 10
+		}
+		return stallingConn{Conn: c, after: after, read: &atomic.Int64{}, stalled: stalled,
+			closed: make(chan struct{}), once: &sync.Once{}}, nil
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := d.preview(ctx, p, cubeJob)
+		done <- err
+	}()
+	select {
+	case <-stalled:
+	case err := <-done:
+		t.Fatalf("the preview ended before the transfer stalled: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the transfer never stalled")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("a cancelled preview succeeded")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the preview did not stop when its context ended")
 	}
 }
