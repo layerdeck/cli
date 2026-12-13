@@ -330,7 +330,7 @@ func (d *Daemon) Status() control.Status {
 		Daemon: control.Running, Version: d.o.Version, RunID: d.runID, PID: os.Getpid(),
 		StartedAt: stamp(d.started), Config: problem.ConfigFile(), StateDir: state.Dir(), Socket: d.o.Socket,
 		Server: api.Shown(cfg.ServerOrDefault()), Token: control.PresenceOf(token),
-		Listener: control.Part{Name: ListenerName, State: "starting"},
+		Listener: control.Part{Name: ListenerName, State: StateStarting},
 		Printers: []control.Part{}, Problems: problem.ForConfig(cfg, cfgErr),
 	}
 	for _, p := range d.sup.States() {

@@ -31,6 +31,20 @@ type Worker interface {
 	Run(ctx context.Context, report func(state, detail string)) error
 }
 
+// The states the supervisor itself gives a worker; the worker reports
+// its own in between.
+const (
+	// StateStarting: started, or started again after a failure, and not
+	// yet reporting.
+	StateStarting = "starting"
+	// StateFailed: Run returned or panicked; its detail says why and when
+	// the worker is started again.
+	StateFailed = "failed"
+	// StateStopped: asked to stop, by a config change or the daemon's
+	// shutdown.
+	StateStopped = "stopped"
+)
+
 // How long a stopping worker may take. A worker that ignores its context
 // would otherwise hold up a config change, or the daemon's shutdown, for
 // good.
@@ -139,7 +153,7 @@ func (s *Supervisor) Reconcile(ctx context.Context, want []Worker) {
 			continue
 		}
 		wctx, cancel := context.WithCancel(base)
-		e := &entry{worker: w, cancel: cancel, done: make(chan struct{}), state: "starting", since: time.Now()}
+		e := &entry{worker: w, cancel: cancel, done: make(chan struct{}), state: StateStarting, since: time.Now()}
 		s.running[w.Name()] = e
 		go s.keep(wctx, e)
 	}
@@ -154,7 +168,7 @@ func (s *Supervisor) keep(ctx context.Context, e *entry) {
 		began := time.Now()
 		err := s.runOnce(ctx, e)
 		if ctx.Err() != nil {
-			s.set(e, "stopped", "")
+			s.set(e, StateStopped, "")
 			return
 		}
 		if err == nil {
@@ -163,17 +177,17 @@ func (s *Supervisor) keep(ctx context.Context, e *entry) {
 		if time.Since(began) >= time.Minute {
 			backoff = s.first // it ran a while: this is a new failure, not the same one
 		}
-		s.set(e, "failed", fmt.Sprintf("%v; starting it again in %s", err, backoff))
+		s.set(e, StateFailed, fmt.Sprintf("%v; starting it again in %s", err, backoff))
 		logx.Warnf("%s failed (%v); starting it again in %s", e.worker.Name(), err, backoff)
 		t := time.NewTimer(backoff)
 		select {
 		case <-ctx.Done():
 			t.Stop()
-			s.set(e, "stopped", "")
+			s.set(e, StateStopped, "")
 			return
 		case <-t.C:
 		}
-		s.set(e, "starting", "")
+		s.set(e, StateStarting, "")
 		backoff = min(backoff*2, s.max)
 	}
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/control/controltest"
+	"github.com/layerdeck/cli/internal/daemon"
 	"github.com/layerdeck/cli/internal/hint"
 	"github.com/layerdeck/cli/internal/listen"
 	"github.com/layerdeck/cli/internal/logx"
@@ -370,6 +371,76 @@ func TestDoctorShowsTheDaemonsOwnProblems(t *testing.T) {
 	for _, c := range checks {
 		if c.Name == "daemon" && c.Detail == problem.Unlinked().Summary {
 			t.Errorf("a problem doctor checks itself shown again: %+v", c)
+		}
+	}
+}
+
+// A printer in one of the supervisor's states gets a fix: failed names its
+// error in the detail and is retried, starting passes like connecting,
+// and stopped says why and what to do.
+func TestDoctorNamesAFixForAPrintersSupervisorState(t *testing.T) {
+	defer hint.SetProgram("/opt/ld/layerdeck")()
+	ownConfig(t, config.Config{})
+	fake := controltest.Start(t)
+	failed := "the printer connection was lost: EOF; starting it again in 2s"
+	fake.SetStatus(control.Status{Daemon: control.Running, Config: problem.ConfigFile(), StateDir: state.Dir(),
+		Listener: control.Part{Name: "listener", State: listen.StateConnected},
+		Printers: []control.Part{
+			{Name: "printer/A", State: daemon.StateFailed, Detail: failed},
+			{Name: "printer/B", State: daemon.StateStarting},
+			{Name: "printer/C", State: daemon.StateStopped},
+		}})
+	byName := map[string]Check{}
+	for _, c := range Run(context.Background(), options(t)) {
+		if c.Name == "printer" {
+			byName[strings.SplitN(c.Detail, ":", 2)[0]] = c
+		}
+	}
+	want := map[string]Check{
+		"printer/A": {Name: "printer", Level: Warn, Detail: "printer/A: failed (" + failed + ")",
+			Fix: "it is retried automatically; if it keeps failing, check that the printer is on and reachable from this computer, " +
+				"then check again with: /opt/ld/layerdeck doctor"},
+		"printer/B": {Name: "printer", Level: Note, Detail: "printer/B: starting"},
+		"printer/C": {Name: "printer", Level: Warn, Detail: "printer/C: stopped",
+			Fix: "the daemon stops a part only for a moment, while it shuts down or applies a changed config; " +
+				"wait a few seconds and check again with: /opt/ld/layerdeck doctor; " +
+				"if it stays stopped, start the daemon again with: /opt/ld/layerdeck run"},
+	}
+	for name, w := range want {
+		if got := byName[name]; got != w {
+			t.Errorf("%s:\n got %+v\nwant %+v", name, got, w)
+		}
+	}
+}
+
+// Every listener state that is not connected gets a fix, from the
+// listener's own states or the supervisor's, unless its detail is a
+// problem's sentence that names one.
+func TestDoctorNamesAFixForEachListenerState(t *testing.T) {
+	defer hint.SetProgram("/opt/ld/layerdeck")()
+	ownConfig(t, config.Config{})
+	for part, want := range map[string]string{
+		listen.StateRetrying:      "check this computer's network",
+		listen.StateConnecting:    "wait a few seconds and check again with: /opt/ld/layerdeck doctor",
+		listen.StateConfigError:   "once what it names is fixed, the daemon reads the config again within seconds; then check again with: /opt/ld/layerdeck doctor",
+		listen.StateServerInvalid: "set an https address as server in " + problem.ConfigFile(),
+		daemon.StateStarting:      "wait a few seconds and check again with: /opt/ld/layerdeck doctor",
+		daemon.StateFailed:        "it is retried automatically; if it keeps failing, check this computer's network, then check again with: /opt/ld/layerdeck doctor",
+		daemon.StateStopped:       "if it stays stopped, start the daemon again with: /opt/ld/layerdeck run",
+	} {
+		t.Run(part, func(t *testing.T) {
+			fake := controltest.Start(t)
+			fake.SetStatus(control.Status{Daemon: control.Running, Config: problem.ConfigFile(), StateDir: state.Dir(),
+				Listener: control.Part{Name: "listener", State: part, Detail: "what it says"}})
+			c, ok := find(Run(context.Background(), options(t)), "listener", Warn)
+			if !ok || !strings.Contains(c.Fix, want) || c.Detail != part+": what it says" {
+				t.Errorf("%+v, want a fix with %q", c, want)
+			}
+		})
+	}
+	for _, part := range []string{listen.StateNotLinked, listen.StateTokenRejected} {
+		if got := listenerFix(part); got != "" {
+			t.Errorf("%s's detail names its fix: %q", part, got)
 		}
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/layerdeck/cli/internal/api"
 	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/control"
+	"github.com/layerdeck/cli/internal/daemon"
 	"github.com/layerdeck/cli/internal/fsx"
 	"github.com/layerdeck/cli/internal/hint"
 	"github.com/layerdeck/cli/internal/listen"
@@ -208,8 +209,10 @@ func daemonChecks(st control.Status, err error) []Check {
 	return out
 }
 
-// printerCheck is one printer's watcher. Its detail is shown as is: for
-// every state but connecting it already names the fix.
+// printerCheck is one printer's watcher. The detail of a watcher's own
+// state other than connected or connecting is a problem's sentence that
+// already names its fix, so it is shown as is; the supervisor's states
+// (starting, failed, stopped) and an unknown one get a fix here.
 func printerCheck(p control.Part) Check {
 	detail := p.Name + ": " + p.State
 	if p.Detail != "" {
@@ -218,26 +221,49 @@ func printerCheck(p control.Part) Check {
 	switch p.State {
 	case watcher.StateConnected:
 		return Check{Name: "printer", Level: OK, Detail: detail}
-	case watcher.StateConnecting:
-		// Passing: the detail is the address it is connecting to.
+	case watcher.StateConnecting, daemon.StateStarting:
+		// Passing: connecting's detail is the address it connects to.
 		return Check{Name: "printer", Level: Note, Detail: detail}
+	case daemon.StateFailed:
+		// The detail names the error and when it is tried again.
+		return Check{Name: "printer", Level: Warn, Detail: detail,
+			Fix: "it is retried automatically; if it keeps failing, check that the printer is on and reachable from this computer, then " + checkAgain()}
+	case daemon.StateStopped:
+		return Check{Name: "printer", Level: Warn, Detail: detail, Fix: stoppedFix()}
 	case "":
 		return Check{Name: "printer", Level: Warn, Detail: p.Name + ": the state is unknown", Fix: againFix()}
 	}
 	return Check{Name: "printer", Level: Warn, Detail: detail}
 }
 
-func againFix() string { return "wait a few seconds and check again with: " + hint.Command("doctor") }
+func againFix() string { return "wait a few seconds and " + checkAgain() }
+
+func checkAgain() string { return "check again with: " + hint.Command("doctor") }
+
+// stoppedFix is the fix for a part the daemon stopped: it does so only
+// while it shuts down or applies a changed config, for a moment.
+func stoppedFix() string {
+	return "the daemon stops a part only for a moment, while it shuts down or applies a changed config; " + againFix() +
+		"; if it stays stopped, start the daemon again with: " + hint.Command("run")
+}
 
 // listenerFix is the fix for a stream that is not connected, when its
-// detail does not already name one: the other states' details are a
-// problem's sentence with its fix.
+// detail does not already name one: not_linked's and token_rejected's
+// details are a problem's sentence with its fix.
 func listenerFix(state string) string {
 	switch state {
 	case listen.StateRetrying:
 		return "check this computer's network; the daemon reconnects by itself, and saved items wait in the outbox meanwhile"
-	case listen.StateConnecting:
+	case listen.StateConnecting, daemon.StateStarting:
 		return againFix()
+	case listen.StateConfigError:
+		return "once what it names is fixed, the daemon reads the config again within seconds; then " + checkAgain()
+	case listen.StateServerInvalid:
+		return "set an https address as server in " + problem.ConfigFile() + "; the daemon reads it again within seconds; then " + checkAgain()
+	case daemon.StateFailed:
+		return "it is retried automatically; if it keeps failing, check this computer's network, then " + checkAgain()
+	case daemon.StateStopped:
+		return stoppedFix()
 	}
 	return ""
 }
