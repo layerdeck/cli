@@ -16,6 +16,7 @@ On its first run the binary copies the pyz's settings into
     layerdeck link
     layerdeck listen
     layerdeck outbox
+    layerdeck printers [--seconds N] [--json]   # LAN-only or cloud, bound or not
     layerdeck version
 
 Tested on a real machine: none yet. Linux, macOS, Windows: checked by CI

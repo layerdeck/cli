@@ -1,7 +1,7 @@
 // Command layerdeck is the Layerdeck client: the slicer hook, linking this
-// computer, the website's Test button and the outbox. It speaks the
-// protocol of the Python scripts Layerdeck serves (layerdeck_print.py
-// 1.6.12).
+// computer, the website's Test button, the outbox and the printers on this
+// network. It speaks the protocol of the Python scripts Layerdeck serves
+// (layerdeck_print.py 1.6.12).
 package main
 
 import (
@@ -19,6 +19,8 @@ import (
 	"github.com/layerdeck/cli/internal/logx"
 	"github.com/layerdeck/cli/internal/netx"
 	"github.com/layerdeck/cli/internal/outbox"
+	"github.com/layerdeck/cli/internal/printer/bambu"
+	"github.com/layerdeck/cli/internal/printers"
 	"github.com/layerdeck/cli/internal/printhook"
 	"github.com/layerdeck/cli/internal/version"
 )
@@ -32,6 +34,7 @@ const usage = `layerdeck — Layerdeck's client in one file.
     layerdeck link                        # link this computer to your account
     layerdeck listen                      # answer the website's Test button, send saved items
     layerdeck outbox [flush | clear --rejected | clear --other-servers]   # what waits to be sent
+    layerdeck printers [--seconds N] [--json]   # printers here: LAN-only or cloud, bound or not
     layerdeck version [-v]                # also --version
 
 Every command takes --config FILE (default: config.v2.json in the config folder).
@@ -41,7 +44,7 @@ Every command takes --config FILE (default: config.v2.json in the config folder)
 // for a G-code path.
 var later = map[string]bool{
 	"ams": true, "service": true, "update": true, "verify": true, "install": true,
-	"init": true, "run": true, "status": true, "printers": true, "logs": true, "doctor": true, "config": true,
+	"init": true, "run": true, "status": true, "logs": true, "doctor": true, "config": true,
 }
 
 // The later commands the Python bundle has today.
@@ -50,7 +53,7 @@ var python = map[string]bool{"ams": true, "service": true, "update": true, "veri
 // known is every first argument that names a command, never a G-code path.
 func known(name string) bool {
 	switch name {
-	case "help", "-h", "--help", "version", "--version", "link", "listen", "print", "outbox":
+	case "help", "-h", "--help", "version", "--version", "link", "listen", "print", "outbox", "printers":
 		return true
 	}
 	return later[name]
@@ -132,6 +135,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return printhook.Main(args[1:], stdout, stderr)
 	case command == "outbox":
 		return runOutbox(args[1:], stdout, stderr)
+	case command == "printers":
+		return runPrinters(args[1:], stdout, stderr)
 	}
 	// Any other first argument is a G-code path, or an option before one:
 	// the slicer's call.
@@ -207,4 +212,15 @@ func runOutbox(args []string, stdout, stderr io.Writer) int {
 	client := api.NewClient("layerdeck/"+version.Version, netx.Dial())
 	store := printhook.OpenStore(client)
 	return outbox.Command(context.Background(), args, store, server, token, stdout, stderr)
+}
+
+// discover is the printers command's listener: Bambu's announcements on
+// UDP 2021. Tests replace it.
+var discover printers.Discover = (&bambu.Driver{}).Discover
+
+// runPrinters is layerdeck printers.
+func runPrinters(args []string, stdout, stderr io.Writer) int {
+	logx.Setup(printhook.LogPath())
+	defer logx.Close()
+	return printers.Command(context.Background(), args, discover, stdout, stderr)
 }

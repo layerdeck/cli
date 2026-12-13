@@ -15,6 +15,7 @@ import (
 	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/hint"
 	"github.com/layerdeck/cli/internal/outbox"
+	"github.com/layerdeck/cli/internal/printer/bambu"
 	"github.com/layerdeck/cli/internal/state"
 	"github.com/layerdeck/cli/internal/version"
 )
@@ -50,7 +51,7 @@ func TestHelpListsTheCommands(t *testing.T) {
 		if code := run([]string{arg}, &out, &errOut); code != 0 {
 			t.Fatalf("%s: exit %d", arg, code)
 		}
-		for _, want := range []string{"layerdeck PATH.gcode", "layerdeck link", "layerdeck listen", "layerdeck outbox", "layerdeck version", "--config FILE"} {
+		for _, want := range []string{"layerdeck PATH.gcode", "layerdeck link", "layerdeck listen", "layerdeck outbox", "layerdeck printers", "layerdeck version", "--config FILE"} {
 			if !strings.Contains(out.String(), want) {
 				t.Errorf("%s: help lacks %q", arg, want)
 			}
@@ -70,6 +71,38 @@ func TestLaterPhaseCommandsSayTheyAreNotHereYet(t *testing.T) {
 		if python[cmd] != strings.Contains(errOut.String(), "layerdeck.pyz still does it") {
 			t.Errorf("%s: stderr %q", cmd, errOut.String())
 		}
+	}
+}
+
+// layerdeck printers reads the --config file and listens; here on a port
+// of its own, never UDP 2021, where nothing announces itself.
+func TestPrintersListsTheConfiguredPrinters(t *testing.T) {
+	cfg, _ := isolate(t)
+	restore := config.SetPath(cfg)
+	err := config.Save(config.Config{Server: "https://this.example", Printers: []config.Printer{
+		{Serial: "01P00A391800123", Name: "Bench", IP: "192.168.1.50", AccessCode: "CODE-55120", CertSHA256: "abcdef0123456789"},
+	}})
+	restore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := discover
+	discover = (&bambu.Driver{DiscoveryPort: "0"}).Discover
+	t.Cleanup(func() { discover = old })
+	var out, errOut bytes.Buffer
+	if code := run([]string{"--config", cfg, "printers", "--seconds", "1"}, &out, &errOut); code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut.String())
+	}
+	for _, want := range []string{"01P00A391800123 (in the config, NOT HEARD)", "name:           Bench", "mode:           not heard", "access code:    set"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("stdout lacks %q: %q", want, out.String())
+		}
+	}
+	if !strings.Contains(errOut.String(), "listening for printer announcements for 1 s") || !strings.Contains(errOut.String(), "UDP 2021") {
+		t.Errorf("stderr %q", errOut.String())
+	}
+	if strings.Contains(out.String()+errOut.String(), "CODE-55120") || strings.Contains(out.String()+errOut.String(), "abcdef0123456789") {
+		t.Error("a secret was printed")
 	}
 }
 
@@ -132,6 +165,7 @@ func TestUsageErrorsWithoutAGCodePathExitTwo(t *testing.T) {
 		{"--config", cfg, "link", "--config"}, {"--config", cfg, "listen", "--config"},
 		{"--config", cfg, "version", "--config"}, {"--config", cfg, "print", "--config"},
 		{"--config", cfg, "--config"}, {"--config", cfg, "verify", "--config"},
+		{"printers", "--seconds", "0"}, {"--config", cfg, "printers", "--bogus"}, {"printers", "x.gcode"},
 	} {
 		var out, errOut bytes.Buffer
 		if code := run(args, &out, &errOut); code != 2 {
@@ -154,6 +188,7 @@ func TestAKnownCommandIsNeverAGCodePath(t *testing.T) {
 		{[]string{"link"}, false}, {[]string{"listen"}, false}, {[]string{"outbox"}, false},
 		{[]string{"outbox", "x.gcode"}, false}, {[]string{"print"}, false}, {[]string{"version"}, false}, {[]string{"--version"}, false},
 		{[]string{"help"}, false}, {[]string{"verify"}, false}, {[]string{"link", "--bogus"}, false},
+		{[]string{"printers"}, false}, {[]string{"printers", "x.gcode"}, false},
 		{[]string{"print", "x.gcode"}, true}, {[]string{"x.gcode"}, true}, {[]string{"--dry-run", "x.gcode"}, true},
 		{[]string{"--unknown", "foo"}, false}, {nil, false},
 	} {

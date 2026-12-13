@@ -131,6 +131,15 @@ type Printer struct {
 // Found is a printer that announced itself.
 type Found struct {
 	Serial, Model, Address, Name string
+	// Connection is how the printer says it reaches its maker's service:
+	// "lan" (LAN-only mode) or "cloud". "" when it did not say, or said
+	// something else.
+	Connection string
+	// Bound is whether the printer says it is bound to an account with its
+	// maker: "yes" or "no". "" when it did not say, or said something else.
+	Bound string
+	// Firmware is the firmware version the printer announces, "" when none.
+	Firmware string
 }
 
 // Level is how a Check came out.

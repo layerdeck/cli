@@ -82,8 +82,22 @@ func parseAnnouncement(data []byte) (driver.Found, bool) {
 	return driver.Found{
 		Serial: serial, Address: addr.String(),
 		Model: printable(headers["devmodel.bambu.com"]), Name: printable(headers["devname.bambu.com"]),
+		Connection: connections[strings.ToLower(headers["devconnect.bambu.com"])],
+		Bound:      bindings[strings.ToLower(headers["devbind.bambu.com"])],
+		Firmware:   printable(headers["devversion.bambu.com"]),
 	}, true
 }
+
+// The network settings a printer announces. These header names and values
+// are the ones Bambu Studio's SSDP discovery reads (DevConnect, DevBind,
+// DevVersion), and a P2S on firmware 01.03.00.00 sent them on 2026-12-13
+// ("DevConnect.bambu.com: lan", "DevBind.bambu.com: free"). Any other
+// value is "" (not said): text from the network never passes through these
+// two fields.
+var (
+	connections = map[string]string{"lan": "lan", "cloud": "cloud"}
+	bindings    = map[string]string{"occupied": "yes", "free": "no"}
+)
 
 // printable drops the control characters a terminal would act on and the
 // format characters that change how text reads (a right-to-left override,

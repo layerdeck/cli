@@ -27,6 +27,55 @@ func TestAnAnnouncementGivesItsSerialAddressAndModel(t *testing.T) {
 	}
 }
 
+// withHeaders adds header lines to an announcement.
+func withHeaders(data []byte, lines ...string) []byte {
+	extra := ""
+	for _, l := range lines {
+		extra += l + "\r\n"
+	}
+	return bytes.Replace(data, []byte("\r\n\r\n"), []byte("\r\n"+extra+"\r\n"), 1)
+}
+
+// The headers Bambu Studio's discovery reads say LAN-only or cloud mode,
+// whether the printer is bound to an account, and the firmware. A value
+// that is not one of the known ones is not said: network text never
+// passes through Connection or Bound.
+func TestAnAnnouncementGivesTheNetworkSettings(t *testing.T) {
+	for _, c := range []struct {
+		lines                       []string
+		connection, bound, firmware string
+	}{
+		{[]string{"DevConnect.bambu.com: lan", "DevBind.bambu.com: free", "DevVersion.bambu.com: 01.02.03.04"}, "lan", "no", "01.02.03.04"},
+		{[]string{"DevConnect.bambu.com: cloud", "DevBind.bambu.com: occupied"}, "cloud", "yes", ""},
+		{[]string{"devconnect.bambu.com:  LAN ", "DEVBIND.BAMBU.COM: Occupied"}, "lan", "yes", ""},
+		{[]string{"DevConnect.bambu.com: \x1b[2Jlan", "DevBind.bambu.com: maybe; rm -rf ~"}, "", "", ""},
+		{[]string{"DevConnect.bambu.com:", "DevBind.bambu.com: "}, "", "", ""},
+		{nil, "", "", ""},
+		{[]string{"DevVersion.bambu.com: 01.\x1b[2J09\u202e"}, "", "", "01.[2J09"},
+	} {
+		f, ok := parseAnnouncement(withHeaders(announcement("SN1", "192.168.1.50", ""), c.lines...))
+		if !ok || f.Connection != c.connection || f.Bound != c.bound || f.Firmware != c.firmware {
+			t.Errorf("%q: parseAnnouncement = %+v, %v", c.lines, f, ok)
+		}
+	}
+}
+
+// A P2S's announcement as it arrived on 2026-12-13 (firmware 01.03.00.00),
+// with its serial and address replaced.
+func TestARealP2SAnnouncementSaysLANOnlyAndNotBound(t *testing.T) {
+	data := []byte("NOTIFY * HTTP/1.1\r\nHost: 239.255.255.250:1990\r\nServer: UPnP/1.0\r\n" +
+		"Location: 192.168.1.50\r\nNT: urn:bambulab-com:device:3dprinter:1\r\nNTS: ssdp:alive\r\n" +
+		"USN: 22E8AJ5C2700000\r\nCache-Control: max-age=1800\r\nDevModel.bambu.com: N7\r\n" +
+		"DevName.bambu.com: P2S Combo\r\nDevConnect.bambu.com: lan\r\nDevBind.bambu.com: free\r\n" +
+		"Devseclink.bambu.com: secure\r\nDevInf.bambu.com: wlan0\r\nDevVersion.bambu.com: 01.03.00.00\r\n" +
+		"DevCap.bambu.com: 1\r\n\r\n")
+	want := driver.Found{Serial: "22E8AJ5C2700000", Address: "192.168.1.50", Model: "N7", Name: "P2S Combo",
+		Connection: "lan", Bound: "no", Firmware: "01.03.00.00"}
+	if f, ok := parseAnnouncement(data); !ok || f != want {
+		t.Fatalf("parseAnnouncement = %+v, %v", f, ok)
+	}
+}
+
 // Anything on the network can send this, and it only says where to try.
 func TestAnythingElseIsIgnored(t *testing.T) {
 	for _, data := range [][]byte{
