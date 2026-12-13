@@ -23,11 +23,13 @@ import (
 	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/gcode"
 	"github.com/layerdeck/cli/internal/hint"
+	"github.com/layerdeck/cli/internal/history"
 	"github.com/layerdeck/cli/internal/link"
 	"github.com/layerdeck/cli/internal/listen"
 	"github.com/layerdeck/cli/internal/logx"
 	"github.com/layerdeck/cli/internal/netx"
 	"github.com/layerdeck/cli/internal/outbox"
+	"github.com/layerdeck/cli/internal/pyfmt"
 	"github.com/layerdeck/cli/internal/state"
 	"github.com/layerdeck/cli/internal/version"
 )
@@ -303,6 +305,11 @@ func setServer(cfg config.Config, server string, dryRun bool, deadline time.Time
 		logx.Warnf("token_file %s holds the token for %s, so it is no longer used; link this computer to %s with: %s",
 			cfg.TokenFile, shown(old), to, hint.Command("link"))
 	}
+	// The local history was the old account's.
+	if err := history.Clear(); err != nil {
+		logx.Warnf("the server changed from %s to %s, but the local history %s could not be cleared (%s); delete it by hand",
+			shown(old), to, history.Path(), reason(err))
+	}
 	dropped, err := state.Clear(lock, state.ClearOptions{
 		Owns:   func(s string) bool { return api.SameServer(s, old) },
 		Config: config.Path(),
@@ -507,6 +514,23 @@ func requestReason(err error, server string) string {
 	return reason(err)
 }
 
+// remember adds the print to the local history, with its outbox item
+// (saved), which tells the status screen whether it still waits. A
+// history that cannot be written is logged: the print itself is saved.
+func remember(body Body, what, saved string) {
+	var grams float64
+	for _, c := range body.Consumptions {
+		grams += c.EstimatedG
+	}
+	total := pyfmt.Round(grams, 2)
+	err := history.Append(history.Entry{At: body.SlicedAt, From: history.FromSlicer, Title: what,
+		Printer: body.PrinterModel, Grams: &total, Outbox: filepath.Base(saved)})
+	if err != nil {
+		logx.Warnf("print %s is saved, but the local history %s could not be written (%s); the status screen will not list it",
+			what, history.Path(), reason(err))
+	}
+}
+
 func label(body Body) string {
 	parts := []string{}
 	for _, s := range []string{body.ProjectName, body.PlateName} {
@@ -569,6 +593,7 @@ func submit(ctx context.Context, client *api.Client, linker *link.Linker, cfg *c
 			what, store.Dir, bounded(err.Error()))
 		return nil
 	}
+	remember(sent, what, saved)
 	// 2. A running daemon sends it. No daemon is the usual case before
 	// `layerdeck run` and says nothing; a daemon that did not take the
 	// poke (too slow, another version, a pipe held by another user) is

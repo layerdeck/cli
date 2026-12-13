@@ -32,6 +32,7 @@ import (
 	"github.com/layerdeck/cli/internal/fsx"
 	"github.com/layerdeck/cli/internal/gcode"
 	"github.com/layerdeck/cli/internal/hint"
+	"github.com/layerdeck/cli/internal/history"
 	"github.com/layerdeck/cli/internal/netx"
 	"github.com/layerdeck/cli/internal/outbox"
 	"github.com/layerdeck/cli/internal/state"
@@ -241,6 +242,17 @@ func TestASliceIsSavedPostedWithTheTokenAndRemoved(t *testing.T) {
 	}
 	if len(e.items(t)) != 0 || !strings.Contains(e.logText(), "recorded print p1") {
 		t.Errorf("left %d items, log %q", len(e.items(t)), e.logText())
+	}
+	// The local history has the print, with its outbox item to tell
+	// whether it still waits.
+	entries, err := history.Read()
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("history: %+v, %v", entries, err)
+	}
+	h := entries[0]
+	if h.From != history.FromSlicer || h.Printer != "Bambu Lab P2S" || h.Title == "" || h.Grams == nil || *h.Grams <= 0 ||
+		!strings.HasSuffix(h.Outbox, ".json") || h.Result != "" {
+		t.Errorf("history entry %+v", h)
 	}
 }
 
@@ -868,6 +880,9 @@ func TestAServerChangeDropsTheTokenSavesThenClearsTheState(t *testing.T) {
 	if _, err := e.store.Put("print", "k", "POST", "/v1/prints", map[string]any{}, "https://old.example", "k", ""); err != nil {
 		t.Fatal(err)
 	}
+	if err := history.Append(history.Entry{From: history.FromPrinter, Title: "old account's print"}); err != nil {
+		t.Fatal(err)
+	}
 	if code, _, _ := runHook("--server", "http://localhost:8080", recordedSlice, "--flush"); code != 0 {
 		t.Fatalf("exit %d", code)
 	}
@@ -878,11 +893,18 @@ func TestAServerChangeDropsTheTokenSavesThenClearsTheState(t *testing.T) {
 	if len(e.items(t)) != 0 || !strings.Contains(e.logText(), "1 saved items for https://old.example dropped") {
 		t.Errorf("items %d, log %q", len(e.items(t)), e.logText())
 	}
+	// The history was the old account's.
+	if entries, err := history.Read(); err != nil || len(entries) != 0 {
+		t.Errorf("history after the server change: %+v, %v", entries, err)
+	}
 }
 
 func TestTheSameServerKeepsTheTokenAndTheState(t *testing.T) {
 	e := newHookEnv(t, &config.Config{Server: "https://api.example", Token: "tok"})
 	if _, err := e.store.Put("print", "k", "POST", "/v1/prints", map[string]any{}, "https://api.example", "k", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := history.Append(history.Entry{From: history.FromPrinter, Title: "kept"}); err != nil {
 		t.Fatal(err)
 	}
 	// The default port written out is the same server, not a reason to
@@ -891,6 +913,9 @@ func TestTheSameServerKeepsTheTokenAndTheState(t *testing.T) {
 		runHook("--server", same, recordedSlice, "--flush")
 		if saved := loadConfig(t); saved.Token != "tok" || len(e.items(t)) != 1 {
 			t.Errorf("--server %s: saved %+v, items %d", same, saved, len(e.items(t)))
+		}
+		if entries, _ := history.Read(); len(entries) != 1 {
+			t.Errorf("--server %s: the history has %d entries, want 1", same, len(entries))
 		}
 	}
 }

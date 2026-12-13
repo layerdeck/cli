@@ -28,6 +28,7 @@ import (
 	"github.com/layerdeck/cli/internal/api"
 	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/hint"
+	"github.com/layerdeck/cli/internal/history"
 	"github.com/layerdeck/cli/internal/logx"
 	"github.com/layerdeck/cli/internal/outbox"
 	"github.com/layerdeck/cli/internal/printer/driver"
@@ -93,6 +94,9 @@ type Deps struct {
 	// proved themselves before. Nil for none.
 	Heard *Announcements
 	Book  *addrbook.Book
+	// Record adds a job's end to the local history (history.Append, which
+	// the daemon wraps to log a failure). Nil records nothing.
+	Record func(history.Entry)
 }
 
 // NewInstance is a fresh id for one run of the daemon, for Deps.Instance:
@@ -663,6 +667,7 @@ func (w *Watcher) handle(ctx context.Context, ev driver.Event, progress chan pro
 		logx.Infof("%s: print %s %s", w.printer.Serial, e.TaskID, e.State)
 		w.pending = append(w.pending, e)
 		w.schedulePreview(ctx, e)
+		w.record(e)
 	}
 	w.savePending(ctx)
 	w.flushPreviews(ctx)
@@ -798,6 +803,23 @@ func (w *Watcher) loadsPath() string {
 }
 
 func (w *Watcher) eventsPath() string { return "/v1/printers/" + w.printer.PrinterID + "/print-events" }
+
+// record adds a job's end to the local history: its title, this
+// printer's name (else its serial) and its result.
+func (w *Watcher) record(e JobEvent) {
+	if w.deps.Record == nil || e.State == "started" {
+		return
+	}
+	title := e.SubtaskName
+	if title == "" {
+		title = e.TaskID
+	}
+	name := w.printer.Name
+	if name == "" {
+		name = w.printer.Serial
+	}
+	w.deps.Record(history.Entry{At: e.EndedAt, From: history.FromPrinter, Title: title, Printer: name, Result: e.State})
+}
 
 func label(e JobEvent) string {
 	name := e.SubtaskName

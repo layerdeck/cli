@@ -21,6 +21,7 @@ import (
 	"github.com/layerdeck/cli/internal/doctor"
 	"github.com/layerdeck/cli/internal/fsx"
 	"github.com/layerdeck/cli/internal/hint"
+	"github.com/layerdeck/cli/internal/history"
 	"github.com/layerdeck/cli/internal/logx"
 	"github.com/layerdeck/cli/internal/netx"
 	"github.com/layerdeck/cli/internal/printer/bambu"
@@ -97,6 +98,7 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 		Wake:     func() { d.Poke() },
 		Host:     api.HostLabel(), Instance: watcher.NewInstance(),
 		Heard: watcher.NewAnnouncements(), Book: addrbook.Open(addrbook.Path()),
+		Record: recordJob,
 	}}
 	d = daemon.New(daemon.Options{
 		Client: client, Store: store, Script: printhook.ScriptName,
@@ -125,6 +127,15 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stderr, "layerdeck run: %s\n", msg)
 	return 1
+}
+
+// recordJob adds a job a printer ended to the local history. A history
+// that cannot be written is logged and the job goes on to the server.
+func recordJob(e history.Entry) {
+	if err := history.Append(e); err != nil {
+		logx.Warnf("the local history %s could not be written (%v); the status screen will not list %s; check that this user can write that folder",
+			history.Path(), err, e.Title)
+	}
 }
 
 // runFailure is what a person reads when layerdeck run fails: a control

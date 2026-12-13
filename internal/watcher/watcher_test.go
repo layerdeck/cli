@@ -20,6 +20,7 @@ import (
 
 	"github.com/layerdeck/cli/internal/api"
 	"github.com/layerdeck/cli/internal/config"
+	"github.com/layerdeck/cli/internal/history"
 	"github.com/layerdeck/cli/internal/logx"
 	"github.com/layerdeck/cli/internal/netx"
 	"github.com/layerdeck/cli/internal/outbox"
@@ -1170,4 +1171,42 @@ func TestAPanicWhileAskingThePacerLeavesItsLockFree(t *testing.T) {
 		t.Fatal("the pacer's lock is still held after the panic")
 	}
 	r.w.mu.Unlock()
+}
+
+// A job's end goes to the local history, once, with its result; its start
+// does not.
+func TestAJobsEndIsRecordedInTheHistory(t *testing.T) {
+	r := newRig(t, config.Printer{Serial: "01P00A000000001", PrinterID: printerID, Name: "Bench", IP: "192.168.1.110",
+		AccessCode: "12345678", CertSHA256: strings.Repeat("ab", 32)})
+	var mu sync.Mutex
+	var got []history.Entry
+	r.w.deps.Record = func(e history.Entry) {
+		mu.Lock()
+		got = append(got, e)
+		mu.Unlock()
+	}
+	recorded := func() []history.Entry {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(got)
+	}
+	r.run()
+	s := r.session()
+	start := runningJob(r, "7")
+	start.Job.Name = "benchy"
+	r.deliver(s, start)
+	if n := len(recorded()); n != 0 {
+		t.Fatalf("a start was recorded: %+v", recorded())
+	}
+	end := start
+	end.Snapshot = false
+	end.Job.Phase = driver.PhaseFinished
+	r.deliver(s, end)
+	r.deliver(s, end)
+	eventually(t, "the end recorded", func() bool { return len(recorded()) > 0 })
+	h := recorded()
+	if len(h) != 1 || h[0].Title != "benchy" || h[0].Printer != "Bench" || h[0].Result != "completed" ||
+		h[0].From != history.FromPrinter || h[0].At == "" {
+		t.Errorf("recorded %+v", h)
+	}
 }
