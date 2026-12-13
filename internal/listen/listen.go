@@ -46,6 +46,23 @@ func (e *tokenError) Unwrap() error { return e.err }
 // errOutboxChanged ends a session so the next connect says the new count.
 var errOutboxChanged = errors.New("saved items changed")
 
+// The stream's states, as OnState hears them.
+const (
+	StateConnecting    = "connecting"
+	StateConnected     = "connected"
+	StateRetrying      = "retrying"
+	StateNotLinked     = "not_linked"
+	StateTokenRejected = "token_rejected"
+	StateConfigError   = "config_error"
+	StateServerInvalid = "server_invalid"
+)
+
+func (l *Listener) state(name, detail string) {
+	if l.OnState != nil {
+		l.OnState(name, detail)
+	}
+}
+
 // Listener runs the stream.
 type Listener struct {
 	Client  *api.Client
@@ -54,6 +71,9 @@ type Listener struct {
 	Version string
 	Stderr  io.Writer
 	OnTest  func() // called after each answered test; nil for none
+	// OnState, when set, hears each change of the stream's state (a State*
+	// name) with a detail a person can read. The daemon shows it.
+	OnState func(state, detail string)
 	// Silence: a stream with no line, not even a ping, for this long is
 	// dead. The server pings every 20 s.
 	Silence time.Duration
@@ -131,10 +151,8 @@ func (l *Listener) sayOnce(message string, said *string) {
 	}
 }
 
-// Run holds the stream open until ctx ends. It never fails: a dead network
-// means try again, with a backoff from 5 s doubling to 5 minutes. A
-// missing or rejected token is said once and retried every 5 minutes with
-// the config read afresh, so relinking needs no restart.
+// Run holds the stream open until ctx ends, with the outbox loop beside
+// it: what `layerdeck listen` runs. It never fails; see Stream.
 func (l *Listener) Run(ctx context.Context) {
 	wake := make(chan struct{}, 1)
 	loopCtx, stopLoop := context.WithCancel(ctx)
@@ -149,9 +167,19 @@ func (l *Listener) Run(ctx context.Context) {
 		stopLoop()
 		<-done
 	}()
+	l.Stream(ctx, wake)
+}
 
+// Stream holds the event stream open until ctx ends, without an outbox
+// loop: the daemon runs its own. Each hello signals wake (nil for none),
+// so what was saved while the stream was down goes out. It never fails: a
+// dead network means try again, with a backoff from 5 s doubling to 5
+// minutes. A missing or rejected token is said once and retried every 5
+// minutes with the config read afresh, so relinking needs no restart.
+func (l *Listener) Stream(ctx context.Context, wake chan<- struct{}) {
 	backoff, announced, said := firstBackoff, "", ""
 	for ctx.Err() == nil {
+		l.state(StateConnecting, "")
 		cfg, err := config.Load()
 		var token string
 		if err == nil {
@@ -175,23 +203,31 @@ func (l *Listener) Run(ctx context.Context) {
 			// Never the fallback's default server: nothing is sent until
 			// the config is fixed.
 			l.sayOnce(err.Error()+" (nothing is sent; trying again every few minutes)", &said)
+			l.state(StateConfigError, err.Error())
 			backoff = maxBackoff
 		case errors.As(err, &unreadable):
 			l.sayOnce(err.Error(), &said)
+			l.state(StateConfigError, err.Error())
 			backoff = maxBackoff
 		case errors.Is(err, errNotLinked):
 			l.sayOnce(hint.NotLinked(), &said)
+			l.state(StateNotLinked, hint.NotLinked())
 			backoff = maxBackoff
 		case errors.As(err, &insecure), errors.As(err, &invalid):
 			l.sayOnce(err.Error(), &said)
+			l.state(StateServerInvalid, err.Error())
 			backoff = maxBackoff
 		case errors.As(err, &he) && he.Status == http.StatusUnauthorized:
 			l.sayOnce(hint.RejectedToken()+" (trying again every few minutes)", &said)
+			l.state(StateTokenRejected, hint.RejectedToken())
 			backoff = maxBackoff
 		case errors.Is(err, errOutboxChanged):
 			logx.Infof("saved items changed; reconnecting the event stream to say so")
 		case err != nil:
 			logx.Infof("event stream lost (%v); reconnecting in %.0f s", err, backoff.Seconds())
+			l.state(StateRetrying, fmt.Sprintf("event stream lost (%v); reconnecting in %.0f s", err, backoff.Seconds()))
+		default:
+			l.state(StateRetrying, fmt.Sprintf("the event stream ended; reconnecting in %.0f s", backoff.Seconds()))
 		}
 		if !l.Wait(ctx, backoff) {
 			return
@@ -258,6 +294,7 @@ func (l *Listener) session(ctx context.Context, server, token string, wake chan<
 		switch ev.Name {
 		case "hello":
 			*backoff = firstBackoff
+			l.state(StateConnected, "")
 			select { // connected again: send what was saved meanwhile
 			case wake <- struct{}{}:
 			default:
