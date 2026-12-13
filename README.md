@@ -110,19 +110,24 @@ yet tested on a real machine. It may not work; please report what happens.
 
 `layerdeck update` installs the newest release of its channel
 (`pre-release` for a pre-release, else `stable`; `--channel` saves
-`update_channel` in the config). The website serves each channel's
+`update_channel` in the config, except with `--check`, which changes
+nothing). The website serves each channel's
 `manifest.json`, signed with the release key this binary pins; the binary
 itself comes from GitHub Releases over https, from GitHub's release hosts
-only, and must match the manifest's SHA-256. A running daemon then starts
-again with it. A binary in the Nix store, from Homebrew, or one you cannot
+only, and must match the manifest's SHA-256. A running daemon that runs
+this binary then starts again with it, once no print event waits in its
+memory and the outbox is not sending (at most 2 minutes), and update waits
+until it reports the new version. A daemon that runs another binary is
+left alone: update names that binary. A binary in the Nix store, from Homebrew, or one you cannot
 write is never replaced: update says how to update it there. The website
 is the config's `site`, which `link` saves; with the public server it is
 `https://www.layerdeck.net`. On Windows the running `layerdeck.exe` and
-`layerdeck-bg.exe` are renamed to `.old` and removed at the daemon's next
-start. With `"auto_update": true` in the config the daemon does the same by
+`layerdeck-bg.exe` are renamed to `.old` (or `.old-2` and so on, while an
+older one is still in use) and removed at the daemon's next start; the
+launcher hands over to the new `layerdeck-bg.exe` when the daemon restarts. With `"auto_update": true` in the config the daemon does the same by
 itself: it looks at most every 6 hours, installs a newer release once no
 print event waits in its memory and the outbox is not sending, and starts
-again with it; one that fails is a problem in `status`, tried again 6 hours
+again with it once that is still so after the download; one that fails is a problem in `status`, tried again 6 hours
 later. `status --json` shows what the last look found, under `update`,
 with the platforms the release was tested on. `layerdeck verify` checks
 the running binary's SHA-256 against the signed manifest of its own
