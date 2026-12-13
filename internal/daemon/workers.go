@@ -47,8 +47,14 @@ func (w *listenerWorker) Run(ctx context.Context, report func(state, detail stri
 	l.OnTest = d.tested
 	l.OnState = func(state, detail string) {
 		report(state, detail)
-		if state == listen.StateTokenRejected {
+		switch state {
+		case listen.StateTokenRejected:
 			d.reject(w.token)
+		case listen.StateConnected:
+			// The server took this token: a pause for it was a
+			// passing 401. The hello's wake that follows sends the
+			// outbox with it.
+			d.accepted(w.token)
 		}
 	}
 	l.Stream(ctx, d.wake)

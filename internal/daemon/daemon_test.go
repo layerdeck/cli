@@ -131,3 +131,45 @@ func TestAnOutageDoesNotPauseSending(t *testing.T) {
 			statusOf(t, r).Listener.State == listen.StateConnected
 	})
 }
+
+// A 401 that was only for a moment (a server restarting, say) pauses
+// sending like a revoked token; once the event stream connects again with
+// that same token, the server has accepted it, so sending resumes with no
+// relink and no restart.
+func TestAPauseEndsWhenTheStreamConnectsWithTheSameToken(t *testing.T) {
+	a := newAPI(t, "tok")
+	ownConfig(t)
+	save(t, config.Config{Server: a.url(), Token: "tok"})
+	r := start(t, filepath.Join(t.TempDir(), "outbox"), nil)
+	eventually(t, "the listener connecting", func() bool { return statusOf(t, r).Listener.State == listen.StateConnected })
+
+	a.accept()
+	putPrint(t, r.store, a.url(), "one")
+	poke(t, r)
+	eventually(t, "the pause", func() bool { return hasProblem(statusOf(t, r), problem.TokenRejected) })
+
+	a.accept("tok")
+	a.cutStreams()
+	eventually(t, "the print sent with the same token", func() bool { return slices.Equal(a.sent(), []string{"tok one"}) })
+	eventually(t, "the problem gone and the stream back", func() bool {
+		st := statusOf(t, r)
+		return !hasProblem(st, problem.TokenRejected) && st.Listener.State == listen.StateConnected &&
+			!strings.Contains(st.Outbox.LastError, "paused")
+	})
+}
+
+// A stream that connects with another token than the paused one leaves
+// the pause alone: only the paused token's own acceptance ends it.
+func TestAConnectionWithAnotherTokenKeepsThePause(t *testing.T) {
+	d := New(Options{})
+	d.reject(tokenDigest("old"))
+	d.accepted(tokenDigest("new"))
+	d.accepted("")
+	if d.rejected != tokenDigest("old") {
+		t.Fatal("the pause ended for another token")
+	}
+	d.accepted(tokenDigest("old"))
+	if d.rejected != "" {
+		t.Error("the pause did not end for its own token")
+	}
+}

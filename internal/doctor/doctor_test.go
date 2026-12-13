@@ -346,3 +346,30 @@ func TestDoctorReportsAServerItCannotReachWithoutTheToken(t *testing.T) {
 		t.Errorf("the token is shown: %+v", c)
 	}
 }
+
+// The daemon's own problems show as failures with their fix: a paused
+// token while the server, asked now, accepts it again, say. Those doctor
+// finds itself from the same config are not shown twice.
+func TestDoctorShowsTheDaemonsOwnProblems(t *testing.T) {
+	defer hint.SetProgram("/opt/ld/layerdeck")()
+	ownConfig(t, config.Config{Token: "tok"})
+	fake := controltest.Start(t)
+	fake.SetStatus(control.Status{Daemon: control.Running, Config: problem.ConfigFile(), StateDir: state.Dir(),
+		Listener: control.Part{Name: "listener", State: listen.StateConnected},
+		Problems: []control.Problem{problem.Rejected(), problem.Unlinked()}})
+	o := options(t)
+	o.Offline = true
+	checks := Run(context.Background(), o)
+	c, ok := find(checks, "daemon", Fail)
+	if !ok || c.Detail != problem.Rejected().Summary || c.Fix != "/opt/ld/layerdeck link" {
+		t.Errorf("the paused token: %+v", checks)
+	}
+	if Print(io.Discard, checks) != 1 {
+		t.Error("doctor passed with the daemon paused")
+	}
+	for _, c := range checks {
+		if c.Name == "daemon" && c.Detail == problem.Unlinked().Summary {
+			t.Errorf("a problem doctor checks itself shown again: %+v", c)
+		}
+	}
+}

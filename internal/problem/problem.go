@@ -74,7 +74,7 @@ func Unlinked() control.Problem {
 // Rejected: the server answered 401 to the token, and sending is paused.
 func Rejected() control.Problem {
 	return control.Problem{ID: TokenRejected,
-		Summary: "the server rejected this computer's token (revoked?); sending is paused until it is linked again",
+		Summary: "the server rejected this computer's token (revoked?); sending is paused until it is linked again, or until the event stream connects with this token again",
 		Fix:     hint.Command("link")}
 }
 

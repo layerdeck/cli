@@ -215,7 +215,8 @@ func (d *Daemon) workers() []Worker {
 }
 
 // settings is the outbox loop's server and token, read afresh: no token
-// while the server refuses it, so nothing is sent until a relink, and no
+// while the server refuses it, so nothing is sent until a relink or until
+// the event stream connects with that token again (accepted), and no
 // server or token when the config cannot be used.
 func (d *Daemon) settings() (string, string) {
 	cfg, err := config.Load()
@@ -247,7 +248,25 @@ func (d *Daemon) reject(mark string) {
 	d.rejected = mark
 	d.mu.Unlock()
 	if first {
-		logx.Warnf("%s; sending saved items is paused until then", hint.RejectedToken())
+		logx.Warnf("%s; sending saved items is paused until then, or until the event stream connects with this token again", hint.RejectedToken())
+	}
+}
+
+// accepted ends the pause when the server took the paused token again:
+// the event stream connected with it, so the 401 was only for a moment.
+// Another token leaves the pause alone.
+func (d *Daemon) accepted(mark string) {
+	if mark == "" {
+		return
+	}
+	d.mu.Lock()
+	resumed := d.rejected == mark
+	if resumed {
+		d.rejected = ""
+	}
+	d.mu.Unlock()
+	if resumed {
+		logx.Infof("the server accepts this computer's token again; sending saved items resumes")
 	}
 }
 

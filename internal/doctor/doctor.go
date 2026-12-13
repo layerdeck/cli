@@ -158,6 +158,18 @@ func tokenCheck(ctx context.Context, o Options, server, token string, usable boo
 		Fix: "check this computer's network; saved items wait in the outbox meanwhile"}
 }
 
+// checkedHere are the daemon's Problems doctor finds itself, from the
+// same config and outbox (a daemon reading other ones is a Fail of its
+// own): showing them again would say one thing twice. Any other Problem
+// of the daemon, a paused token above all, is a failure with its fix.
+var checkedHere = map[string]bool{
+	problem.ConfigUnreadable: true,
+	problem.TokenUnreadable:  true,
+	problem.NotLinked:        true,
+	problem.OutboxFull:       true,
+	problem.OtherFolders:     true,
+}
+
 func daemonChecks(st control.Status, err error) []Check {
 	switch {
 	case errors.Is(err, control.ErrNoDaemon):
@@ -170,6 +182,11 @@ func daemonChecks(st control.Status, err error) []Check {
 	out := []Check{{Name: "daemon", Level: OK, Detail: fmt.Sprintf("running since %s (run %s, version %s)", st.StartedAt, st.RunID, st.Version)}}
 	if p, ok := status.FolderProblem(st); ok {
 		out = append(out, Check{Name: "daemon", Level: Fail, Detail: p.Summary, Fix: p.Fix})
+	}
+	for _, p := range st.Problems {
+		if !checkedHere[p.ID] {
+			out = append(out, Check{Name: "daemon", Level: Fail, Detail: p.Summary, Fix: p.Fix})
+		}
 	}
 	l := st.Listener
 	if l.State == listen.StateConnected {
