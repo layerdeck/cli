@@ -9,6 +9,7 @@
 package ams
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"flag"
@@ -44,6 +45,9 @@ Options:
   --printer-ip IP      the printer's address on your network (saved, with --serial)
   --printer-id UUID    the printer's id on Layerdeck (saved, with --serial)
   --ams-model MODEL    the AMS model when the printer does not say (saved, with --serial)
+  --ca-file FILE       Bambu's CA certificate: it, and the serial, decide whether the printer is trusted
+  --trust-new-cert SHA256   trust a first-seen certificate with this fingerprint
+  --repin              accept a changed printer certificate once
   --from-file FILE     read a saved full report or a capture instead of the printer (needs --serial)
   --dry-run            print what would be sent, send nothing
   -v, --verbose        say what the server did with every slot
@@ -86,8 +90,9 @@ type Env struct {
 // options are the parsed arguments.
 type options struct {
 	serial, printerIP, printerID, amsModel string
+	caFile, trustNewCert                   string
 	fromFile                               string
-	dryRun, verbose                        bool
+	repin, dryRun, verbose                 bool
 }
 
 // usageError is a wrong use of the options: exit 2.
@@ -127,6 +132,9 @@ func parse(args []string) (options, error) {
 	fs.StringVar(&o.printerIP, "printer-ip", "", "")
 	fs.StringVar(&o.printerID, "printer-id", "", "")
 	fs.StringVar(&o.amsModel, "ams-model", "", "")
+	fs.StringVar(&o.caFile, "ca-file", "", "")
+	fs.StringVar(&o.trustNewCert, "trust-new-cert", "", "")
+	fs.BoolVar(&o.repin, "repin", false, "")
 	fs.StringVar(&o.fromFile, "from-file", "", "")
 	fs.BoolVar(&o.dryRun, "dry-run", false, "")
 	fs.BoolVar(&o.verbose, "v", false, "")
@@ -176,6 +184,7 @@ func Main(ctx context.Context, args []string, env Env) int {
 type runner struct {
 	o   options
 	env Env
+	in  *bufio.Reader // Stdin, once a prompt has read it
 }
 
 func (r *runner) say(format string, args ...any) { fmt.Fprintf(r.env.Stderr, format+"\n", args...) }

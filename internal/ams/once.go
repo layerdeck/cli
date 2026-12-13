@@ -112,38 +112,6 @@ func (r *runner) fromFile(ctx context.Context, entry config.Printer) error {
 	return err
 }
 
-// connect opens the one-shot connection to the entry's printer.
-func (r *runner) connect(ctx context.Context, entry config.Printer) (*bambu.Conn, error) {
-	dp, err := r.driverPrinter(entry)
-	if err != nil {
-		return nil, err
-	}
-	conn, err := r.env.Driver.Open(ctx, dp)
-	if err != nil {
-		return nil, r.connectError(entry, err)
-	}
-	return conn, nil
-}
-
-// connectError says what failed, and what fixes it.
-func (r *runner) connectError(entry config.Printer, err error) error {
-	serial := entry.Serial
-	var trust *driver.TrustError
-	switch {
-	case errors.As(err, &trust) && errors.Is(err, driver.ErrNotTrusted):
-		return fmt.Errorf("the certificate of printer %s is not trusted yet (sha256 %s); trust it with: %s",
-			serial, trust.Presented, hint.Command("ams", "--serial", serial, "--trust-new-cert", trust.Presented))
-	case errors.As(err, &trust):
-		return fmt.Errorf("printer %s at %s presented a different TLS certificate than before (sha256 %s); "+
-			"not sending the access code. If you replaced or reset the printer, run: %s",
-			serial, entry.IP, trust.Presented, hint.Command("ams", "--serial", serial, "--repin"))
-	case errors.Is(err, driver.ErrAccessRefused):
-		return fmt.Errorf("printer %s refused the LAN access code; check the code on the printer's screen and %s",
-			serial, codeFix(entry))
-	}
-	return err
-}
-
 // codeFix is where a person puts the access code of a printer.
 func codeFix(entry config.Printer) string {
 	if entry.AccessCodeFile != "" {
@@ -176,10 +144,14 @@ func (r *runner) driverPrinter(entry config.Printer) (driver.Printer, error) {
 	if err != nil {
 		return driver.Printer{}, err
 	}
+	caFile := entry.CAFile
+	if r.o.caFile != "" {
+		caFile = r.o.caFile
+	}
 	return driver.Printer{
 		Serial: entry.Serial, Address: entry.IP, AccessCode: code,
 		CertSHA256: entry.CertSHA256, FTPSCertSHA256: entry.FTPSCertSHA256,
-		CAFile: entry.CAFile, AMSModel: r.model(entry),
+		CAFile: caFile, AMSModel: r.model(entry),
 	}, nil
 }
 
