@@ -27,15 +27,26 @@ var ErrNotLinked = errors.New("not linked")
 // serialShape is a serial the bridge follows (Python's SERIAL_SHAPE).
 var serialShape = regexp.MustCompile(`^[A-Za-z0-9]{1,40}$`)
 
+// BambuFamily is the driver family of a Bambu Lab printer, the only one
+// this client has a driver for.
+const BambuFamily = "bambu"
+
 // Remote is one printer of GET /v1/bridge/printers. Serial and LocalIP are
-// "" when the owner gave none.
+// "" when the owner gave none. Family is the printer's driver family
+// ("bambu", "prusa", "qidi", ...); a server older than the family lists
+// only Bambu printers and gives none.
 type Remote struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Serial  string `json:"serial"`
 	LocalIP string `json:"local_ip"`
 	Model   string `json:"model"`
+	Family  string `json:"family"`
 }
+
+// Bambu says whether this client's driver follows r: its family is
+// BambuFamily, or it has none (an older server).
+func (r Remote) Bambu() bool { return r.Family == "" || r.Family == BambuFamily }
 
 // Fetch reads the account's printers with token. An answer that is not a
 // list is an error; an item that is not an object, or has no id, is
@@ -62,7 +73,8 @@ func Fetch(ctx context.Context, c *api.Client, server, token string) ([]Remote, 
 			s, _ := fields[key].(string)
 			return s
 		}
-		r := Remote{ID: text("id"), Name: text("name"), Serial: text("serial"), LocalIP: text("local_ip"), Model: text("model")}
+		r := Remote{ID: text("id"), Name: text("name"), Serial: text("serial"), LocalIP: text("local_ip"), Model: text("model"),
+			Family: text("family")}
 		if r.ID != "" {
 			out = append(out, r)
 		}
@@ -71,7 +83,7 @@ func Fetch(ctx context.Context, c *api.Client, server, token string) ([]Remote, 
 }
 
 // Merge brings cfg in line with the account (Python's merge_account): each
-// printer with a serial of the right shape, the server's (trimmed) or else
+// Bambu printer (Remote.Bambu; the others are skipped) with a serial of the right shape, the server's (trimmed) or else
 // the serial of the last entry whose printer_id is its id, gets its printer_id,
 // its name and, when the server has one, its local_ip as ip. A printer not
 // in the config gets a new entry; nothing is removed. It returns the
@@ -87,6 +99,9 @@ func Merge(cfg *config.Config, remote []Remote) (serials map[string]bool, change
 	}
 	serials = map[string]bool{}
 	for _, r := range remote {
+		if !r.Bambu() {
+			continue
+		}
 		serial := strings.TrimSpace(r.Serial)
 		if serial == "" {
 			serial = byID[r.ID]

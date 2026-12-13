@@ -14,6 +14,7 @@ import (
 	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/hint"
 	"github.com/layerdeck/cli/internal/logx"
+	"github.com/layerdeck/cli/internal/termsafe"
 )
 
 // AccountName is the name of the part that rereads the account's printers.
@@ -38,6 +39,9 @@ type accountWorker struct {
 	unwritten string
 	// update is config.Update; tests swap it.
 	update func(change func(c *config.Config) (bool, error)) error
+	// skipped are the ids of the account's printers of another family than
+	// Bambu said already, so each is said once.
+	skipped map[string]bool
 }
 
 func (w *accountWorker) Name() string        { return AccountName }
@@ -70,6 +74,7 @@ func (w *accountWorker) read(ctx context.Context, report func(state, detail stri
 	}
 	remote, err := d.o.Account(ctx, server, token)
 	if err == nil {
+		w.sayOthers(remote)
 		var serials map[string]bool
 		if serials, err = w.merge(remote); err == nil {
 			if w.failing != "" {
@@ -109,6 +114,24 @@ func (w *accountWorker) read(ctx context.Context, report func(state, detail stri
 		w.failing = kind
 	}
 	report("retrying", msg)
+}
+
+// sayOthers says once, at info, for each printer of the account that is
+// not a Bambu printer, that it is not followed: the server lists every
+// printer of the workspace, and this client has a driver for Bambu
+// printers only. account.Merge leaves them out.
+func (w *accountWorker) sayOthers(remote []account.Remote) {
+	for _, r := range remote {
+		if r.Bambu() || w.skipped[r.ID] {
+			continue
+		}
+		if w.skipped == nil {
+			w.skipped = map[string]bool{}
+		}
+		w.skipped[r.ID] = true
+		logx.Infof("the account's printer %s (%q, family %q) is not a Bambu printer; this client has no driver for it, so it is not followed",
+			termsafe.Text(r.ID), r.Name, r.Family)
+	}
 }
 
 // merge writes remote into the config under its lock and returns the

@@ -104,6 +104,31 @@ func TestMergeBringsTheConfigInLineWithTheAccount(t *testing.T) {
 			serials: []string{sn1},
 		},
 		{
+			// The server lists every printer of the workspace, each with
+			// its driver family; only Bambu printers are this client's.
+			name: "only the Bambu printers of a mixed list",
+			have: []config.Printer{{Serial: sn3, PrinterID: id3, Name: "Old name"}},
+			remote: []Remote{
+				{ID: id1, Name: "Bench", Serial: sn1, LocalIP: "192.168.1.11", Family: "bambu"},
+				{ID: id2, Name: "Prusa", Serial: sn2, LocalIP: "192.168.1.12", Family: "prusa"},
+				{ID: id3, Name: "Qidi", Serial: sn3, LocalIP: "192.168.1.13", Family: "qidi"},
+			},
+			want: []config.Printer{
+				{Serial: sn3, PrinterID: id3, Name: "Old name"},
+				{Serial: sn1, PrinterID: id1, Name: "Bench", IP: "192.168.1.11"},
+			},
+			serials: []string{sn1},
+			changed: true,
+		},
+		{
+			// An older server lists only Bambu printers and names no family.
+			name:    "a list without a family is Bambu",
+			remote:  []Remote{{ID: id1, Name: "Bench", Serial: sn1}, {ID: id2, Name: "Garage", Serial: sn2, Family: ""}},
+			want:    []config.Printer{{Serial: sn1, PrinterID: id1, Name: "Bench"}, {Serial: sn2, PrinterID: id2, Name: "Garage"}},
+			serials: []string{sn1, sn2},
+			changed: true,
+		},
+		{
 			name:    "an empty account changes nothing and follows nothing",
 			have:    []config.Printer{{Serial: sn1, PrinterID: id1}},
 			want:    []config.Printer{{Serial: sn1, PrinterID: id1}},
@@ -198,12 +223,16 @@ func serve(t *testing.T, status int, body string) (*httptest.Server, *[]*http.Re
 // test_fetch_reads_the_bridge_list_with_the_token
 func TestFetchReadsTheBridgeListWithTheToken(t *testing.T) {
 	srv, got := serve(t, http.StatusOK,
-		`[{"id":"`+id1+`","name":"Bench","serial":"`+sn1+`","local_ip":"192.168.1.50","model":"P1S","extra":1},"junk",{"name":"no id"},{"id":""},null]`)
+		`[{"id":"`+id1+`","name":"Bench","serial":"`+sn1+`","local_ip":"192.168.1.50","model":"P1S","family":"bambu","extra":1},`+
+			`{"id":"`+id2+`","name":"MK4","serial":"`+sn2+`","model":"MK4S","family":"prusa"},"junk",{"name":"no id"},{"id":""},null]`)
 	remote, err := Fetch(context.Background(), api.NewClient("layerdeck/test", netx.Dial()), srv.URL, "tok")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Remote{{ID: id1, Name: "Bench", Serial: sn1, LocalIP: "192.168.1.50", Model: "P1S"}}
+	want := []Remote{
+		{ID: id1, Name: "Bench", Serial: sn1, LocalIP: "192.168.1.50", Model: "P1S", Family: "bambu"},
+		{ID: id2, Name: "MK4", Serial: sn2, Model: "MK4S", Family: "prusa"},
+	}
 	if !reflect.DeepEqual(remote, want) {
 		t.Errorf("Fetch = %+v", remote)
 	}
@@ -215,7 +244,7 @@ func TestFetchReadsTheBridgeListWithTheToken(t *testing.T) {
 // A field of another type than the contract's reads as not given, and
 // leaves the rest of the printer as it is.
 func TestFetchReadsAWronglyTypedFieldAsNotGiven(t *testing.T) {
-	srv, _ := serve(t, http.StatusOK, `[{"id":"`+id1+`","name":5,"serial":null,"local_ip":["x"]},{"id":7}]`)
+	srv, _ := serve(t, http.StatusOK, `[{"id":"`+id1+`","name":5,"serial":null,"local_ip":["x"],"family":3},{"id":7}]`)
 	remote, err := Fetch(context.Background(), api.NewClient("t", netx.Dial()), srv.URL, "tok")
 	if err != nil {
 		t.Fatal(err)
@@ -253,5 +282,15 @@ func TestFetchNeedsALink(t *testing.T) {
 	}
 	if len(*got) != 0 {
 		t.Errorf("%d requests sent without a token", len(*got))
+	}
+}
+
+// Bambu says whether this client's driver follows the printer: a family of
+// bambu, or none at all from a server older than the family.
+func TestBambuIsTheBambuFamilyOrNone(t *testing.T) {
+	for family, want := range map[string]bool{"": true, "bambu": true, "prusa": false, "qidi": false, "Bambu": false} {
+		if got := (Remote{Family: family}).Bambu(); got != want {
+			t.Errorf("Bambu() of family %q = %v, want %v", family, got, want)
+		}
 	}
 }

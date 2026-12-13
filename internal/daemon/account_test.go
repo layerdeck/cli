@@ -76,6 +76,54 @@ func TestANewPrinterOnTheAccountIsWrittenAndFollowedAtOnce(t *testing.T) {
 	}
 }
 
+// The server lists every printer of the workspace with its driver family:
+// only the Bambu ones are written into the config and followed, a printer
+// of another family is said once at info, by id, and a printer listed
+// without a family (an older server) is Bambu.
+func TestOnlyTheAccountsBambuPrintersAreWrittenAndFollowed(t *testing.T) {
+	logs := captureLog(t)
+	a := newAPI(t, "tok")
+	withFamily := func(r map[string]string, family string) map[string]string {
+		r["family"] = family
+		return r
+	}
+	a.setPrinters(
+		withFamily(remote("id-a", "A", "Bench", "10.0.0.1"), "bambu"),
+		withFamily(remote("id-p", "P", "Prusa", "10.0.0.5"), "prusa"),
+		remote("id-b", "B", "Garage", "10.0.0.2"),
+		withFamily(remote("id-q", "Q", "Qidi", "10.0.0.6"), "qidi"),
+	)
+	w := newWatchers()
+	ownConfig(t)
+	// Q is in the config with a printer_id, so it is followed until the
+	// account is read; then the account has the say.
+	save(t, config.Config{Server: a.url(), Token: "tok",
+		Printers: []config.Printer{{Serial: "Q", PrinterID: "id-q"}}})
+	start(t, filepath.Join(t.TempDir(), "outbox"), withAccount(w, 30*time.Millisecond))
+	eventually(t, "A and B followed, Q not, and three reads", func() bool {
+		return w.isLive("A") && w.isLive("B") && !w.isLive("Q") && a.printerReads() >= 3
+	})
+	if w.isLive("P") || w.starts("P") != 0 {
+		t.Errorf("P live %v (%d starts); it is not a Bambu printer", w.isLive("P"), w.starts("P"))
+	}
+	if p, ok := entryOf(t, "P"); ok {
+		t.Errorf("the Prusa was written into the config: %+v", p)
+	}
+	if q, _ := entryOf(t, "Q"); q.Name != "" || q.IP != "" {
+		t.Errorf("the Qidi's entry was changed: %+v", q)
+	}
+	text := logs.String()
+	for _, id := range []string{"id-p", "id-q"} {
+		line := "INFO the account's printer " + id
+		if n := strings.Count(text, line); n != 1 {
+			t.Errorf("%d lines for %s, want 1:\n%s", n, id, text)
+		}
+	}
+	if strings.Contains(text, "id-a ") || strings.Contains(text, "id-b ") || strings.Contains(text, "WARNING") {
+		t.Errorf("logged:\n%s", text)
+	}
+}
+
 // A printer taken off the account is no longer followed, and stays in the
 // config.
 func TestAPrinterGoneFromTheAccountIsNoLongerFollowed(t *testing.T) {
