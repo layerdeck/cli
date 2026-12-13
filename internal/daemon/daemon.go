@@ -77,6 +77,9 @@ type Daemon struct {
 	sup     *Supervisor
 	wake    chan struct{} // the outbox loop's: a poke, a hello, a config change
 	reload  chan struct{}
+	// accountWake makes the account part read now: the server took a
+	// paused token again.
+	accountWake chan struct{}
 
 	mu        sync.Mutex
 	cfg       config.Config
@@ -116,7 +119,7 @@ func New(o Options) *Daemon {
 	}
 	return &Daemon{o: o, runID: control.NewRunID(), started: time.Now(),
 		sup:  NewSupervisor(o.RestartFirst, o.RestartMax),
-		wake: make(chan struct{}, 1), reload: make(chan struct{}, 1)}
+		wake: make(chan struct{}, 1), reload: make(chan struct{}, 1), accountWake: make(chan struct{}, 1)}
 }
 
 // RunID names this run on the socket, in status and in the log.
@@ -338,6 +341,10 @@ func (d *Daemon) accepted(mark string) {
 	d.mu.Unlock()
 	if resumed {
 		logx.Infof("the server accepts this computer's token again; sending saved items resumes")
+		select {
+		case d.accountWake <- struct{}{}:
+		default:
+		}
 	}
 }
 

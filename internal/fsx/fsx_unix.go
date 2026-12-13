@@ -104,3 +104,6 @@ func lockFile(f *os.File) (bool, error) {
 }
 
 func unlockFile(f *os.File) { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN) }
+
+// heldOpen is false: POSIX replaces a file another process holds open.
+func heldOpen(error) bool { return false }

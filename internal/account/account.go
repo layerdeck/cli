@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/layerdeck/cli/internal/api"
@@ -71,15 +72,16 @@ func Fetch(ctx context.Context, c *api.Client, server, token string) ([]Remote, 
 
 // Merge brings cfg in line with the account (Python's merge_account): each
 // printer with a serial of the right shape, the server's (trimmed) or else
-// the serial of the entry whose printer_id is its id, gets its printer_id,
+// the serial of the last entry whose printer_id is its id, gets its printer_id,
 // its name and, when the server has one, its local_ip as ip. A printer not
 // in the config gets a new entry; nothing is removed. It returns the
-// account's serials, and whether cfg changed.
+// account's serials, and whether an entry changed or was added (an empty
+// list and none are the same).
 func Merge(cfg *config.Config, remote []Remote) (serials map[string]bool, changed bool) {
 	before := clonePrinters(cfg.Printers)
 	byID := map[string]string{}
 	for _, p := range cfg.Printers {
-		if _, seen := byID[p.PrinterID]; p.PrinterID != "" && !seen {
+		if p.PrinterID != "" {
 			byID[p.PrinterID] = p.Serial
 		}
 	}
@@ -100,7 +102,7 @@ func Merge(cfg *config.Config, remote []Remote) (serials map[string]bool, change
 		}
 		serials[serial] = true
 	}
-	return serials, !reflect.DeepEqual(before, cfg.Printers)
+	return serials, !slices.EqualFunc(before, cfg.Printers, func(a, b config.Printer) bool { return reflect.DeepEqual(a, b) })
 }
 
 // entry is the config's entry for serial, appended when there is none.

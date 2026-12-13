@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/layerdeck/cli/internal/fsx"
+	"github.com/layerdeck/cli/internal/state"
 )
 
 // Two updates at once, each adding a printer: both land, as each loads
@@ -203,5 +205,54 @@ func TestUpdateMakesTheFolderOfANewConfig(t *testing.T) {
 	}
 	if c := mustLoad(t); c.Server != "https://a.example" {
 		t.Errorf("server %q", c.Server)
+	}
+}
+
+// foreignFolder makes the owner check of a --config file's folder fail,
+// as it does for a folder another user owns that this one may write
+// (/etc/layerdeck with a group, say).
+func foreignFolder(t *testing.T) {
+	t.Helper()
+	old := lockForeign
+	lockForeign = func(path string, _ time.Duration) (*fsx.Lock, error) {
+		return nil, &fsx.UnsafeDirError{Dir: filepath.Dir(path), Reason: "belongs to another user (uid 0)"}
+	}
+	t.Cleanup(func() { lockForeign = old })
+}
+
+// A config this user can write is saveable in a folder it does not own:
+// the lock is then taken in this user's state folder, one per config, and
+// still keeps two changes apart.
+func TestAConfigInAnotherUsersFolderIsLockedInTheStateFolder(t *testing.T) {
+	path := useTempPath(t)
+	foreignFolder(t)
+	if err := Update(func(c *Config) (bool, error) {
+		c.Server = "https://a.example"
+		return true, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if c := mustLoad(t); c.Server != "https://a.example" {
+		t.Errorf("server %q", c.Server)
+	}
+	if err := SaveToken(&Config{}, "tok"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path + ".lock"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a lock beside the config: %v", err)
+	}
+	restore := lockWait
+	lockWait = 200 * time.Millisecond
+	t.Cleanup(func() { lockWait = restore })
+	held, err := fsx.TryLock(state.ConfigLockPath(path), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = held.Unlock() })
+	if err := Update(func(*Config) (bool, error) { return true, nil }); !errors.Is(err, fsx.ErrBusy) {
+		t.Errorf("Update with the state folder's lock held = %v", err)
+	}
+	if other := filepath.Join(filepath.Dir(path), "other.json"); state.ConfigLockPath(other) == state.ConfigLockPath(path) {
+		t.Error("two configs share one lock")
 	}
 }

@@ -27,6 +27,38 @@ var ErrNotDurable = errors.New("the folder could not be synced, so the new file 
 // inject a failure.
 var syncDir = syncFolder
 
+// ErrInUse: a file could not be replaced, after a few tries over about a
+// second, because another program holds it open (Windows refuses a rename
+// over such a file with a sharing or an access error). It is not a file
+// that may not be written.
+var ErrInUse = errors.New("another program may hold it open")
+
+// The rename that replaces a file, how to tell a refusal that passes, and
+// how often and how long to try again: 5 tries, 50 ms apart and doubling,
+// about 750 ms in all. Tests swap them.
+var (
+	renameFile  = os.Rename
+	renameInUse = heldOpen
+	renameTries = 5
+	renameWait  = 50 * time.Millisecond
+)
+
+// replace renames from over to, again while another program holds to open.
+func replace(from, to string) error {
+	wait := renameWait
+	for try := 1; ; try++ {
+		err := renameFile(from, to)
+		if err == nil || !renameInUse(err) {
+			return err
+		}
+		if try >= renameTries {
+			return fmt.Errorf("%w; %w", err, ErrInUse)
+		}
+		time.Sleep(wait)
+		wait *= 2
+	}
+}
+
 // UnsafeDirError: a folder Layerdeck would write in is a symlink, not a
 // folder, or another user's. Nothing is written in it or deleted from it.
 type UnsafeDirError struct{ Dir, Reason string }
@@ -93,9 +125,11 @@ func WriteAtomicShared(path string, data []byte) error {
 // writeAtomic writes data to path through a fresh 0600 temp file in the
 // same folder, flushed to disk and renamed over path: never a predictable
 // name a planted symlink could stand in for, never briefly readable by
-// others, never half written. Then the rename itself is made durable by
-// syncing the folder (POSIX only). When that sync fails, the file is
-// already in place and the error wraps ErrNotDurable.
+// others, never half written. A rename refused while another program holds
+// path open is tried again for a moment, then wraps ErrInUse. Then the
+// rename itself is made durable by syncing the folder (POSIX only). When
+// that sync fails, the file is already in place and the error wraps
+// ErrNotDurable.
 func writeAtomic(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*.tmp")
@@ -121,7 +155,7 @@ func writeAtomic(path string, data []byte) error {
 		_ = os.Remove(name)
 		return err
 	}
-	if err := os.Rename(name, path); err != nil {
+	if err := replace(name, path); err != nil {
 		_ = os.Remove(name)
 		return err
 	}

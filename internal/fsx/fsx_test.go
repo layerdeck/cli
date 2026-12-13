@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -147,5 +148,65 @@ func TestAFailedFolderSyncIsReportedAfterTheRename(t *testing.T) {
 	}
 	if raw, err := os.ReadFile(path); err != nil || string(raw) != "new" {
 		t.Errorf("after the failed sync: %q, %v; want the renamed file", raw, err)
+	}
+}
+
+// renameFails makes the next fails renames fail with err, through the
+// test seam, and counts every try.
+func renameFails(t *testing.T, fails int, err error) *int {
+	t.Helper()
+	tries := 0
+	oldRename, oldInUse, oldWait := renameFile, renameInUse, renameWait
+	renameFile = func(from, to string) error {
+		tries++
+		if tries <= fails {
+			return &os.LinkError{Op: "rename", Old: from, New: to, Err: err}
+		}
+		return os.Rename(from, to)
+	}
+	renameInUse = func(e error) bool { return errors.Is(e, errHeldOpen) }
+	renameWait = time.Millisecond
+	t.Cleanup(func() { renameFile, renameInUse, renameWait = oldRename, oldInUse, oldWait })
+	return &tries
+}
+
+// errHeldOpen stands for Windows' sharing and access errors on a rename
+// over a file another process holds open.
+var errHeldOpen = errors.New("the process cannot access the file because it is being used by another process")
+
+// A rename refused because another program holds the file open (Windows:
+// an editor, a virus scanner, an indexer) is tried again for a moment.
+func TestARenameOverAFileHeldOpenIsTriedAgain(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "item.json")
+	tries := renameFails(t, renameTries-1, errHeldOpen)
+	if err := WriteAtomic(path, []byte("new")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "new" || *tries != renameTries {
+		t.Fatalf("file %q (%v) after %d tries", got, err, *tries)
+	}
+}
+
+// Held open past the last try, the write fails with ErrInUse, and leaves
+// no temp file.
+func TestAFileHeldOpenTooLongIsInUse(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "item.json")
+	tries := renameFails(t, 100, errHeldOpen)
+	err := WriteAtomic(path, []byte("new"))
+	if !errors.Is(err, ErrInUse) || !errors.Is(err, errHeldOpen) || *tries != renameTries {
+		t.Fatalf("WriteAtomic = %v after %d tries", err, *tries)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatalf("left %v", entries)
+	}
+}
+
+// Any other failure is not tried again.
+func TestAnotherRenameFailureIsNotTriedAgain(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "item.json")
+	tries := renameFails(t, 100, fs.ErrPermission)
+	if err := WriteAtomic(path, []byte("new")); errors.Is(err, ErrInUse) || !errors.Is(err, fs.ErrPermission) || *tries != 1 {
+		t.Fatalf("WriteAtomic = %v after %d tries", err, *tries)
 	}
 }

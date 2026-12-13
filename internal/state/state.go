@@ -89,6 +89,14 @@ func PendingPath(configPath string) string {
 	return filepath.Join(Dir(), "pending_link-"+hex.EncodeToString(sum[:])[:16]+".json")
 }
 
+// ConfigLockPath is the lock of the config at configPath when the config's
+// own folder is another user's, so no lock can go beside it: one file per
+// config, named from its absolute path.
+func ConfigLockPath(configPath string) string {
+	sum := sha256.Sum256([]byte(absolute(configPath)))
+	return filepath.Join(Dir(), "config_lock-"+hex.EncodeToString(sum[:])[:16]+".lock")
+}
+
 // LockQueue checks the state folder and every folder down to the outbox
 // (fsx.PrivateTree), then takes the outbox's write lock, waiting at most
 // wait. A server switch takes it before it saves the config and hands it

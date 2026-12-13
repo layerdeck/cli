@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
 	"github.com/layerdeck/cli/internal/account"
 	"github.com/layerdeck/cli/internal/api"
 	"github.com/layerdeck/cli/internal/config"
+	"github.com/layerdeck/cli/internal/hint"
 	"github.com/layerdeck/cli/internal/logx"
 )
 
@@ -20,13 +22,22 @@ const AccountName = "account"
 // accountWorker reads the account's printers every AccountEvery, writes
 // them into the config (account.Merge) and tells the daemon which printers
 // to follow. Its fingerprint is the server and the token's mark, so a
-// relink starts it again, and it reads at once.
+// relink starts it again, and it reads at once. It also reads at once when
+// the server takes a paused token again (Daemon.accepted).
 type accountWorker struct {
 	d  *Daemon
 	fp string
 
-	failing bool   // the last read failed; a warning was logged
+	// failing is the kind of the last read's failure, "" after one that
+	// worked: a warning is logged when it changes, an info line while it
+	// stays.
+	failing string
 	said    string // the read-only lines logged last, so they are said once
+	// unwritten is the cause the config last could not be written for,
+	// "" after a write that worked, so each cause is warned about once.
+	unwritten string
+	// update is config.Update; tests swap it.
+	update func(change func(c *config.Config) (bool, error)) error
 }
 
 func (w *accountWorker) Name() string        { return AccountName }
@@ -41,6 +52,7 @@ func (w *accountWorker) Run(ctx context.Context, report func(state, detail strin
 		case <-ctx.Done():
 			return nil
 		case <-tick.C:
+		case <-w.d.accountWake:
 		}
 	}
 }
@@ -60,9 +72,9 @@ func (w *accountWorker) read(ctx context.Context, report func(state, detail stri
 	if err == nil {
 		var serials map[string]bool
 		if serials, err = w.merge(remote); err == nil {
-			if w.failing {
+			if w.failing != "" {
 				logx.Infof("the account's printers can be read again from %s", api.Shown(server))
-				w.failing = false
+				w.failing = ""
 			}
 			d.followAccount(serials)
 			report("running", "")
@@ -76,13 +88,25 @@ func (w *accountWorker) read(ctx context.Context, report func(state, detail stri
 	if !d.accountKnown() {
 		keeping = "following every printer of the config with a printer_id"
 	}
-	msg := fmt.Sprintf("could not read the account's printers from %s (%v); %s, and trying again in %s; "+
-		"if this goes on, check the network and the server address", api.Shown(server), err, keeping, d.o.AccountEvery)
-	if w.failing {
+	kind, why, fix := "other", fmt.Sprintf("(%v)", err), "if this goes on, check the network and the server address"
+	var he *api.HTTPError
+	switch {
+	case errors.As(err, &he) && he.Status == http.StatusUnauthorized:
+		kind, why, fix = "rejected", "("+hint.RejectedToken()+")", ""
+	case errors.As(err, &he) && he.Status == http.StatusForbidden:
+		kind, why, fix = "forbidden", "(the server does not let this computer's token read them, HTTP 403; relink with: "+
+			hint.Command("link")+")", ""
+	}
+	msg := fmt.Sprintf("could not read the account's printers from %s %s; %s, and trying again in %s",
+		api.Shown(server), why, keeping, d.o.AccountEvery)
+	if fix != "" {
+		msg += "; " + fix
+	}
+	if w.failing == kind {
 		logx.Infof("%s", msg)
 	} else {
 		logx.Warnf("%s", msg)
-		w.failing = true
+		w.failing = kind
 	}
 	report("retrying", msg)
 }
@@ -95,7 +119,11 @@ func (w *accountWorker) read(ctx context.Context, report func(state, detail stri
 func (w *accountWorker) merge(remote []account.Remote) (map[string]bool, error) {
 	var serials map[string]bool
 	var wrote bool
-	err := config.Update(func(c *config.Config) (bool, error) {
+	update := w.update
+	if update == nil {
+		update = config.Update
+	}
+	err := update(func(c *config.Config) (bool, error) {
 		var changed bool
 		serials, changed = account.Merge(c, remote)
 		wrote = changed
@@ -105,6 +133,7 @@ func (w *accountWorker) merge(remote []account.Remote) (map[string]bool, error) 
 		if wrote {
 			logx.Infof("wrote the account's printers into the config %s", config.Path())
 		}
+		w.unwritten = ""
 		return serials, nil
 	}
 	cfg, lerr := config.Load()
@@ -115,13 +144,18 @@ func (w *accountWorker) merge(remote []account.Remote) (map[string]bool, error) 
 	merged.Printers = append([]config.Printer(nil), cfg.Printers...)
 	serials, changed := account.Merge(&merged, remote)
 	var ro *config.ReadOnlyError
-	switch {
+	switch lines := changes(cfg.Printers, merged.Printers); {
 	case !errors.As(err, &ro):
-		logx.Warnf("could not write the account's printers into the config (%v); following them anyway, and trying again in %s",
+		msg := fmt.Sprintf("could not write the account's printers into the config (%v); following them anyway, and trying again in %s",
 			err, w.d.o.AccountEvery)
-	case changed:
-		msg := fmt.Sprintf("%v; to keep it in line with the account, change it by hand: %s",
-			ro, strings.Join(changes(cfg.Printers, merged.Printers), "; "))
+		if cause := err.Error(); cause != w.unwritten {
+			logx.Warnf("%s", msg)
+			w.unwritten = cause
+		} else {
+			logx.Infof("%s", msg)
+		}
+	case changed && len(lines) > 0:
+		msg := fmt.Sprintf("%v; to keep it in line with the account, change it by hand: %s", ro, strings.Join(lines, "; "))
 		if msg != w.said {
 			logx.Warnf("%s", msg)
 			w.said = msg

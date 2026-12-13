@@ -430,7 +430,9 @@ func ReadOnly() string {
 // The default folder is Layerdeck's own and is made 0700; a --config
 // file's folder may be shared and is never changed. A write refused for
 // permission (a read-only file or an ACL on Windows) is a *ReadOnlyError,
-// as ReadOnly would have said had it known.
+// as ReadOnly would have said had it known. A file another program holds
+// open (fsx.ErrInUse, after fsx has tried again for a moment) is not: it
+// is a plain error, unless ReadOnly now finds a reason.
 func Save(c Config) error {
 	path := Path()
 	if why := ReadOnly(); why != "" {
@@ -446,6 +448,14 @@ func Save(c Config) error {
 	shared := override != ""
 	mu.RUnlock()
 	if err := writeConfig(shared, path, data); err != nil {
+		if errors.Is(err, fsx.ErrInUse) {
+			// Windows: another program holds the file open, or an ACL
+			// denies replacing it; ReadOnly opens it to tell which.
+			if why := ReadOnly(); why != "" {
+				return &ReadOnlyError{Path: path, Reason: why}
+			}
+			return fmt.Errorf("could not replace the config %s (%w); close the program that holds it and try again", path, err)
+		}
 		if errors.Is(err, fs.ErrPermission) {
 			return &ReadOnlyError{Path: path, Reason: fmt.Sprintf("it cannot be written (%v); make it writable, or put the change in it by hand", err)}
 		}
@@ -564,9 +574,15 @@ var lockWait = 2 * time.Second
 // loads, changes and saves it.
 func LockPath() string { return Path() + ".lock" }
 
+// lockForeign is fsx.LockForeign; a test swaps it to fail the owner check.
+var lockForeign = fsx.LockForeign
+
 // lock takes LockPath. The default folder is Layerdeck's own and is made
 // private; a --config file's folder is made when missing and otherwise left
-// as it is.
+// as it is. A --config file in a folder this user does not own (one it may
+// still write, through a group) is locked in this user's state folder
+// instead (state.ConfigLockPath): that keeps this user's processes apart,
+// though not those of the folder's owner, which lock beside the file.
 func lock() (*fsx.Lock, error) {
 	path := LockPath()
 	mu.RLock()
@@ -576,7 +592,11 @@ func lock() (*fsx.Lock, error) {
 	var err error
 	if shared {
 		if err = os.MkdirAll(filepath.Dir(path), 0o700); err == nil {
-			l, err = fsx.LockForeign(path, lockWait)
+			l, err = lockForeign(path, lockWait)
+		}
+		if unsafe := (*fsx.UnsafeDirError)(nil); errors.As(err, &unsafe) {
+			path = state.ConfigLockPath(Path())
+			l, err = fsx.TryLock(path, lockWait)
 		}
 	} else {
 		l, err = fsx.TryLock(path, lockWait)

@@ -3,14 +3,19 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/layerdeck/cli/internal/account"
+	"github.com/layerdeck/cli/internal/api"
 	"github.com/layerdeck/cli/internal/config"
+	"github.com/layerdeck/cli/internal/hint"
 )
 
 // withAccount runs the account part against the fake server every every,
@@ -237,5 +242,106 @@ func TestTheAccountPartIsNotAPrinter(t *testing.T) {
 	st := statusOf(t, r)
 	if len(st.Printers) != 1 || st.Printers[0].Name != "printer/A" {
 		t.Errorf("printers %+v", st.Printers)
+	}
+}
+
+// accountPart is the account part of a daemon that is not running, with
+// read as its read of the account, and a config with the token tok.
+func accountPart(t *testing.T, read func(ctx context.Context, server, token string) ([]account.Remote, error)) *accountWorker {
+	t.Helper()
+	ownConfig(t)
+	save(t, config.Config{Server: "https://api.example", Token: "tok",
+		Printers: []config.Printer{{Serial: "A", PrinterID: "id-a"}}})
+	d := New(Options{Account: read, AccountEvery: time.Hour})
+	return &accountWorker{d: d}
+}
+
+func noReport(string, string) {}
+
+// A config that cannot be written for a reason other than read-only (a
+// lock held too long, a full disk) is warned about once per cause; the
+// same cause again is an info line.
+func TestAConfigThatCannotBeWrittenIsWarnedAboutOncePerCause(t *testing.T) {
+	logs := captureLog(t)
+	w := accountPart(t, func(context.Context, string, string) ([]account.Remote, error) {
+		return []account.Remote{{ID: "id-a", Serial: "A", Name: "Bench"}}, nil
+	})
+	cause := errors.New("no space left on device")
+	w.update = func(func(*config.Config) (bool, error)) error { return cause }
+	for range 3 {
+		w.read(t.Context(), noReport)
+	}
+	cause = errors.New("input/output error")
+	w.read(t.Context(), noReport)
+	text := logs.String()
+	if n := strings.Count(text, "WARNING could not write the account's printers"); n != 2 {
+		t.Errorf("%d warnings, want one per cause:\n%s", n, text)
+	}
+	if n := strings.Count(text, "INFO could not write the account's printers"); n != 2 {
+		t.Errorf("%d info lines for the repeats, want 2:\n%s", n, text)
+	}
+}
+
+// "printers": [] in a read-only config, and an account with nothing to
+// add: nothing changes, so nothing is said.
+func TestAReadOnlyConfigWithAnEmptyListSaysNothing(t *testing.T) {
+	logs := captureLog(t)
+	w := accountPart(t, func(context.Context, string, string) ([]account.Remote, error) {
+		return []account.Remote{{ID: "id-x"}}, nil
+	})
+	path := config.Path()
+	if err := os.WriteFile(path, []byte(`{"version":2,"server":"https://api.example","token":"tok","printers":[]}`), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(path, 0o600) })
+	w.read(t.Context(), noReport)
+	if text := logs.String(); strings.Contains(text, "read-only") || strings.Contains(text, "WARNING") {
+		t.Errorf("logged:\n%s", text)
+	}
+}
+
+// A token the server refuses is named as such, with the command that
+// links this computer again, not as a network problem.
+func TestARefusedTokenIsNamedWhenTheAccountIsRead(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+		logs := captureLog(t)
+		w := accountPart(t, func(context.Context, string, string) ([]account.Remote, error) {
+			return nil, &api.HTTPError{Status: status}
+		})
+		var detail string
+		w.read(t.Context(), func(_, d string) { detail = d })
+		if !strings.Contains(detail, "token") || !strings.Contains(detail, hint.Command("link")) ||
+			strings.Contains(detail, "check the network") {
+			t.Errorf("%d: detail = %q", status, detail)
+		}
+		if !strings.Contains(logs.String(), "WARNING") {
+			t.Errorf("%d: not warned:\n%s", status, logs.String())
+		}
+	}
+}
+
+// A token paused after a 401 reads nothing; when the server takes it
+// again, the account part reads at once, not at its next turn.
+func TestTheAccountIsReadAtOnceWhenAPausedTokenIsAcceptedAgain(t *testing.T) {
+	var reads atomic.Int32
+	w := accountPart(t, func(context.Context, string, string) ([]account.Remote, error) {
+		reads.Add(1)
+		return nil, nil
+	})
+	d := w.d
+	_, _, mark := d.settings()
+	d.reject(mark)
+	states := make(chan string, 8)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx, func(state, _ string) { states <- state }) }()
+	if s := <-states; s != "idle" || reads.Load() != 0 {
+		t.Fatalf("state %q, %d reads with a paused token", s, reads.Load())
+	}
+	d.accepted(mark)
+	eventually(t, "a read once the token is accepted", func() bool { return reads.Load() == 1 })
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }

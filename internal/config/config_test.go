@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/layerdeck/cli/internal/fsx"
 	"github.com/layerdeck/cli/internal/logx"
 )
 
@@ -462,6 +464,26 @@ func TestAWriteRefusedForPermissionIsAReadOnlyConfig(t *testing.T) {
 	}
 	if after, _ := os.ReadFile(path); !bytes.Equal(before, after) {
 		t.Error("the config changed")
+	}
+}
+
+// Windows refuses to replace a config another program holds open. fsx
+// tries again for a moment; past that, a config whose file and folder may
+// be written is not read-only: the error says another program holds it.
+func TestAConfigHeldOpenIsNotReadOnly(t *testing.T) {
+	path := useTempPath(t)
+	if err := Save(Config{Server: "https://a.example"}); err != nil {
+		t.Fatal(err)
+	}
+	old := writeConfig
+	writeConfig = func(_ bool, p string, _ []byte) error {
+		return fmt.Errorf("%w; %w", &os.LinkError{Op: "rename", Old: p + ".tmp", New: p, Err: fs.ErrPermission}, fsx.ErrInUse)
+	}
+	t.Cleanup(func() { writeConfig = old })
+	err := Save(Config{Server: "https://b.example"})
+	var ro *ReadOnlyError
+	if err == nil || errors.As(err, &ro) || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "hold") {
+		t.Fatalf("Save = %v, want an error that is not read-only", err)
 	}
 }
 

@@ -2,7 +2,9 @@ package account
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -129,6 +131,41 @@ func TestMergeBringsTheConfigInLineWithTheAccount(t *testing.T) {
 				t.Errorf("token %q", cfg.Token)
 			}
 		})
+	}
+}
+
+// An entry the id matches is the last with that printer_id, as Python's
+// dict comprehension keeps the last. The server gave printer id1 no
+// serial, then sn2, then none again: the entry it follows is sn2's.
+func TestMergeMatchesTheLastEntryWithTheID(t *testing.T) {
+	cfg := config.Config{Printers: []config.Printer{{Serial: sn1, PrinterID: id1}}}
+	for i, round := range []struct {
+		serial string
+		want   string
+	}{{"", sn1}, {sn2, sn2}, {"", sn2}} {
+		serials, _ := Merge(&cfg, []Remote{{ID: id1, Name: fmt.Sprint("round ", i), Serial: round.serial}})
+		if !reflect.DeepEqual(serials, map[string]bool{round.want: true}) {
+			t.Fatalf("round %d: serials %v, want %s", i, serials, round.want)
+		}
+	}
+	want := []config.Printer{{Serial: sn1, PrinterID: id1, Name: "round 0"}, {Serial: sn2, PrinterID: id1, Name: "round 2"}}
+	if !reflect.DeepEqual(cfg.Printers, want) {
+		t.Errorf("printers\n got %+v\nwant %+v", cfg.Printers, want)
+	}
+}
+
+// "printers": [] is no printers, as a config without the key: an account
+// that adds none changes nothing.
+func TestAnEmptyPrinterListIsNotAChange(t *testing.T) {
+	var cfg config.Config
+	if err := json.Unmarshal([]byte(`{"version":2,"printers":[]}`), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if _, changed := Merge(&cfg, nil); changed {
+		t.Error("an empty account changed an empty list")
+	}
+	if _, changed := Merge(&cfg, []Remote{{ID: id1}}); changed {
+		t.Error("a printer without a serial changed an empty list")
 	}
 }
 

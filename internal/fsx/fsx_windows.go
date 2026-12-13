@@ -74,3 +74,13 @@ func lockFile(f *os.File) (bool, error) {
 func unlockFile(f *os.File) {
 	_ = windows.UnlockFileEx(windows.Handle(f.Fd()), 0, 1, 0, new(windows.Overlapped))
 }
+
+// heldOpen is a rename refused because another process holds the file
+// open: without FILE_SHARE_DELETE that is ERROR_ACCESS_DENIED, and a
+// sharing or lock violation otherwise. An ACL that denies writing gives
+// ERROR_ACCESS_DENIED too; it is tried again, then reported as ErrInUse,
+// and the caller tells the two apart by trying to open the file.
+func heldOpen(err error) bool {
+	return errors.Is(err, windows.ERROR_SHARING_VIOLATION) || errors.Is(err, windows.ERROR_LOCK_VIOLATION) ||
+		errors.Is(err, windows.ERROR_ACCESS_DENIED)
+}
