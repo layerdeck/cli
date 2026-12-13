@@ -148,10 +148,10 @@ func updatesText(c config.Config) string {
 }
 
 func channel(c config.Config) string {
-	if c.Channel == "" {
+	if c.UpdateChannel == "" {
 		return "stable"
 	}
-	return c.Channel
+	return c.UpdateChannel
 }
 
 // printerRow is one printer: its config entry, and the daemon's part for

@@ -454,8 +454,8 @@ func TestSettingsApplyAtOnce(t *testing.T) {
 		t.Errorf("auto-update %v\n%s", f.cfg.AutoUpdate, s.view())
 	}
 	s.press("down", "enter")
-	if f.cfg.Channel != "pre-release" {
-		t.Errorf("channel %q", f.cfg.Channel)
+	if f.cfg.UpdateChannel != "pre-release" {
+		t.Errorf("channel %q", f.cfg.UpdateChannel)
 	}
 	s.press("down", "enter")
 	if f.cfg.AMSPreview == nil || *f.cfg.AMSPreview {

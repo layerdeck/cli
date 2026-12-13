@@ -166,14 +166,6 @@ func TestNoCommandInATerminalOpensTheScreen(t *testing.T) {
 	}
 }
 
-func TestUnlinkIsKnownButNotHereYet(t *testing.T) {
-	isolate(t)
-	var out, errOut bytes.Buffer
-	if code := run([]string{"unlink"}, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), "layerdeck unlink is not in this pre-release yet") {
-		t.Errorf("exit %d, stderr %q", code, errOut.String())
-	}
-}
-
 func TestAPathAloneRunsTheHookAsTheSlicerCallsIt(t *testing.T) {
 	cfg, _ := isolate(t)
 	for _, args := range [][]string{

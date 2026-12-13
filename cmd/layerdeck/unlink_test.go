@@ -14,6 +14,7 @@ import (
 	"github.com/layerdeck/cli/internal/addrbook"
 	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/control/controltest"
+	"github.com/layerdeck/cli/internal/history"
 	"github.com/layerdeck/cli/internal/outbox"
 	"github.com/layerdeck/cli/internal/state"
 )
@@ -68,7 +69,7 @@ func linkedState(t *testing.T, server string, cfg config.Config) {
 		[]byte(`{"format":"layerdeck-outbox","server":"`+server+`"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{filepath.Join(state.Dir(), historyName), addrbook.Path()} {
+	for _, p := range []string{filepath.Join(state.Dir(), history.FileName), addrbook.Path()} {
 		if err := os.WriteFile(p, []byte("{}\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -80,7 +81,7 @@ func assertCleared(t *testing.T) {
 	if n := outbox.New(state.OutboxDir(), nil).Count(); n != 0 {
 		t.Errorf("%d saved items left", n)
 	}
-	for _, p := range []string{filepath.Join(state.OutboxDir(), "rejected", "r.json"), filepath.Join(state.Dir(), historyName), addrbook.Path()} {
+	for _, p := range []string{filepath.Join(state.OutboxDir(), "rejected", "r.json"), filepath.Join(state.Dir(), history.FileName), addrbook.Path()} {
 		if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("%s is left: %v", p, err)
 		}

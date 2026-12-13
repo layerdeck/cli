@@ -54,7 +54,7 @@ Every command takes --config FILE (default: config.v2.json in the config folder)
 // Commands of later phases. They are known names, so they are never taken
 // for a G-code path.
 var later = map[string]bool{
-	"init": true, "unlink": true,
+	"init": true,
 }
 
 // known is every first argument that names a command, never a G-code path.

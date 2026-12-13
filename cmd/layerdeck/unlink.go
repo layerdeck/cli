@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -16,6 +15,7 @@ import (
 	"github.com/layerdeck/cli/internal/api"
 	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/hint"
+	"github.com/layerdeck/cli/internal/history"
 	"github.com/layerdeck/cli/internal/logx"
 	"github.com/layerdeck/cli/internal/netx"
 	"github.com/layerdeck/cli/internal/outbox"
@@ -36,9 +36,6 @@ reached, the computer is still unlinked here, and the token stays valid on
 the server until it is revoked on the website. Exit 0 when all of it was
 done, 1 otherwise.
 `
-
-// historyName is the local history's file in the state folder (part 3d).
-const historyName = "history.jsonl"
 
 // runUnlink is layerdeck unlink.
 func runUnlink(ctx context.Context, args []string, stdout, stderr io.Writer) int {
@@ -173,11 +170,13 @@ func clearState(stdout, stderr io.Writer) bool {
 		return false
 	}
 	ok := true
-	for _, path := range []string{filepath.Join(state.Dir(), historyName), addrbook.Path()} {
-		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			fmt.Fprintf(stderr, "could not remove %s (%v); remove it yourself\n", path, err)
-			ok = false
-		}
+	if err := history.Clear(); err != nil {
+		fmt.Fprintf(stderr, "could not remove %s (%v); remove it yourself\n", history.Path(), err)
+		ok = false
+	}
+	if err := os.Remove(addrbook.Path()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		fmt.Fprintf(stderr, "could not remove %s (%v); remove it yourself\n", addrbook.Path(), err)
+		ok = false
 	}
 	fmt.Fprintf(stdout, "cleared the state folder %s: %d saved items, the local history and the learned printer addresses\n", state.Dir(), dropped)
 	logx.Infof("unlink: cleared %s (%d saved items)", state.Dir(), dropped)

@@ -358,7 +358,7 @@ func (m Model) settingsAct() (tea.Model, tea.Cmd) {
 			next = "stable"
 		}
 		return m, m.save("switch to the "+next+" channel", "put this line in it: "+config.Line("channel", next),
-			func(c *config.Config) (bool, error) { c.Channel = next; return true, nil })
+			func(c *config.Config) (bool, error) { c.UpdateChannel = next; return true, nil })
 	case "ams_preview":
 		on := c.AMSPreview != nil && !*c.AMSPreview
 		return m, m.save("turn plate previews "+onOff(on), "put this line in it: "+config.Line("ams_preview", on),
