@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/layerdeck/cli/internal/control"
+	"github.com/layerdeck/cli/internal/logx"
 )
 
 // fakeWorker runs until its context ends, unless run says otherwise.
@@ -64,9 +65,10 @@ func TestAFailingWorkerIsStartedAgain(t *testing.T) {
 	w := &fakeWorker{name: "printer/A", run: func(context.Context, func(string, string)) error { return errors.New("boom") }}
 	s.Reconcile(context.Background(), []Worker{w})
 	eventually(t, "three starts", func() bool { return w.starts.Load() >= 3 })
-	if p := partOf(s, "printer/A"); p.State != "failed" || !strings.Contains(p.Detail, "boom") {
-		t.Errorf("part %+v", p)
-	}
+	eventually(t, "failed with its error", func() bool {
+		p := partOf(s, "printer/A")
+		return p.State == "failed" && strings.Contains(p.Detail, "boom")
+	})
 }
 
 // One part failing never stops the others.
@@ -140,5 +142,188 @@ func TestStatesAreSortedAndSayWhenTheyChanged(t *testing.T) {
 	}
 	if _, err := time.Parse(time.RFC3339, got[0].Since); err != nil {
 		t.Errorf("since %q: %v", got[0].Since, err)
+	}
+}
+
+// slowToStop reports running, closes cancelled once its context ends, and
+// then takes 100 ms to return.
+func slowToStop(name, fp string, cancelled chan struct{}) *fakeWorker {
+	return &fakeWorker{name: name, fp: fp, run: func(ctx context.Context, report func(string, string)) error {
+		report("running", "")
+		<-ctx.Done()
+		close(cancelled)
+		time.Sleep(100 * time.Millisecond)
+		return nil
+	}}
+}
+
+func TestStopDuringAReconcileLeavesNothingRunning(t *testing.T) {
+	s := newSup(t)
+	ctx := context.Background()
+	cancelled := make(chan struct{})
+	s.Reconcile(ctx, []Worker{slowToStop("a", "1", cancelled)})
+	eventually(t, "a running", func() bool { return partOf(s, "a").State == "running" })
+
+	a2 := &fakeWorker{name: "a", fp: "2"}
+	reconciled := make(chan struct{})
+	go func() { s.Reconcile(ctx, []Worker{a2}); close(reconciled) }()
+	<-cancelled // the Reconcile now waits for the old a to end
+	s.Stop()
+	<-reconciled
+
+	if got := s.States(); len(got) != 0 {
+		t.Errorf("after Stop, states %+v", got)
+	}
+	if a2.starts.Load() != 0 && !a2.stopped.Load() {
+		t.Error("the new a runs after Stop")
+	}
+	late := &fakeWorker{name: "late"}
+	s.Reconcile(ctx, []Worker{late})
+	if got := s.States(); len(got) != 0 {
+		t.Errorf("a Reconcile after Stop started %+v", got)
+	}
+}
+
+func TestOverlappingReconcilesLetTheLaterWin(t *testing.T) {
+	s := newSup(t)
+	ctx := context.Background()
+	cancelled := make(chan struct{})
+	s.Reconcile(ctx, []Worker{slowToStop("a", "1", cancelled)})
+	eventually(t, "a running", func() bool { return partOf(s, "a").State == "running" })
+
+	older := &fakeWorker{name: "a", fp: "2"}
+	first := make(chan struct{})
+	go func() { s.Reconcile(ctx, []Worker{older}); close(first) }()
+	<-cancelled // the first Reconcile now waits for the old a to end
+	later := &fakeWorker{name: "b"}
+	second := make(chan struct{})
+	go func() { s.Reconcile(ctx, []Worker{later}); close(second) }()
+	<-first
+	<-second
+
+	if got := s.States(); len(got) != 1 || got[0].Name != "b" {
+		t.Errorf("states %+v, want only b", got)
+	}
+	if older.starts.Load() != 0 && !older.stopped.Load() {
+		t.Error("the older config's a still runs")
+	}
+}
+
+func TestAnEndedContextDoesNotStopTheWorkers(t *testing.T) {
+	s := newSup(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	w := &fakeWorker{name: "a", fp: "1"}
+	s.Reconcile(ctx, []Worker{w})
+	eventually(t, "a running", func() bool { return partOf(s, "a").State == "running" })
+	cancel()
+	time.Sleep(50 * time.Millisecond)
+	if w.stopped.Load() || partOf(s, "a").State != "running" {
+		t.Fatalf("the end of Reconcile's ctx stopped a: %+v", partOf(s, "a"))
+	}
+
+	again := &fakeWorker{name: "a", fp: "1"}
+	s.Reconcile(context.Background(), []Worker{again})
+	if w.starts.Load() != 1 || w.stopped.Load() || again.starts.Load() != 0 {
+		t.Errorf("a was replaced (%d starts, stopped %v; the new one %d starts)", w.starts.Load(), w.stopped.Load(), again.starts.Load())
+	}
+	if p := partOf(s, "a"); p.State != "running" {
+		t.Errorf("part %+v", p)
+	}
+}
+
+func TestAnEndedEntryIsStartedAnew(t *testing.T) {
+	s := newSup(t)
+	done := make(chan struct{})
+	close(done)
+	s.mu.Lock()
+	s.running["a"] = &entry{worker: &fakeWorker{name: "a", fp: "1"}, cancel: func() {}, done: done, state: "stopped", since: time.Now()}
+	s.mu.Unlock()
+
+	fresh := &fakeWorker{name: "a", fp: "1"}
+	s.Reconcile(context.Background(), []Worker{fresh})
+	eventually(t, "the fresh a running", func() bool { return fresh.starts.Load() == 1 && partOf(s, "a").State == "running" })
+}
+
+func TestAPanicIsAFailure(t *testing.T) {
+	s := newSup(t)
+	w := &fakeWorker{name: "a", run: func(context.Context, func(string, string)) error { panic("kaboom") }}
+	s.Reconcile(context.Background(), []Worker{w})
+	eventually(t, "failed after a panic", func() bool {
+		p := partOf(s, "a")
+		return p.State == "failed" && strings.Contains(p.Detail, "it panicked (string)")
+	})
+}
+
+func outOfRange(xs []int, i int) int { return xs[i] }
+
+func TestARuntimePanicKeepsItsMessage(t *testing.T) {
+	s := newSup(t)
+	w := &fakeWorker{name: "a", run: func(context.Context, func(string, string)) error {
+		_ = outOfRange(nil, 3)
+		return nil
+	}}
+	s.Reconcile(context.Background(), []Worker{w})
+	eventually(t, "failed with the runtime's message", func() bool {
+		p := partOf(s, "a")
+		return p.State == "failed" && strings.Contains(p.Detail, "it panicked: runtime error: index out of range")
+	})
+}
+
+func TestReturningNilIsAFailure(t *testing.T) {
+	s := newSup(t)
+	w := &fakeWorker{name: "a", run: func(context.Context, func(string, string)) error { return nil }}
+	s.Reconcile(context.Background(), []Worker{w})
+	eventually(t, "two starts", func() bool { return w.starts.Load() >= 2 })
+	eventually(t, "failed", func() bool {
+		p := partOf(s, "a")
+		return p.State == "failed" && strings.Contains(p.Detail, "it stopped by itself")
+	})
+}
+
+func TestARestartedWorkerShowsStartingUntilItReports(t *testing.T) {
+	s := newSup(t)
+	var w *fakeWorker
+	w = &fakeWorker{name: "a", run: func(ctx context.Context, _ func(string, string)) error {
+		if w.starts.Load() == 1 {
+			return errors.New("boom")
+		}
+		<-ctx.Done()
+		return nil
+	}}
+	s.Reconcile(context.Background(), []Worker{w})
+	eventually(t, "a second start", func() bool { return w.starts.Load() == 2 })
+	if p := partOf(s, "a"); p.State != "starting" || p.Detail != "" {
+		t.Errorf("part %+v, want starting", p)
+	}
+}
+
+func TestBackoffDoublesUpToMax(t *testing.T) {
+	var log strings.Builder
+	restore := logx.SetOutput(&log)
+	s := NewSupervisor(10*time.Millisecond, 40*time.Millisecond)
+	w := &fakeWorker{name: "a", run: func(context.Context, func(string, string)) error { return errors.New("boom") }}
+	s.Reconcile(context.Background(), []Worker{w})
+	eventually(t, "six starts", func() bool { return w.starts.Load() >= 6 })
+	s.Stop()
+	restore()
+
+	var waits []string
+	for line := range strings.Lines(log.String()) {
+		if _, wait, ok := strings.Cut(strings.TrimSpace(line), "a failed (boom); starting it again in "); ok {
+			waits = append(waits, wait)
+		}
+	}
+	want := []string{"10ms", "20ms", "40ms", "40ms", "40ms"}
+	if len(waits) < len(want) || strings.Join(waits[:len(want)], " ") != strings.Join(want, " ") {
+		t.Errorf("waits %v, want %v first", waits, want)
+	}
+}
+
+func TestNewSupervisorMendsItsDurations(t *testing.T) {
+	if s := NewSupervisor(0, 0); s.first != time.Second || s.max != time.Second {
+		t.Errorf("NewSupervisor(0, 0): first %s, max %s", s.first, s.max)
+	}
+	if s := NewSupervisor(10*time.Millisecond, 5*time.Millisecond); s.first != 10*time.Millisecond || s.max != 10*time.Millisecond {
+		t.Errorf("NewSupervisor(10ms, 5ms): first %s, max %s", s.first, s.max)
 	}
 }

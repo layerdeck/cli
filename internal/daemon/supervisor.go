@@ -24,7 +24,9 @@ type Worker interface {
 	Fingerprint() string
 	// Run works until ctx ends, and tells report each change of its
 	// state. Returning before ctx ends, with an error or without, is a
-	// failure: the supervisor starts it again after a backoff.
+	// failure: the supervisor starts it again after a backoff. Run must
+	// not call report after it has returned (from a goroutine it left
+	// behind, say): that would overwrite the state the supervisor set.
 	Run(ctx context.Context, report func(state, detail string)) error
 }
 
@@ -33,8 +35,13 @@ type Worker interface {
 // stops the rest.
 type Supervisor struct {
 	first, max time.Duration
-	mu         sync.Mutex
-	running    map[string]*entry
+	// reconcile is held for a whole Reconcile and for Stop, so that two
+	// calls never interleave: the later one always has the last word.
+	reconcile sync.Mutex
+	closed    bool // set by Stop; guarded by reconcile
+	// mu guards running and each entry's state, detail and since.
+	mu      sync.Mutex
+	running map[string]*entry
 }
 
 type entry struct {
@@ -46,16 +53,43 @@ type entry struct {
 	since  time.Time
 }
 
-// NewSupervisor waits first after a failure, doubling up to max.
+// ended reports whether e's worker has stopped for good.
+func (e *entry) ended() bool {
+	select {
+	case <-e.done:
+		return true
+	default:
+		return false
+	}
+}
+
+// NewSupervisor waits first after a failure, doubling up to max. A first
+// of zero or less waits 1 s; a max below first is first.
 func NewSupervisor(first, max time.Duration) *Supervisor {
+	if first <= 0 {
+		first = time.Second
+	}
+	if max < first {
+		max = first
+	}
 	return &Supervisor{first: first, max: max, running: map[string]*entry{}}
 }
 
 // Reconcile makes the running workers want: a worker whose name and
 // fingerprint are unchanged keeps running, one whose fingerprint changed
 // is stopped and started anew, a new one is started, and one not in want
-// is stopped. It returns once the stopped ones have ended.
+// is stopped. It returns once the stopped ones have ended. When two names
+// repeat in want, the first one counts.
+//
+// ctx gives the workers its values only: its end does not stop them. Only
+// a later Reconcile or Stop does. After Stop, Reconcile does nothing.
 func (s *Supervisor) Reconcile(ctx context.Context, want []Worker) {
+	s.reconcile.Lock()
+	defer s.reconcile.Unlock()
+	if s.closed {
+		return
+	}
+	base := context.WithoutCancel(ctx)
 	keep := map[string]Worker{}
 	for _, w := range want {
 		if _, dup := keep[w.Name()]; !dup {
@@ -65,7 +99,7 @@ func (s *Supervisor) Reconcile(ctx context.Context, want []Worker) {
 	s.mu.Lock()
 	var stop []*entry
 	for name, e := range s.running {
-		if w, ok := keep[name]; !ok || w.Fingerprint() != e.worker.Fingerprint() {
+		if w, ok := keep[name]; !ok || w.Fingerprint() != e.worker.Fingerprint() || e.ended() {
 			stop = append(stop, e)
 			delete(s.running, name)
 		}
@@ -73,6 +107,8 @@ func (s *Supervisor) Reconcile(ctx context.Context, want []Worker) {
 	s.mu.Unlock()
 	for _, e := range stop {
 		e.cancel()
+	}
+	for _, e := range stop {
 		<-e.done
 	}
 	s.mu.Lock()
@@ -81,7 +117,7 @@ func (s *Supervisor) Reconcile(ctx context.Context, want []Worker) {
 		if _, ok := s.running[w.Name()]; ok {
 			continue
 		}
-		wctx, cancel := context.WithCancel(ctx)
+		wctx, cancel := context.WithCancel(base)
 		e := &entry{worker: w, cancel: cancel, done: make(chan struct{}), state: "starting", since: time.Now()}
 		s.running[w.Name()] = e
 		go s.keep(wctx, e)
@@ -116,6 +152,7 @@ func (s *Supervisor) keep(ctx context.Context, e *entry) {
 			return
 		case <-t.C:
 		}
+		s.set(e, "starting", "")
 		backoff = min(backoff*2, s.max)
 	}
 }
@@ -157,8 +194,13 @@ func (s *Supervisor) States() []control.Part {
 	return out
 }
 
-// Stop stops every worker and returns once each has ended.
+// Stop stops every worker and returns once each has ended. A Reconcile
+// under way finishes first; one called later does nothing. Stop may be
+// called more than once.
 func (s *Supervisor) Stop() {
+	s.reconcile.Lock()
+	defer s.reconcile.Unlock()
+	s.closed = true
 	s.mu.Lock()
 	all := make([]*entry, 0, len(s.running))
 	for name, e := range s.running {
