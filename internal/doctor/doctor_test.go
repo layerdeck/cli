@@ -27,6 +27,7 @@ import (
 	"github.com/layerdeck/cli/internal/outbox"
 	"github.com/layerdeck/cli/internal/problem"
 	"github.com/layerdeck/cli/internal/state"
+	"github.com/layerdeck/cli/internal/style"
 )
 
 func ownConfig(t *testing.T, cfg config.Config) {
@@ -173,6 +174,31 @@ func TestPrintPutsTheFixUnderItsCheck(t *testing.T) {
 		"                fix: /opt/ld/layerdeck link\n"
 	if out.String() != want || code != 1 {
 		t.Errorf("exit %d, got\n%s\nwant\n%s", code, out.String(), want)
+	}
+}
+
+func TestATerminalGetsMarksAndATally(t *testing.T) {
+	checks := []Check{
+		{Name: "config", Level: OK, Detail: "/c/config.v2.json"},
+		{Name: "token", Level: Note, Detail: "not checked (--offline)"},
+		{Name: "daemon", Level: Warn, Detail: "no daemon", Fix: "/opt/ld/layerdeck run"},
+		{Name: "link", Level: Fail, Detail: "this computer is not linked", Fix: "/opt/ld/layerdeck link"},
+	}
+	var out bytes.Buffer
+	code := PrintStyled(&out, checks, style.Terminal(false))
+	want := "✓ config    /c/config.v2.json\n" +
+		"· token     not checked (--offline)\n" +
+		"! daemon    no daemon\n" +
+		"            fix /opt/ld/layerdeck run\n" +
+		"✗ link      this computer is not linked\n" +
+		"            fix /opt/ld/layerdeck link\n" +
+		"\n✗ 1 failure, 1 warning of 4 checks\n"
+	if out.String() != want || code != 1 {
+		t.Errorf("exit %d, got\n%s\nwant\n%s", code, out.String(), want)
+	}
+	out.Reset()
+	if code := PrintStyled(&out, checks[:2], style.Terminal(false)); code != 0 || !strings.HasSuffix(out.String(), "\n✓ All 2 checks passed\n") {
+		t.Errorf("exit %d, got\n%s", code, out.String())
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"syscall"
+	"time"
 
 	"github.com/layerdeck/cli/internal/api"
 	"github.com/layerdeck/cli/internal/control"
@@ -24,6 +25,7 @@ import (
 	"github.com/layerdeck/cli/internal/printer/driver"
 	"github.com/layerdeck/cli/internal/printhook"
 	"github.com/layerdeck/cli/internal/status"
+	"github.com/layerdeck/cli/internal/style"
 	"github.com/layerdeck/cli/internal/version"
 	"github.com/layerdeck/cli/internal/watcher"
 )
@@ -166,7 +168,11 @@ func runStatus(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			return 1
 		}
 	} else {
-		fmt.Fprint(stdout, status.Text(st))
+		if s := style.For(stdout, os.Getenv); s.IsTerminal() {
+			fmt.Fprint(stdout, status.Pretty(st, time.Now(), s))
+		} else {
+			fmt.Fprint(stdout, status.Text(st))
+		}
 	}
 	if len(st.Problems) > 0 {
 		return 1
@@ -194,5 +200,5 @@ func runDoctor(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	client := api.NewClient("layerdeck/"+version.Version, netx.Dial())
 	checks := doctor.Run(ctx, doctor.Options{Client: client, Dial: netx.Dial(), Socket: control.Path(),
 		Store: printhook.ReadStore(client), Offline: offline})
-	return doctor.Print(stdout, checks)
+	return doctor.PrintStyled(stdout, checks, style.For(stdout, os.Getenv))
 }

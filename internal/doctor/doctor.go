@@ -25,6 +25,7 @@ import (
 	"github.com/layerdeck/cli/internal/problem"
 	"github.com/layerdeck/cli/internal/state"
 	"github.com/layerdeck/cli/internal/status"
+	"github.com/layerdeck/cli/internal/style"
 	"github.com/layerdeck/cli/internal/watcher"
 )
 
@@ -283,7 +284,14 @@ func outboxCheck(s *outbox.Store) Check {
 
 // Print writes each check on a line, its fix on the next, and returns 1
 // when one failed.
-func Print(w io.Writer, checks []Check) int {
+func Print(w io.Writer, checks []Check) int { return PrintStyled(w, checks, style.Plain) }
+
+// PrintStyled is Print, dressed for a terminal when s is one: a mark per
+// check, its fix under it, and a tally at the end.
+func PrintStyled(w io.Writer, checks []Check, s style.Style) int {
+	if s.IsTerminal() {
+		return pretty(w, checks, s)
+	}
 	code := 0
 	for _, c := range checks {
 		fmt.Fprintf(w, "%-4s  %-8s  %s\n", c.Level, c.Name, c.Detail)

@@ -38,7 +38,8 @@ func TestVersionDashVAddsTheCommitAndDate(t *testing.T) {
 		if code := run([]string{name, "-v"}, &out, &errOut); code != 0 {
 			t.Fatalf("%s -v: exit %d", name, code)
 		}
-		want := version.Version + " (commit " + version.Commit + ", " + version.Date + ")\n"
+		commit, date := version.Build()
+		want := version.Version + " (commit " + commit + ", " + date + ")\n"
 		if out.String() != want {
 			t.Errorf("%s -v: stdout %q, want %q", name, out.String(), want)
 		}

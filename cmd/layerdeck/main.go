@@ -118,7 +118,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case command == "version" || command == "--version":
 		// Only the version, as Python's `version`: scripts read it.
 		if len(args) > 1 && args[1] == "-v" {
-			fmt.Fprintf(stdout, "%s (commit %s, %s)\n", version.Version, version.Commit, version.Date)
+			commit, date := version.Build()
+			fmt.Fprintf(stdout, "%s (commit %s, %s)\n", version.Version, commit, date)
 			return 0
 		}
 		fmt.Fprintln(stdout, version.Version)
