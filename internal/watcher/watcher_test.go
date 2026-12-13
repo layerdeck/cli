@@ -36,6 +36,10 @@ type fakeDriver struct {
 	// preview, when set, makes each session a driver.Previewer that
 	// answers with it.
 	preview func(ctx context.Context, job driver.Job) (driver.Preview, error)
+	// at, when set, is the error of a Connect to each address (nil: the
+	// printer answers there). tried is every address Connect was given.
+	at    func(address string) error
+	tried []string
 }
 
 func newFakeDriver() *fakeDriver { return &fakeDriver{sessions: make(chan *fakeSession, 4)} }
@@ -49,16 +53,22 @@ func (d *fakeDriver) Checks(context.Context, driver.Printer) []driver.Check { re
 func (d *fakeDriver) Connect(_ context.Context, p driver.Printer) (driver.Session, error) {
 	d.mu.Lock()
 	d.connects++
+	d.tried = append(d.tried, p.Address)
 	if len(d.errs) > 0 {
 		err := d.errs[0]
 		d.errs = d.errs[1:]
 		d.mu.Unlock()
 		return nil, err
 	}
-	refuse, preview := d.refuse, d.preview
+	refuse, preview, at := d.refuse, d.preview, d.at
 	d.mu.Unlock()
 	if p.Address == "" {
 		return nil, driver.ErrNoAddress
+	}
+	if at != nil {
+		if err := at(p.Address); err != nil {
+			return nil, err
+		}
 	}
 	if p.AccessCode == "" {
 		return nil, driver.ErrNoAccessCode
@@ -77,6 +87,13 @@ func (d *fakeDriver) Connect(_ context.Context, p driver.Printer) (driver.Sessio
 		return &previewSession{fakeSession: s, preview: preview}, nil
 	}
 	return s, nil
+}
+
+// addresses is every address Connect was given, in order.
+func (d *fakeDriver) addresses() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]string(nil), d.tried...)
 }
 
 func (d *fakeDriver) connected() int {

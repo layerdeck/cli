@@ -16,10 +16,12 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
 
+	"github.com/layerdeck/cli/internal/addrbook"
 	"github.com/layerdeck/cli/internal/api"
 	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/hint"
@@ -84,6 +86,10 @@ type Deps struct {
 	// NoPreviews turns off reading each job's plate preview
 	// ("ams_preview": false).
 	NoPreviews bool
+	// Heard is what printers announced, and Book the addresses where they
+	// proved themselves before. Nil for none.
+	Heard *Announcements
+	Book  *addrbook.Book
 }
 
 // NewInstance is a fresh id for one run of the daemon, for Deps.Instance:
@@ -121,6 +127,8 @@ type Watcher struct {
 	lastJob   driver.Job
 	// firmware is the firmware version the last event gave, "" for none.
 	firmware string
+	// address is where the open session connected, "" while none is open.
+	address string
 	// loads holds finished filament loads through their settle time;
 	// inJob is whether the last event said a job may hold the printer.
 	loads loadSettler
@@ -177,18 +185,18 @@ func (w *Watcher) Fingerprint() string {
 // settings change restarts it. A missing or refused access code, or a CA
 // file that cannot be used, also ends the wait when what access_code_file
 // or ca_file holds changes, as the fix may be made in that file, which the
-// settings only name.
+// settings only name. A printer with no address at all also wakes when it
+// announces itself.
 func (w *Watcher) Run(ctx context.Context, report func(state, detail string)) error {
 	for {
 		p, err := w.driverPrinter()
 		if err == nil {
-			report(StateConnecting, p.Address)
 			var sess driver.Session
-			sess, err = w.drv.Connect(ctx, p)
+			sess, err = w.connect(ctx, p, report)
 			if err == nil {
-				report(StateConnected, "")
 				err = w.follow(ctx, sess)
 				_ = sess.Close()
+				w.address = ""
 				if errors.Is(err, driver.ErrResnapshot) {
 					continue
 				}
@@ -204,10 +212,135 @@ func (w *Watcher) Run(ctx context.Context, report func(state, detail string)) er
 				logx.Infof("%s: the access code or the CA file changed; connecting again", w.printer.Serial)
 				continue
 			}
+			if state == StateNoAddress && w.announces(ctx) {
+				logx.Infof("%s: the printer announced itself; connecting", w.printer.Serial)
+				continue
+			}
 			<-ctx.Done()
 			return nil
 		}
 		return err
+	}
+}
+
+// candidate is an address to try the printer at, and where it came from,
+// for the log.
+type candidate struct{ address, from string }
+
+// addresses is where to try the printer, in order and without repeats: the
+// address it announced within the last hour, the one where it proved
+// itself before, and the configured one.
+func (w *Watcher) addresses() []candidate {
+	var out []candidate
+	add := func(address, from string) {
+		if address == "" || slices.ContainsFunc(out, func(c candidate) bool { return c.address == address }) {
+			return
+		}
+		out = append(out, candidate{address: address, from: from})
+	}
+	if f, _, ok := w.deps.Heard.Fresh(w.printer.Serial, w.deps.Now()); ok {
+		add(f.Address, "the address it announced")
+	}
+	add(w.deps.Book.Get(w.printer.Serial), "where it was found before")
+	add(w.printer.IP, "its configured address")
+	return out
+}
+
+// connect opens a session at the first address that works. Anything on
+// the network can announce any serial, so an address other than the
+// configured one that fails (its certificate, its access code, or no
+// answer) is skipped with an info line, never reported as the printer's
+// problem. The configured address's error is the one returned. With no
+// configured address, a skipped one gives a plain error the supervisor
+// retries, and no address at all is driver.ErrNoAddress.
+func (w *Watcher) connect(ctx context.Context, p driver.Printer, report func(state, detail string)) (driver.Session, error) {
+	serial := w.printer.Serial
+	var configured, skipped error
+	for _, c := range w.addresses() {
+		p.Address = c.address
+		report(StateConnecting, c.address)
+		sess, err := w.drv.Connect(ctx, p)
+		if err == nil {
+			w.learn(c.address)
+			w.address = c.address
+			detail := ""
+			if c.address != w.printer.IP {
+				detail = "at " + c.address + ", " + c.from
+			}
+			report(StateConnected, detail)
+			return sess, nil
+		}
+		if ctx.Err() != nil {
+			return nil, err
+		}
+		if c.address == w.printer.IP {
+			configured = err
+			continue
+		}
+		// Not wrapped: it is not the printer's problem, so it must not
+		// read as one a person has to fix.
+		logx.Infof("%s: no connection at %s, %s (%v); trying the next address", serial, c.address, c.from, err)
+		skipped = fmt.Errorf("printer %s did not work at %s, %s (%v), and the config gives no address; "+
+			"put the printer's address as %s in the entry of printer %s in %s", serial, c.address, c.from, err,
+			config.Line("ip", "ADDRESS"), serial, config.Path())
+	}
+	switch {
+	case configured != nil:
+		return nil, configured
+	case skipped != nil:
+		return nil, skipped
+	}
+	return nil, driver.ErrNoAddress
+}
+
+// learn keeps address as where the printer is, now that its certificate
+// and access code worked there. The configured address forgets what was
+// learned: the config is right again.
+func (w *Watcher) learn(address string) {
+	book, serial := w.deps.Book, w.printer.Serial
+	if book == nil {
+		return
+	}
+	if address == w.printer.IP {
+		if old := book.Get(serial); old != "" {
+			if err := book.Forget(serial); err != nil {
+				logx.Warnf("printer %s answers at its configured address %s again, but %s could not be forgotten (%v)",
+					serial, address, old, err)
+				return
+			}
+			logx.Infof("%s: the printer answers at its configured address %s again; %s is forgotten", serial, address, old)
+		}
+		return
+	}
+	if book.Get(serial) == address {
+		return
+	}
+	if err := book.Set(serial, address, w.deps.Now()); err != nil {
+		logx.Warnf("printer %s is now at %s, but that could not be kept (%v); its next announcement finds it again",
+			serial, address, err)
+		return
+	}
+	logx.Warnf("printer %s is now at %s", serial, address)
+}
+
+// announces waits for the printer to announce itself, reading the table
+// every filePoll, and is true once it has. It is false when ctx ends
+// first, or when the watcher hears no announcements.
+func (w *Watcher) announces(ctx context.Context) bool {
+	if w.deps.Heard == nil {
+		return false
+	}
+	poll := time.NewTicker(w.filePoll)
+	defer poll.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-poll.C:
+			if _, _, ok := w.deps.Heard.Fresh(w.printer.Serial, w.deps.Now()); ok {
+				return true
+			}
+		}
 	}
 }
 

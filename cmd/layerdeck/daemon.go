@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/layerdeck/cli/internal/account"
+	"github.com/layerdeck/cli/internal/addrbook"
 	"github.com/layerdeck/cli/internal/api"
 	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/daemon"
@@ -95,6 +96,7 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 		Settings: func() (string, string) { return d.Settings() },
 		Wake:     func() { d.Poke() },
 		Host:     api.HostLabel(), Instance: watcher.NewInstance(),
+		Heard: watcher.NewAnnouncements(), Book: addrbook.Open(addrbook.Path()),
 	}}
 	d = daemon.New(daemon.Options{
 		Client: client, Store: store, Script: printhook.ScriptName,

@@ -2,6 +2,7 @@ package watcher
 
 import (
 	"regexp"
+	"time"
 
 	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/daemon"
@@ -17,6 +18,9 @@ var serialShape = regexp.MustCompile(`^[A-Za-z0-9]{1,40}$`)
 // serial, each named "printer/<serial>". The supervisor keeps a running
 // watcher whose name and fingerprint are unchanged, so a new Watcher made
 // here for it is never run.
+//
+// When the driver listens for announcements, the set also has the part
+// that hears them for every printer (DiscoveryName).
 type Set struct {
 	Driver driver.Driver
 	Deps   Deps
@@ -39,6 +43,15 @@ func (s *Set) Workers(cfg config.Config) []daemon.Worker {
 		}
 		seen[p.Serial] = true
 		out = append(out, New(s.Driver, p, deps))
+	}
+	// One part listens for every printer's announcements, while any is
+	// followed.
+	if l, ok := s.Driver.(driver.Listener); ok && deps.Heard != nil && len(out) > 0 {
+		now := deps.Now
+		if now == nil {
+			now = time.Now
+		}
+		out = append(out, &discoveryWorker{listener: l, table: deps.Heard, now: now})
 	}
 	return out
 }

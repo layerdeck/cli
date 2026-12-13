@@ -235,6 +235,13 @@ type Previewer interface {
 	Preview(ctx context.Context, job Job) (Preview, error)
 }
 
+// Listener is a Driver that listens for printers announcing themselves
+// until ctx ends, and calls heard for each announcement. A port it cannot
+// listen on is an error; so is a listener that stops before ctx ends.
+type Listener interface {
+	Listen(ctx context.Context, heard func(Found)) error
+}
+
 // Driver is one printer family.
 type Driver interface {
 	// Family names the driver: "bambu".

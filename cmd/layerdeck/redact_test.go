@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -43,7 +44,7 @@ func TestNoOutputShowsATokenOrAnAccessCode(t *testing.T) {
 	}
 	printer.SetSnapshot(snapshot)
 	oldDriver := printerDriver
-	printerDriver = func() driver.Driver { return &bambu.Driver{MQTTPort: printer.MQTTPort} }
+	printerDriver = func() driver.Driver { return &bambu.Driver{MQTTPort: printer.MQTTPort, DiscoveryPort: "0"} }
 	t.Cleanup(func() { printerDriver = oldDriver })
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+token {
@@ -88,7 +89,10 @@ func TestNoOutputShowsATokenOrAnAccessCode(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		st, err := control.GetStatus(context.Background(), netx.Dial(), control.Path(), time.Second)
-		if err == nil && st.Listener.State == "connected" && len(st.Printers) == 1 && st.Printers[0].State == watcher.StateConnected {
+		printerUp := slices.ContainsFunc(st.Printers, func(p control.Part) bool {
+			return p.Name == "printer/"+serial && p.State == watcher.StateConnected
+		})
+		if err == nil && st.Listener.State == "connected" && printerUp {
 			break
 		}
 		if time.Now().After(deadline) {

@@ -2,7 +2,9 @@ package bambu
 
 import (
 	"bytes"
+	"context"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -124,3 +126,62 @@ func TestDiscoverListsWhatItHeardBySerial(t *testing.T) {
 		t.Fatalf("discover = %+v", got)
 	}
 }
+
+// Listen hears every announcement until its context ends. The test binds
+// port 0, never 2021.
+func TestListenHearsAnnouncementsUntilItsContextEnds(t *testing.T) {
+	d := &Driver{DiscoveryPort: "0"}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ports := make(chan string, 1)
+	heard := make(chan driver.Found, 4)
+	done := make(chan error, 1)
+	go func() {
+		done <- d.listen(ctx, func(f driver.Found) { heard <- f }, func(port string) { ports <- port })
+	}()
+	var port string
+	select {
+	case port = <-ports:
+	case err := <-done:
+		t.Skipf("cannot bind a UDP port here: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Listen did not bind")
+	}
+	conn, err := net.Dial("udp4", net.JoinHostPort("127.0.0.1", port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	for _, a := range [][]byte{[]byte("noise"), announcement("SN1", "192.168.1.77", "")} {
+		if _, err := conn.Write(a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	select {
+	case f := <-heard:
+		if f.Serial != "SN1" || f.Address != "192.168.1.77" {
+			t.Fatalf("heard %+v", f)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Listen heard nothing")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Listen = %v after its context ended", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Listen did not return after its context ended")
+	}
+}
+
+func TestListenFailsOnAPortItCannotBind(t *testing.T) {
+	// A port that is not a number cannot be bound.
+	err := (&Driver{DiscoveryPort: "not-a-port"}).Listen(t.Context(), func(driver.Found) {})
+	if err == nil || !strings.Contains(err.Error(), "Bambu Studio") {
+		t.Fatalf("Listen = %v", err)
+	}
+}
+
+var _ driver.Listener = (*Driver)(nil)

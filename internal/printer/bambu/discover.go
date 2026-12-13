@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/layerdeck/cli/internal/logx"
 	"github.com/layerdeck/cli/internal/printer/driver"
 	"github.com/layerdeck/cli/internal/termsafe"
 )
@@ -31,16 +32,56 @@ var serialShape = regexp.MustCompile(`^[A-Za-z0-9]{1,40}$`)
 // printers heard, by serial. A port it cannot bind is an error: Bambu Studio
 // on this computer may hold it.
 func (d *Driver) Discover(ctx context.Context, wait time.Duration) ([]driver.Found, error) {
-	port := d.DiscoveryPort
-	if port == "" {
-		port = discoveryPort
-	}
-	l, err := openListener(ctx, port)
+	l, err := openListener(ctx, d.announcePort())
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = l.Close() }()
 	return l.discover(ctx, wait), nil
+}
+
+var _ driver.Listener = (*Driver)(nil)
+
+// Listen hears announcements until ctx ends, and calls heard for each.
+// A port it cannot bind is an error: Bambu Studio on this computer may
+// hold it.
+func (d *Driver) Listen(ctx context.Context, heard func(driver.Found)) error {
+	return d.listen(ctx, heard, nil)
+}
+
+// listen is Listen; bound, when set, is told the port once it is bound.
+func (d *Driver) listen(ctx context.Context, heard func(driver.Found), bound func(port string)) error {
+	l, err := openListener(ctx, d.announcePort())
+	if err != nil {
+		return err
+	}
+	defer func() { _ = l.Close() }()
+	logx.Infof("listening for printer announcements on UDP %s", l.Port())
+	if bound != nil {
+		bound(l.Port())
+	}
+	stop := context.AfterFunc(ctx, func() { _ = l.Close() })
+	defer stop()
+	buf := make([]byte, announcementMax)
+	for {
+		n, _, err := l.pc.ReadFrom(buf)
+		if ctx.Err() != nil {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("stopped listening for printer announcements on UDP %s: %w", l.Port(), err)
+		}
+		if f, ok := parseAnnouncement(buf[:n]); ok {
+			heard(f)
+		}
+	}
+}
+
+func (d *Driver) announcePort() string {
+	if d.DiscoveryPort != "" {
+		return d.DiscoveryPort
+	}
+	return discoveryPort
 }
 
 // discover is every printer heard for wait, by serial.

@@ -42,6 +42,12 @@ for now; a later pre-release installs it as a service. `layerdeck status`
 says what it does and what is wrong, with the fix; `layerdeck doctor`
 checks the whole setup and changes nothing. Neither ever shows a token.
 
+The daemon also listens for printers announcing themselves on the local
+network (UDP 2021, as Bambu Studio does), and finds a printer that moved
+to another address. It keeps that address, in the state folder and never
+in the config, only once the printer's pinned certificate and its access
+code work there, and tries it first until it stops answering.
+
 Tested on a real machine: none yet. Linux, macOS, Windows: checked by CI
 only, not yet tested on a real machine. It may not work; please report what
 happens.
