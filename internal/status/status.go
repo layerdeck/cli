@@ -62,7 +62,7 @@ func Collect(ctx context.Context, o Options) control.Status {
 // Offline is the report with no daemon to ask: the config, the outbox,
 // and why, the last Problem.
 func Offline(o Options, why control.Problem) control.Status {
-	cfg, err := config.Load()
+	cfg, err := config.LoadReadOnly()
 	token := ""
 	if err == nil {
 		token, _ = cfg.TokenValue()

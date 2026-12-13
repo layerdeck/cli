@@ -24,6 +24,7 @@ import (
 	"github.com/layerdeck/cli/internal/problem"
 	"github.com/layerdeck/cli/internal/state"
 	"github.com/layerdeck/cli/internal/status"
+	"github.com/layerdeck/cli/internal/watcher"
 )
 
 // Level is how a check came out. Only Fail makes doctor exit 1.
@@ -55,8 +56,8 @@ type Options struct {
 
 // Run makes every check, in the order a person fixes things.
 func Run(ctx context.Context, o Options) []Check {
-	cfg, cfgErr := config.Load()
-	out := configChecks(cfgErr)
+	cfg, cfgErr := config.LoadReadOnly()
+	out := configChecks(cfg, cfgErr)
 	out = append(out, folderCheck())
 	token, link := linkCheck(cfg, cfgErr)
 	out = append(out, link)
@@ -69,7 +70,7 @@ func Run(ctx context.Context, o Options) []Check {
 	return append(out, outboxCheck(o.Store))
 }
 
-func configChecks(cfgErr error) []Check {
+func configChecks(cfg config.Config, cfgErr error) []Check {
 	if cfgErr != nil {
 		p := problem.Config(cfgErr)
 		return []Check{{Name: "config", Level: Fail, Detail: p.Summary, Fix: p.Fix}}
@@ -77,7 +78,11 @@ func configChecks(cfgErr error) []Check {
 	path := problem.ConfigFile()
 	detail := path
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-		detail += " (not written yet: every setting is its default)"
+		if cfg.ImportedFrom != "" {
+			detail += " (not written yet: would import " + cfg.ImportedFrom + ", the Python client's settings, at the next run; doctor changes nothing)"
+		} else {
+			detail += " (not written yet: every setting is its default)"
+		}
 	}
 	out := []Check{{Name: "config", Level: OK, Detail: detail}}
 	if why := config.ReadOnly(); why != "" {
@@ -181,17 +186,31 @@ func daemonChecks(st control.Status, err error) []Check {
 		out = append(out, Check{Name: "listener", Level: Warn, Detail: detail, Fix: listenerFix(l.State)})
 	}
 	for _, p := range st.Printers {
-		level, detail := OK, p.Name+": "+p.State
-		if p.State != "connected" {
-			level = Warn
-		}
-		if p.Detail != "" {
-			detail += " (" + p.Detail + ")"
-		}
-		out = append(out, Check{Name: "printer", Level: level, Detail: detail})
+		out = append(out, printerCheck(p))
 	}
 	return out
 }
+
+// printerCheck is one printer's watcher. Its detail is shown as is: for
+// every state but connecting it already names the fix.
+func printerCheck(p control.Part) Check {
+	detail := p.Name + ": " + p.State
+	if p.Detail != "" {
+		detail += " (" + p.Detail + ")"
+	}
+	switch p.State {
+	case watcher.StateConnected:
+		return Check{Name: "printer", Level: OK, Detail: detail}
+	case watcher.StateConnecting:
+		// Passing: the detail is the address it is connecting to.
+		return Check{Name: "printer", Level: Note, Detail: detail}
+	case "":
+		return Check{Name: "printer", Level: Warn, Detail: p.Name + ": the state is unknown", Fix: againFix()}
+	}
+	return Check{Name: "printer", Level: Warn, Detail: detail}
+}
+
+func againFix() string { return "wait a few seconds and check again with: " + hint.Command("doctor") }
 
 // listenerFix is the fix for a stream that is not connected, when its
 // detail does not already name one: the other states' details are a
@@ -201,7 +220,7 @@ func listenerFix(state string) string {
 	case listen.StateRetrying:
 		return "check this computer's network; the daemon reconnects by itself, and saved items wait in the outbox meanwhile"
 	case listen.StateConnecting:
-		return "wait a few seconds and check again with: " + hint.Command("doctor")
+		return againFix()
 	}
 	return ""
 }

@@ -3,7 +3,9 @@ package doctor
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -249,5 +251,98 @@ func TestDoctorNamesAFixWhenAFolderCannotBeLookedAt(t *testing.T) {
 	c, ok := find(Run(context.Background(), options(t)), "folders", Fail)
 	if !ok || !strings.Contains(c.Fix, dir) {
 		t.Errorf("a folder under a file: %+v", c)
+	}
+}
+
+// pythonOnly leaves only Python's config.json: no config.v2.json, and no
+// config or state folder yet. It returns the Python file and the folders
+// doctor must not make.
+func pythonOnly(t *testing.T) (string, []string) {
+	t.Helper()
+	cfgDir := filepath.Join(t.TempDir(), "config")
+	t.Cleanup(config.SetPath(filepath.Join(cfgDir, config.FileName)))
+	py := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(py, []byte(`{"token":"py_token","server":"https://layerdeck.example"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LAYERDECK_CONFIG", py)
+	base := filepath.Join(t.TempDir(), "base")
+	t.Setenv("XDG_STATE_HOME", base)
+	t.Setenv("HOME", base)
+	t.Setenv("LOCALAPPDATA", base)
+	return py, []string{cfgDir, base}
+}
+
+func TestDoctorChangesNothingWhenOnlyPythonsConfigIsThere(t *testing.T) {
+	py, folders := pythonOnly(t)
+	client := api.NewClient("layerdeck/test", netx.Dial())
+	o := Options{Client: client, Dial: netx.Dial(), Socket: control.Path(), Store: outbox.New(state.OutboxDir(), client), Offline: true}
+	checks := Run(context.Background(), o)
+	for _, dir := range folders {
+		if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("doctor made %s (%v)", dir, err)
+		}
+	}
+	if c, ok := find(checks, "config", OK); !ok || !strings.Contains(c.Detail, "would import "+py) {
+		t.Errorf("config %+v", c)
+	}
+	if _, ok := find(checks, "link", OK); !ok {
+		t.Errorf("the imported token is not seen: %+v", checks)
+	}
+}
+
+func TestDoctorShowsAConnectingPrinterAsANote(t *testing.T) {
+	defer hint.SetProgram("/opt/ld/layerdeck")()
+	ownConfig(t, config.Config{})
+	fake := controltest.Start(t)
+	fake.SetStatus(control.Status{Daemon: control.Running, Config: problem.ConfigFile(), StateDir: state.Dir(),
+		Listener: control.Part{Name: "listener", State: listen.StateConnected},
+		Printers: []control.Part{
+			{Name: "X1C", State: "connecting", Detail: "192.168.1.50"},
+			{Name: "P1S"},
+		}})
+	checks := Run(context.Background(), options(t))
+	if c, ok := find(checks, "printer", Note); !ok || c.Detail != "X1C: connecting (192.168.1.50)" {
+		t.Errorf("a connecting printer: %+v", checks)
+	}
+	c, ok := find(checks, "printer", Warn)
+	if !ok || !strings.Contains(c.Detail, "P1S") || !strings.Contains(c.Detail, "unknown") || c.Fix != "wait a few seconds and check again with: /opt/ld/layerdeck doctor" {
+		t.Errorf("a printer with no state: %+v", checks)
+	}
+}
+
+func TestListenerFixWhileConnecting(t *testing.T) {
+	defer hint.SetProgram("/opt/ld/layerdeck")()
+	if got := listenerFix(listen.StateConnecting); got != "wait a few seconds and check again with: /opt/ld/layerdeck doctor" {
+		t.Errorf("connecting: %q", got)
+	}
+	if got := listenerFix(listen.StateTokenRejected); got != "" {
+		t.Errorf("token_rejected's detail names its fix: %q", got)
+	}
+}
+
+func TestDoctorReportsAServerError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(srv.Close)
+	ownConfig(t, config.Config{Server: srv.URL, Token: "secret_token_value"})
+	c, _ := find(Run(context.Background(), options(t)), "token", "")
+	if c.Level != Warn || !strings.Contains(c.Detail, "503") || c.Fix == "" || strings.Contains(c.Detail+c.Fix, "secret_token_value") {
+		t.Errorf("a 503: %+v", c)
+	}
+}
+
+func TestDoctorReportsAServerItCannotReachWithoutTheToken(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	url := srv.URL
+	srv.Close()
+	ownConfig(t, config.Config{Server: url, Token: "secret_token_value"})
+	c, _ := find(Run(context.Background(), options(t)), "token", "")
+	if c.Level != Warn || !strings.Contains(c.Detail, "could not be reached") || !strings.Contains(c.Fix, "network") {
+		t.Errorf("an unreachable server: %+v", c)
+	}
+	if strings.Contains(c.Detail+c.Fix, "secret_token_value") {
+		t.Errorf("the token is shown: %+v", c)
 	}
 }

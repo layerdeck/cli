@@ -3,7 +3,10 @@ package status
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -127,4 +130,29 @@ func TestTheJSONListsPrintersAndProblemsAsArraysNeverNull(t *testing.T) {
 	fake := controltest.Start(t)
 	fake.SetStatus(control.Status{Daemon: control.Running, RunID: "r1", Config: problem.ConfigFile(), StateDir: state.Dir()})
 	check("a daemon that sends neither list", Collect(context.Background(), options(t)))
+}
+
+func TestOfflineChangesNothingWhenOnlyPythonsConfigIsThere(t *testing.T) {
+	cfgDir := filepath.Join(t.TempDir(), "config")
+	t.Cleanup(config.SetPath(filepath.Join(cfgDir, config.FileName)))
+	py := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(py, []byte(`{"token":"py_token","server":"https://layerdeck.example"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LAYERDECK_CONFIG", py)
+	base := filepath.Join(t.TempDir(), "base")
+	t.Setenv("XDG_STATE_HOME", base)
+	t.Setenv("HOME", base)
+	t.Setenv("LOCALAPPDATA", base)
+	o := options(t)
+	o.Store = outbox.New(state.OutboxDir(), o.Store.Client)
+	st := Collect(context.Background(), o)
+	if st.Daemon != control.NotRunning || st.Token != control.Set || st.Server != "https://layerdeck.example" {
+		t.Errorf("status %+v", st)
+	}
+	for _, dir := range []string{cfgDir, base} {
+		if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("status made %s (%v)", dir, err)
+		}
+	}
 }

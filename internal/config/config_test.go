@@ -622,3 +622,44 @@ func TestExtraNeverCarriesAKnownKey(t *testing.T) {
 		t.Errorf("round trip %+v", back)
 	}
 }
+
+func TestLoadReadOnlyImportsThePythonConfigWithoutSavingIt(t *testing.T) {
+	path := useTempPath(t)
+	py := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(py, []byte(`{"token":"py_token","server":"https://api.layerdeck.net"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LAYERDECK_CONFIG", py)
+	var log bytes.Buffer
+	t.Cleanup(logx.SetOutput(&log))
+
+	c, err := LoadReadOnly()
+	if err != nil || c.Token != "py_token" || c.Server != "https://api.layerdeck.net" || c.ImportedFrom != py {
+		t.Errorf("LoadReadOnly = %+v, %v", c, err)
+	}
+	if _, err := os.Stat(filepath.Dir(path)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the config folder was made: %v", err)
+	}
+	if strings.Contains(log.String(), "imported") {
+		t.Errorf("a read-only load said it imported: %s", log.String())
+	}
+	// Load still imports and saves.
+	if _, err := Load(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Errorf("Load did not save the import: %v", err)
+	}
+}
+
+func TestLoadReadOnlyReadsAConfigLikeLoad(t *testing.T) {
+	useTempPath(t)
+	if err := Save(Config{Token: "tok", Server: "https://layerdeck.example"}); err != nil {
+		t.Fatal(err)
+	}
+	a, errA := Load()
+	b, errB := LoadReadOnly()
+	if errA != nil || errB != nil || a.Token != b.Token || a.Server != b.Server || b.ImportedFrom != "" {
+		t.Errorf("Load %+v %v, LoadReadOnly %+v %v", a, errA, b, errB)
+	}
+}

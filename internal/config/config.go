@@ -237,7 +237,14 @@ func Line(key string, value any) string {
 // typed field) or newer config gives an error and an empty fallback: a
 // caller that would change the config, the credentials or the queue stops
 // on the error instead of acting on the fallback.
-func Load() (Config, error) {
+func Load() (Config, error) { return load(true) }
+
+// LoadReadOnly is Load for a command that only looks (status, doctor): it
+// writes nothing. When there is no config yet, Python's config.json is
+// imported in memory only, with ImportedFrom set; the next Load saves it.
+func LoadReadOnly() (Config, error) { return load(false) }
+
+func load(save bool) (Config, error) {
 	path := Path()
 	raw, err := os.ReadFile(path)
 	switch {
@@ -260,6 +267,9 @@ func Load() (Config, error) {
 	c, from, err := importPython()
 	if err != nil || from == "" {
 		return Config{Version: Version, PendingLink: loadPending(DefaultServer)}, err
+	}
+	if !save {
+		return c, nil
 	}
 	if err := Save(c); err != nil {
 		logx.Warnf("imported the settings of %s but could not save them to %s (%v); using them for this run", from, path, err)
