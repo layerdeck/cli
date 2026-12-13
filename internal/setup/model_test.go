@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -603,5 +604,56 @@ func TestALinkWithTerminalSequencesIsRefused(t *testing.T) {
 	w.has("Could not start a link: the server's link code or page holds characters a terminal would act on.")
 	if strings.Contains(w.view(), "\x1b]") {
 		t.Errorf("the sequence reached the screen")
+	}
+}
+
+// l looks again and keeps this run's work: a typed access code, a
+// trusted certificate, a typed address and the choices, by serial; a
+// check that ends for a printer no longer listed is dropped.
+func TestLookingAgainKeepsThisRunsWork(t *testing.T) {
+	f := newFake()
+	f.remote[1].LocalIP = ""
+	w := open(t, f, 100, 50)
+	w.press("2", "enter", accessCode, "enter", "y", "esc")
+	w.press("down", "a", "192.168.1.61", "enter", "space") // Office: typed address, then not chosen
+	f.mu.Lock()
+	f.remote = []Remote{f.remote[2], f.remote[1], f.remote[0]} // another order
+	f.mu.Unlock()
+	w.press("l")
+	rows := w.m.st.Printers.Rows
+	i := slices.IndexFunc(rows, func(p Printer) bool { return p.Serial == serial })
+	j := slices.IndexFunc(rows, func(p Printer) bool { return p.Serial == serial2 })
+	if i < 0 || j < 0 {
+		t.Fatalf("rows %+v", rows)
+	}
+	if p := rows[i]; p.Code != accessCode || p.NewPin != certA || len(p.Checks) == 0 || !p.Chosen {
+		t.Errorf("Bench lost its work: %+v", p)
+	}
+	if p := rows[j]; p.Address != "192.168.1.61" || p.Chosen {
+		t.Errorf("Office lost its address or choice: %+v", p)
+	}
+	// A check for a printer that is gone changes nothing and does not panic.
+	before := fmt.Sprintf("%+v", w.m.st.Printers.Rows)
+	w.feed(inspectedMsg{serial: "01P00A000000077", in: Inspection{MQTTCert: certB}})
+	w.feed(verifiedMsg{serial: "01P00A000000077", checks: []Check{{Name: "x"}}})
+	if after := fmt.Sprintf("%+v", w.m.st.Printers.Rows); after != before || w.m.ask != nil {
+		t.Errorf("a gone printer's check changed the rows")
+	}
+}
+
+// /v1/bridge/me answering 404 (the account left the workspace) offers to
+// link again, as a rejected token does.
+func TestAnAccountTheServerNoLongerKnowsIsLinkedAgain(t *testing.T) {
+	f := newFake()
+	f.meStatus = 404
+	w := open(t, f, 100, 50)
+	w.has("The server no longer knows this computer's account", "Enter links it again")
+	if strings.Contains(w.text(), "not checked") {
+		t.Errorf("shown as not checked:\n%s", w.view())
+	}
+	w.press("enter")
+	w.has("Linked.")
+	if f.started != 1 {
+		t.Errorf("%d links started", f.started)
 	}
 }

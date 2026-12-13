@@ -234,7 +234,7 @@ func (m Model) accountBody(w int) []string {
 	case a.Linked():
 		out = append(out, m.kv(style.Good, "Account", a.Me.Text(), w)...)
 	case a.Rejected:
-		out = append(out, m.kv(style.Bad, "Account", m.s.Bad.Render("The server rejected this computer's token (revoked?)."), w)...)
+		out = append(out, m.kv(style.Bad, "Account", m.s.Bad.Render(a.Problem()), w)...)
 	case a.TokenErr != "":
 		out = append(out, m.kv(style.Bad, "Account", m.s.Bad.Render(a.TokenErr), w)...)
 	case a.Err != "" && a.TokenSet:
@@ -498,6 +498,8 @@ func (m Model) summary(w int) []string {
 	switch a := st.Account; {
 	case a.Linked():
 		line(StepAccount, style.Good, a.Me.Text())
+	case a.Rejected:
+		line(StepAccount, style.Bad, "not linked: link again on step 1")
 	case a.TokenSet:
 		line(StepAccount, style.Warn, "linked, not checked")
 	default:

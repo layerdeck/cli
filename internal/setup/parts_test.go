@@ -1,7 +1,11 @@
 package setup
 
 import (
+	"context"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,7 +13,10 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/layerdeck/cli/internal/account"
+	"github.com/layerdeck/cli/internal/api"
 	"github.com/layerdeck/cli/internal/config"
+	"github.com/layerdeck/cli/internal/netx"
 	"github.com/layerdeck/cli/internal/printer/driver"
 )
 
@@ -168,5 +175,48 @@ func TestMatch(t *testing.T) {
 	}
 	if rows[2].Supported || rows[2].Chosen {
 		t.Errorf("no serial: %+v", rows[2])
+	}
+}
+
+// The account's printers are read by account.Fetch's rules, within the
+// wizard's timeout, and their text made safe for a terminal: an item that
+// is not an object is skipped, not the whole list.
+func TestFetchPrintersFollowsTheAccountRules(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != account.Path || r.Header.Get("Authorization") != "Bearer "+token {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = io.WriteString(w, `[42, {"id":"p1","name":"Bench\u001b]52;c;ZXZpbA==\u0007","serial":"01P00A000000001","model":"P1S\u001b]0;x\u0007","family":"bambu","local_ip":"192.168.1.50"},
+			{"id":"p2","name":"Old","serial":""}, {"id":"p3","serial":"01P00A000000003","local_ip":"1.2.3.4; rm -rf"}, {"name":"no id"}]`)
+	}))
+	t.Cleanup(srv.Close)
+	got, err := FetchPrinters(context.Background(), api.NewClient("layerdeck/test", netx.Dial()), srv.URL, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("got %+v", got)
+	}
+	if got[0].Name != "Bench]52;c;ZXZpbA==" || got[0].Model != "P1S]0;x" || got[0].LocalIP != "192.168.1.50" {
+		t.Errorf("first %+v", got[0])
+	}
+	if got[2].LocalIP != "" {
+		t.Errorf("an address that is not one was kept: %q", got[2].LocalIP)
+	}
+}
+
+// A printer the account lists without a serial takes the serial of the
+// config's entry with its printer_id, as account.Merge does; config
+// entries match by their exact serial, as Merge's do.
+func TestMatchTakesTheSerialFromTheConfigsPrinterID(t *testing.T) {
+	cfg := config.Config{Printers: []config.Printer{{Serial: serial, PrinterID: "p1", IP: "10.0.0.9", AccessCode: accessCode}}}
+	rows := Match(cfg, []Remote{{ID: "p1", Name: "Bench", Family: "bambu"}}, nil)
+	if len(rows) != 1 || rows[0].Serial != serial || !rows[0].Supported || rows[0].Address != "10.0.0.9" || !rows[0].HasCode() {
+		t.Errorf("rows %+v", rows)
+	}
+	rows = Match(cfg, []Remote{{ID: "p9", Serial: strings.ToLower(serial)}}, nil)
+	if len(rows) != 1 || rows[0].entry != nil {
+		t.Errorf("an entry matched another case: %+v", rows)
 	}
 }

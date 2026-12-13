@@ -136,6 +136,9 @@ func TestRefreshAsksAtMostOncePerInterval(t *testing.T) {
 }
 
 func TestRejectedIsA401Only(t *testing.T) {
+	if Gone(errors.New("x")) || !Gone(&api.HTTPError{Status: 404}) || Gone(&api.HTTPError{Status: 401}) {
+		t.Error("Gone")
+	}
 	if Rejected(errors.New("x")) || !Rejected(&api.HTTPError{Status: 401}) || Rejected(&api.HTTPError{Status: 404}) {
 		t.Error("Rejected")
 	}

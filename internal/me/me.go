@@ -60,6 +60,13 @@ func Rejected(err error) bool {
 	return errors.As(err, &he) && he.Status == http.StatusUnauthorized
 }
 
+// Gone says the server no longer knows the token's account (404): it left
+// the workspace, or the workspace was deleted.
+func Gone(err error) bool {
+	var he *api.HTTPError
+	return errors.As(err, &he) && he.Status == http.StatusNotFound
+}
+
 // Fetch reads the account with token. The email and the workspace are
 // made safe for a terminal (termsafe.Text) before they are returned.
 func Fetch(ctx context.Context, c *api.Client, server, token string) (Account, error) {

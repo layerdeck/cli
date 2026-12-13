@@ -2,11 +2,11 @@ package setup
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/layerdeck/cli/internal/account"
@@ -17,34 +17,26 @@ import (
 	"github.com/layerdeck/cli/internal/termsafe"
 )
 
-// FetchPrinters reads the account's printers with their family.
+// FetchPrinters reads the account's printers by account.Fetch's rules,
+// within api.Timeout. Their text reaches the terminal, so it is made safe
+// for it (termsafe.Text), and a local_ip that is not an address is
+// dropped: init dials it.
 func FetchPrinters(ctx context.Context, c *api.Client, server, token string) ([]Remote, error) {
-	if token == "" {
-		return nil, errors.New("this computer is not linked")
-	}
 	ctx, cancel := context.WithTimeout(ctx, api.Timeout)
 	defer cancel()
-	raw, err := c.GetRaw(ctx, server, account.Path, token)
+	remote, err := account.Fetch(ctx, c, server, token)
 	if err != nil {
 		return nil, err
 	}
-	var items []map[string]any
-	if err := json.Unmarshal(raw, &items); err != nil || items == nil {
-		return nil, fmt.Errorf("the server's printer list (%s%s) is not a list", api.Shown(server), account.Path)
-	}
-	var out []Remote
-	for _, it := range items {
-		text := func(key string) string {
-			s, _ := it[key].(string)
-			return termsafe.Text(strings.TrimSpace(s))
-		}
-		r := Remote{ID: text("id"), Name: text("name"), Serial: text("serial"), LocalIP: text("local_ip"),
-			Model: text("model"), Family: text("family")}
-		if r.ID != "" {
-			out = append(out, r)
+	for i := range remote {
+		r := &remote[i]
+		r.ID, r.Name, r.Serial, r.Model, r.Family = termsafe.Text(r.ID), termsafe.Text(r.Name), termsafe.Text(r.Serial),
+			termsafe.Text(r.Model), termsafe.Text(r.Family)
+		if r.LocalIP = strings.TrimSpace(r.LocalIP); r.LocalIP != "" && !validAddress(r.LocalIP) {
+			r.LocalIP = ""
 		}
 	}
-	return out, nil
+	return remote, nil
 }
 
 // PrintersState is the printers step: what the account and the network
@@ -139,8 +131,16 @@ func (p Printer) caFile() string {
 	return ""
 }
 
+// sameSerial says whether a printer heard is the one named: announced
+// serials may differ in case.
 func sameSerial(a, b string) bool {
 	return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
+}
+
+// entryIndex is the config's entry for serial, matched exactly as
+// account.Merge matches it, or -1.
+func entryIndex(printers []config.Printer, serial string) int {
+	return slices.IndexFunc(printers, func(e config.Printer) bool { return e.Serial == serial })
 }
 
 // serialShape is a serial the client follows.
@@ -148,17 +148,23 @@ var serialShape = regexp.MustCompile(`^[A-Za-z0-9]{1,40}$`)
 
 // Match joins the account's printers, the printers heard and the config
 // by serial: the account's first, in its order, then those heard but not
-// on the account. An account printer this client can drive is chosen
-// when an address for it is known.
+// on the account. An account printer without a serial takes the serial
+// of the last config entry with its printer_id, as account.Merge does. An
+// account printer this client can drive is chosen when an address for it
+// is known.
 func Match(cfg config.Config, remote []Remote, found []driver.Found) []Printer {
 	entryOf := func(serial string) *config.Printer {
-		for i := range cfg.Printers {
-			if sameSerial(cfg.Printers[i].Serial, serial) {
-				e := cfg.Printers[i]
-				return &e
-			}
+		if i := entryIndex(cfg.Printers, serial); i >= 0 {
+			e := cfg.Printers[i]
+			return &e
 		}
 		return nil
+	}
+	byID := map[string]string{}
+	for _, e := range cfg.Printers {
+		if e.PrinterID != "" {
+			byID[e.PrinterID] = e.Serial
+		}
 	}
 	heard := func(serial string) (driver.Found, bool) {
 		for _, f := range found {
@@ -172,7 +178,10 @@ func Match(cfg config.Config, remote []Remote, found []driver.Found) []Printer {
 	seen := map[string]bool{}
 	for _, r := range remote {
 		serial := strings.TrimSpace(r.Serial)
-		p := Printer{Serial: serial, Name: r.Name, PrinterID: r.ID, Model: r.Model, Family: r.Family, OnAccount: true, Supported: r.Supported()}
+		if serial == "" {
+			serial = byID[r.ID]
+		}
+		p := Printer{Serial: serial, Name: r.Name, PrinterID: r.ID, Model: r.Model, Family: r.Family, OnAccount: true, Supported: r.Bambu()}
 		if serial != "" {
 			seen[strings.ToUpper(serial)] = true
 		}

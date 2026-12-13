@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -96,13 +97,15 @@ type (
 		token string
 		err   error
 	}
-	lookedMsg    struct{ ps PrintersState }
+	lookedMsg struct{ ps PrintersState }
+	// inspectedMsg and verifiedMsg name their printer by serial: the list
+	// may have been looked at again meanwhile.
 	inspectedMsg struct {
-		i  int
-		in Inspection
+		serial string
+		in     Inspection
 	}
 	verifiedMsg struct {
-		i      int
+		serial string
 		checks []Check
 	}
 	stepDoneMsg struct {
@@ -183,14 +186,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.claimed(msg)
 	case lookedMsg:
 		m.looking = false
-		m.st.Printers = msg.ps
-		m.cursor[StepPrinters] = 0
+		m.lookedAgain(msg.ps)
 	case inspectedMsg:
 		return m.inspected(msg)
 	case verifiedMsg:
 		m.busy = ""
-		if msg.i < len(m.st.Printers.Rows) {
-			m.st.Printers.Rows[msg.i].Checks = msg.checks
+		if i := m.rowOf(msg.serial); i >= 0 {
+			m.st.Printers.Rows[i].Checks = msg.checks
 		}
 	case stepDoneMsg:
 		return m.stepDone(msg)
@@ -272,6 +274,43 @@ func (m *Model) startLink() tea.Cmd {
 		p, url, err := d.StartLink(context.Background(), &cfg)
 		return linkMsg{p: p, cfg: cfg, url: url, err: err}
 	}
+}
+
+// rowOf is the printers step's row for serial, or -1.
+func (m Model) rowOf(serial string) int {
+	if serial == "" {
+		return -1
+	}
+	return slices.IndexFunc(m.st.Printers.Rows, func(p Printer) bool { return sameSerial(p.Serial, serial) })
+}
+
+// lookedAgain takes a new look's rows, keeping this run's work on each
+// printer still listed, by serial: a typed access code or address, the
+// certificates trusted, the checks and the choice. The cursor stays on
+// its printer.
+func (m *Model) lookedAgain(ps PrintersState) {
+	old := m.st.Printers
+	var at string
+	if c := m.cursor[StepPrinters]; c < len(old.Rows) {
+		at = old.Rows[c].Serial
+	}
+	for i := range ps.Rows {
+		p := &ps.Rows[i]
+		j := slices.IndexFunc(old.Rows, func(o Printer) bool { return o.Serial != "" && sameSerial(o.Serial, p.Serial) })
+		if j < 0 {
+			continue
+		}
+		o := old.Rows[j]
+		p.Code, p.CodeFile, p.NewPin, p.NewFTPSPin = o.Code, o.CodeFile, o.NewPin, o.NewFTPSPin
+		if o.Address != "" {
+			p.Address, p.Inspection, p.Checks = o.Address, o.Inspection, o.Checks
+		}
+		if p.OnAccount && p.Supported {
+			p.Chosen = o.Chosen && p.Address != ""
+		}
+	}
+	m.st.Printers = ps
+	m.cursor[StepPrinters] = max(0, m.rowOf(at))
 }
 
 func (m *Model) look() tea.Cmd {
@@ -548,46 +587,58 @@ func (m *Model) inspect(i int) tea.Cmd {
 	p := m.st.Printers.Rows[i]
 	m.busy = "Checking " + p.Label() + " at " + p.Address + "…"
 	d := m.d
-	return func() tea.Msg { return inspectedMsg{i: i, in: Inspect(context.Background(), d, p)} }
+	return func() tea.Msg { return inspectedMsg{serial: p.Serial, in: Inspect(context.Background(), d, p)} }
 }
 
-func (m *Model) verify(i int) tea.Cmd {
+// verify checks printer serial's access code, when it is still listed.
+func (m *Model) verify(serial string) tea.Cmd {
+	i := m.rowOf(serial)
+	if i < 0 {
+		m.busy = ""
+		return nil
+	}
 	p := m.st.Printers.Rows[i]
 	m.busy = "Checking " + p.Label() + "'s access code…"
 	d := m.d
-	return func() tea.Msg { return verifiedMsg{i: i, checks: Verify(context.Background(), d, p, d.Command)} }
+	return func() tea.Msg {
+		return verifiedMsg{serial: p.Serial, checks: Verify(context.Background(), d, p, d.Command)}
+	}
 }
 
 func (m Model) inspected(msg inspectedMsg) (tea.Model, tea.Cmd) {
 	m.busy = ""
-	if msg.i >= len(m.st.Printers.Rows) {
-		return m, nil
+	i := m.rowOf(msg.serial)
+	if i < 0 {
+		return m, nil // no longer listed
 	}
-	p := &m.st.Printers.Rows[msg.i]
+	p := &m.st.Printers.Rows[i]
 	in := msg.in
 	p.Inspection = &in
 	if mqtt, _ := p.Trusts(); mqtt == TrustChanged {
-		return m, m.verify(msg.i) // refused until t: the check says why
+		return m, m.verify(p.Serial) // refused until t: the check says why
 	}
 	asks := p.Asks(false)
-	return m.askTrust(msg.i, asks, len(asks))
+	return m.askTrust(p.Serial, asks, len(asks))
 }
 
 // askTrust asks about each certificate in asks in turn, then checks
-// printer i: a yes pins only the certificate its question showed.
-func (m Model) askTrust(i int, asks []CertAsk, total int) (tea.Model, tea.Cmd) {
-	if len(asks) == 0 {
-		return m, m.verify(i)
+// printer serial: a yes pins only the certificate its question showed.
+func (m Model) askTrust(serial string, asks []CertAsk, total int) (tea.Model, tea.Cmd) {
+	i := m.rowOf(serial)
+	if len(asks) == 0 || i < 0 {
+		return m, m.verify(serial)
 	}
 	a, rest := asks[0], asks[1:]
 	mqttPort, ftpsPort := m.d.Prober.Ports()
 	m.ask = &confirm{
 		question: trustQuestion(m.st.Printers.Rows[i].Label(), a, mqttPort, ftpsPort, total-len(rest), total),
 		yes: func(m Model) (tea.Model, tea.Cmd) {
-			m.st.Printers.Rows[i].Trust(a)
-			return m.askTrust(i, rest, total)
+			if i := m.rowOf(serial); i >= 0 {
+				m.st.Printers.Rows[i].Trust(a)
+			}
+			return m.askTrust(serial, rest, total)
 		},
-		no: func(m Model) (tea.Model, tea.Cmd) { return m.askTrust(i, rest, total) },
+		no: func(m Model) (tea.Model, tea.Cmd) { return m.askTrust(serial, rest, total) },
 	}
 	return m, nil
 }
@@ -638,7 +689,7 @@ func (m Model) printerKey(key string) (tea.Model, tea.Cmd) {
 		if len(asks) == 0 {
 			return m, note(style.Info, "No certificate it presents is waiting to be trusted.")
 		}
-		return m.askTrust(i, asks, len(asks))
+		return m.askTrust(p.Serial, asks, len(asks))
 	}
 	return m, nil
 }

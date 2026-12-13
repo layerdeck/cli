@@ -373,7 +373,7 @@ func headlessAccount(ctx context.Context, d Deps, o Options, st State, say func(
 		show([]Check{{Name: "Account", Level: style.Warn, Detail: "linked, but not checked: " + a.Err}})
 		return st
 	case a.Rejected:
-		say("  The server rejected this computer's token (revoked?); linking it again.")
+		say("  %s Linking it again.", a.Problem())
 	}
 	if why := st.canTakeToken(d.Command); why != "" {
 		show([]Check{{Name: "Account", Level: style.Bad, Detail: why}})

@@ -95,7 +95,7 @@ func (st State) change(c *config.Config) bool {
 		}
 	}
 	for _, p := range st.chosen() {
-		i := slices.IndexFunc(c.Printers, func(e config.Printer) bool { return sameSerial(e.Serial, p.Serial) })
+		i := entryIndex(c.Printers, p.Serial)
 		if i < 0 {
 			c.Printers = append(c.Printers, config.Printer{Serial: p.Serial})
 			i = len(c.Printers) - 1
@@ -144,7 +144,7 @@ func (st State) Lines() []string {
 		out = append(out, config.Line("update_channel", after.UpdateChannel)+",")
 	}
 	for _, e := range after.Printers {
-		i := slices.IndexFunc(before.Printers, func(b config.Printer) bool { return sameSerial(b.Serial, e.Serial) })
+		i := entryIndex(before.Printers, e.Serial)
 		var was config.Printer
 		if i >= 0 {
 			was = before.Printers[i]

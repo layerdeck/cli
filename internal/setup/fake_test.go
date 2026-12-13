@@ -104,6 +104,7 @@ type fake struct {
 
 	account  *me.Account
 	rejected bool
+	meStatus int // an HTTP status /v1/bridge/me answers for the old token
 	claims   int // claims answered "pending" before the token
 	started  int
 	remote   []Remote
@@ -195,6 +196,9 @@ func (f *fake) deps() Deps {
 			defer f.mu.Unlock()
 			if f.rejected && tok == token {
 				return me.Account{}, &api.HTTPError{Status: 401}
+			}
+			if f.meStatus != 0 && tok == token {
+				return me.Account{}, &api.HTTPError{Status: f.meStatus}
 			}
 			return *f.account, nil
 		},

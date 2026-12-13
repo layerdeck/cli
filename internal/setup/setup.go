@@ -18,6 +18,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/layerdeck/cli/internal/account"
 	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/me"
@@ -64,14 +65,9 @@ type Prober interface {
 	Checks(ctx context.Context, p driver.Printer) []driver.Check
 }
 
-// Remote is one printer of the account (GET /v1/bridge/printers), with its
-// driver family; "" from a server older than the family.
-type Remote struct {
-	ID, Name, Serial, LocalIP, Model, Family string
-}
-
-// Supported says whether this client has a driver for the printer.
-func (r Remote) Supported() bool { return r.Family == "" || r.Family == "bambu" }
+// Remote is one printer of the account (GET /v1/bridge/printers), as
+// account.Fetch reads it: Bambu says whether this client drives it.
+type Remote = account.Remote
 
 // Slicer is a slicer found on this computer: its name, where it keeps its
 // settings, the menu where the post-processing line goes, and how many of

@@ -406,3 +406,14 @@ func TestHeadlessChecksACAFile(t *testing.T) {
 		t.Errorf("a pin was offered:\n%s", out)
 	}
 }
+
+// Headless: an account the server no longer knows (404) is linked again.
+func TestHeadlessLinksAgainWhenTheAccountIsGone(t *testing.T) {
+	f := newFake()
+	f.meStatus = 404
+	out, _ := headless(t, f, "--non-interactive", "--skip", "printers,background,updates")
+	contains(t, out, "The server no longer knows this computer's account", "Approve this computer")
+	if f.started != 1 {
+		t.Errorf("%d links started", f.started)
+	}
+}

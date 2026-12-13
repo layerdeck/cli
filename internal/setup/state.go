@@ -39,8 +39,19 @@ type AccountState struct {
 	Checked  bool
 	Me       *me.Account
 	Rejected bool
+	// Gone: the server no longer knows the token's account (404: it left
+	// the workspace?). It is linked again, as a rejected token is.
+	Gone bool
 	// Err is why the account could not be checked (the network).
 	Err string
+}
+
+// Problem is why the token is not taken any more, for a rejected one.
+func (a AccountState) Problem() string {
+	if a.Gone {
+		return "The server no longer knows this computer's account (it left the workspace, or the workspace is gone)."
+	}
+	return "The server rejected this computer's token (revoked?)."
 }
 
 // Linked says whether the server accepted the token.
@@ -114,7 +125,7 @@ func (st State) sitePage(path, what string) string {
 // CheckAccount asks the server whose token this computer holds.
 func CheckAccount(ctx context.Context, d Deps, st State) AccountState {
 	a := st.Account
-	a.Checked, a.Me, a.Rejected, a.Err = true, nil, false, ""
+	a.Checked, a.Me, a.Rejected, a.Gone, a.Err = true, nil, false, false, ""
 	token := st.token()
 	if token == "" {
 		return a
@@ -123,6 +134,8 @@ func CheckAccount(ctx context.Context, d Deps, st State) AccountState {
 	switch {
 	case me.Rejected(err):
 		a.Rejected = true
+	case me.Gone(err):
+		a.Rejected, a.Gone = true, true
 	case err != nil:
 		a.Err = reason(err)
 	default:
