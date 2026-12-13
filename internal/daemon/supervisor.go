@@ -1,0 +1,175 @@
+package daemon
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"runtime"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/layerdeck/cli/internal/control"
+	"github.com/layerdeck/cli/internal/logx"
+)
+
+// Worker is one part of the daemon the supervisor keeps running: the
+// listener, the outbox loop, or a printer's watcher (plan 2b).
+type Worker interface {
+	// Name is unique among the workers: "listener", "outbox",
+	// "printer/<serial>".
+	Name() string
+	// Fingerprint changes when a new config needs this worker restarted.
+	// It stays in memory: it is never shown or sent.
+	Fingerprint() string
+	// Run works until ctx ends, and tells report each change of its
+	// state. Returning before ctx ends, with an error or without, is a
+	// failure: the supervisor starts it again after a backoff.
+	Run(ctx context.Context, report func(state, detail string)) error
+}
+
+// Supervisor keeps each worker running, apart from the others: one that
+// fails or panics is started again, from first doubling to max, and never
+// stops the rest.
+type Supervisor struct {
+	first, max time.Duration
+	mu         sync.Mutex
+	running    map[string]*entry
+}
+
+type entry struct {
+	worker Worker
+	cancel context.CancelFunc
+	done   chan struct{}
+	state  string
+	detail string
+	since  time.Time
+}
+
+// NewSupervisor waits first after a failure, doubling up to max.
+func NewSupervisor(first, max time.Duration) *Supervisor {
+	return &Supervisor{first: first, max: max, running: map[string]*entry{}}
+}
+
+// Reconcile makes the running workers want: a worker whose name and
+// fingerprint are unchanged keeps running, one whose fingerprint changed
+// is stopped and started anew, a new one is started, and one not in want
+// is stopped. It returns once the stopped ones have ended.
+func (s *Supervisor) Reconcile(ctx context.Context, want []Worker) {
+	keep := map[string]Worker{}
+	for _, w := range want {
+		if _, dup := keep[w.Name()]; !dup {
+			keep[w.Name()] = w
+		}
+	}
+	s.mu.Lock()
+	var stop []*entry
+	for name, e := range s.running {
+		if w, ok := keep[name]; !ok || w.Fingerprint() != e.worker.Fingerprint() {
+			stop = append(stop, e)
+			delete(s.running, name)
+		}
+	}
+	s.mu.Unlock()
+	for _, e := range stop {
+		e.cancel()
+		<-e.done
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, w := range want {
+		if _, ok := s.running[w.Name()]; ok {
+			continue
+		}
+		wctx, cancel := context.WithCancel(ctx)
+		e := &entry{worker: w, cancel: cancel, done: make(chan struct{}), state: "starting", since: time.Now()}
+		s.running[w.Name()] = e
+		go s.keep(wctx, e)
+	}
+}
+
+// keep runs e's worker until ctx ends, starting it again after each
+// failure.
+func (s *Supervisor) keep(ctx context.Context, e *entry) {
+	defer close(e.done)
+	backoff := s.first
+	for {
+		began := time.Now()
+		err := s.runOnce(ctx, e)
+		if ctx.Err() != nil {
+			s.set(e, "stopped", "")
+			return
+		}
+		if err == nil {
+			err = errors.New("it stopped by itself")
+		}
+		if time.Since(began) >= time.Minute {
+			backoff = s.first // it ran a while: this is a new failure, not the same one
+		}
+		s.set(e, "failed", fmt.Sprintf("%v; starting it again in %s", err, backoff))
+		logx.Warnf("%s failed (%v); starting it again in %s", e.worker.Name(), err, backoff)
+		t := time.NewTimer(backoff)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			s.set(e, "stopped", "")
+			return
+		case <-t.C:
+		}
+		backoff = min(backoff*2, s.max)
+	}
+}
+
+// runOnce runs the worker once and turns a panic into an error. A panic's
+// value is kept only when the Go runtime raised it: anything else could
+// hold part of a request.
+func (s *Supervisor) runOnce(ctx context.Context, e *entry) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			if re, ok := r.(runtime.Error); ok {
+				err = fmt.Errorf("it panicked: %s", re.Error())
+			} else {
+				err = fmt.Errorf("it panicked (%T)", r)
+			}
+		}
+	}()
+	return e.worker.Run(ctx, func(state, detail string) { s.set(e, state, detail) })
+}
+
+func (s *Supervisor) set(e *entry, state, detail string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if e.state != state {
+		e.since = time.Now()
+	}
+	e.state, e.detail = state, detail
+}
+
+// States is each running worker's state, sorted by name.
+func (s *Supervisor) States() []control.Part {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]control.Part, 0, len(s.running))
+	for name, e := range s.running {
+		out = append(out, control.Part{Name: name, State: e.state, Detail: e.detail, Since: e.since.UTC().Format(time.RFC3339)})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// Stop stops every worker and returns once each has ended.
+func (s *Supervisor) Stop() {
+	s.mu.Lock()
+	all := make([]*entry, 0, len(s.running))
+	for name, e := range s.running {
+		all = append(all, e)
+		delete(s.running, name)
+	}
+	s.mu.Unlock()
+	for _, e := range all {
+		e.cancel()
+	}
+	for _, e := range all {
+		<-e.done
+	}
+}
