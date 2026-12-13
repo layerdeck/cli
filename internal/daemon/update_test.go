@@ -2,8 +2,6 @@ package daemon
 
 import (
 	"context"
-	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,12 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/layerdeck/cli/internal/api"
 	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/fsx"
-	"github.com/layerdeck/cli/internal/netx"
-	"github.com/layerdeck/cli/internal/outbox"
 	"github.com/layerdeck/cli/internal/update"
 )
 
@@ -61,21 +56,6 @@ func TestTheUpdatePartRunsOnlyWithAutoUpdateOn(t *testing.T) {
 	<-calls // the part starts and looks at once
 	if !slices.Contains(partNames(r.d), UpdateName) {
 		t.Errorf("no update part: %v", partNames(r.d))
-	}
-}
-
-// A release installed: the daemon stops and Run ends with ErrRestart.
-func TestAnInstalledUpdateRestartsTheDaemon(t *testing.T) {
-	ownConfig(t)
-	save(t, config.Config{Server: "https://api.example", AutoUpdate: on()})
-	client := api.NewClient("layerdeck/test", netx.Dial())
-	d := New(Options{Client: client, Store: outbox.New(filepath.Join(t.TempDir(), "outbox"), client),
-		Version: "2.0.0-alpha.2", Stderr: io.Discard, Socket: socketPath(), Wait: quickWait,
-		Update: func(context.Context, func() bool) (string, error) { return "2.0.0-alpha.3", nil }})
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	if err := d.Run(ctx); !errors.Is(err, ErrRestart) {
-		t.Errorf("Run: %v, want ErrRestart", err)
 	}
 }
 

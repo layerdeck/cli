@@ -14,6 +14,11 @@ import (
 // CheckEvery is how often the daemon looks for a new release, at most.
 const CheckEvery = 6 * time.Hour
 
+// FreshFor is how long a manifest read earlier is trusted to install
+// from: an older one is read and checked again first, and only what the
+// website still serves is installed.
+const FreshFor = 5 * time.Minute
+
 // Auto is the daemon's update: it looks at the configured channel at most
 // every CheckEvery, records what it found, and installs a newer release
 // once quiet says nothing would be lost by a restart.
@@ -23,10 +28,11 @@ type Auto struct {
 	Installer Installer
 	Now       func() time.Time // time.Now when nil
 
-	// ready is a newer release found earlier that waits for quiet, and
-	// told whether that wait was logged.
-	ready *release.Manifest
-	told  bool
+	// ready is a newer release found at readyAt that waits for quiet,
+	// and told whether that wait was logged.
+	ready   *release.Manifest
+	readyAt time.Time
+	told    bool
 }
 
 func (a *Auto) now() time.Time {
@@ -65,9 +71,10 @@ func (a *Auto) Check(ctx context.Context, quiet func() bool) (string, error) {
 		return "", a.failed(rec, channel, err)
 	}
 	var m release.Manifest
+	found := a.now()
 	switch {
 	case a.ready != nil && a.ready.Channel == channel:
-		m = *a.ready
+		m, found = *a.ready, a.readyAt
 	case rec.Channel == channel && !rec.CheckedAt.IsZero() && a.now().Sub(rec.CheckedAt) < CheckEvery && !a.now().Before(rec.CheckedAt):
 		if rec.Error != "" {
 			return "", errors.New(rec.Error) // still shown, not tried again before its time
@@ -97,7 +104,7 @@ func (a *Auto) Check(ctx context.Context, quiet func() bool) (string, error) {
 		return "", nil
 	}
 	if !quiet() {
-		a.ready = &m
+		a.ready, a.readyAt = &m, found
 		if !a.told {
 			logx.Infof("layerdeck %s is ready on the %s channel; it is installed once no print event waits in memory and the outbox is not sending", m.Version, channel)
 			a.told = true
@@ -105,6 +112,28 @@ func (a *Auto) Check(ctx context.Context, quiet func() bool) (string, error) {
 		return "", nil
 	}
 	a.ready, a.told = nil, false
+	if age := a.now().Sub(found); age >= FreshFor || age < 0 {
+		// The release may have been withdrawn while the daemon was busy.
+		again, err := a.Source(site).Manifest(ctx, channel)
+		var none *NoReleaseError
+		if errors.As(err, &none) {
+			logx.Infof("layerdeck %s is no longer served on the %s channel, so it is not installed: %v", m.Version, channel, err)
+			return "", nil
+		}
+		if err != nil {
+			return "", a.failed(rec, channel, err)
+		}
+		if serr := Seen(channel, again, a.now()); serr != nil {
+			logx.Warnf("could not save the update record %s (%v)", RecordPath(), serr)
+		}
+		if again.Version != m.Version {
+			logx.Infof("the %s channel now serves layerdeck %s, not %s found earlier", channel, again.Version, m.Version)
+		}
+		m = again
+		if Compare(m.Version, a.Current) <= 0 {
+			return "", nil
+		}
+	}
 	logx.Infof("installing layerdeck %s from the %s channel (this is %s)", m.Version, channel, a.Current)
 	if err := a.Installer.Install(ctx, a.Source(site), m); err != nil {
 		rec, _ = ReadRecord()

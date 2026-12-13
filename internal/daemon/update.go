@@ -35,7 +35,7 @@ func (d *Daemon) quiet() bool {
 
 // updateWorker runs the automatic update while the config turns it on:
 // a look every UpdateEvery (Options.Update decides whether one is due),
-// and a restart once it installed a release.
+// and a restart once it installed a release and the daemon is quiet.
 type updateWorker struct{ d *Daemon }
 
 func (w *updateWorker) Name() string        { return UpdateName }
@@ -49,8 +49,10 @@ func (w *updateWorker) Run(ctx context.Context, report func(state, detail string
 		applied, err := d.o.Update(ctx, d.quiet)
 		switch {
 		case applied != "":
+			// The download may have taken minutes: quiet is asked again
+			// right before the restart, and waited for.
 			report("installed", applied)
-			d.Restart()
+			d.restartWhenQuiet(0)
 			<-ctx.Done()
 			return nil
 		case err != nil:

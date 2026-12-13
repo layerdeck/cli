@@ -162,3 +162,56 @@ func TestTheStatusCarriesTheTestedPlatforms(t *testing.T) {
 }
 
 func goos() string { return runtime.GOOS }
+
+// A release found while the daemon was busy is checked on the website
+// again before it is installed, once the find is older than FreshFor:
+// a withdrawn one is not installed, and a replaced one gives way to the
+// one served now.
+func TestAutoReadsTheChannelAgainBeforeInstallingAnOldFind(t *testing.T) {
+	f := newFixture(t)
+	f.publish("2.0.0-alpha.3", PreRelease, nil, true)
+	a, now, exe := autoSetup(t, f, "2.0.0-alpha.2", true)
+	busy := func() bool { return false }
+	if got, err := a.Check(context.Background(), busy); got != "" || err != nil {
+		t.Fatalf("%q %v", got, err)
+	}
+	// Withdrawn: the channel serves the running version again.
+	f.publish("2.0.0-alpha.2", PreRelease, nil, true)
+	*now = now.Add(FreshFor)
+	if got, err := a.Check(context.Background(), always); got != "" || err != nil {
+		t.Fatalf("installed a withdrawn release: %q %v", got, err)
+	}
+	if read(t, exe) != "old binary" || f.manifestReads() != 2 {
+		t.Errorf("binary %q after %d requests", read(t, exe), f.manifestReads())
+	}
+
+	// Replaced: alpha.4 is found, then alpha.5 takes its place.
+	f.publish("2.0.0-alpha.4", PreRelease, nil, true)
+	*now = now.Add(CheckEvery)
+	if got, err := a.Check(context.Background(), busy); got != "" || err != nil {
+		t.Fatalf("%q %v", got, err)
+	}
+	f.publish("2.0.0-alpha.5", PreRelease, nil, true)
+	*now = now.Add(time.Hour)
+	if got, err := a.Check(context.Background(), always); got != "2.0.0-alpha.5" || err != nil {
+		t.Errorf("installed %q %v, want 2.0.0-alpha.5", got, err)
+	}
+}
+
+// A find younger than FreshFor is installed without another request.
+func TestAutoInstallsAFreshFindWithoutAskingAgain(t *testing.T) {
+	f := newFixture(t)
+	f.publish("2.0.0-alpha.3", PreRelease, nil, true)
+	a, now, _ := autoSetup(t, f, "2.0.0-alpha.2", true)
+	if got, _ := a.Check(context.Background(), func() bool { return false }); got != "" {
+		t.Fatalf("installed while busy")
+	}
+	*now = now.Add(FreshFor - time.Second)
+	reads := f.manifestReads()
+	if got, err := a.Check(context.Background(), always); got != "2.0.0-alpha.3" || err != nil {
+		t.Fatalf("%q %v", got, err)
+	}
+	if n := f.manifestReads() - reads; n != 1 { // the binary's download only
+		t.Errorf("%d requests to install, want 1 (the download)", n)
+	}
+}

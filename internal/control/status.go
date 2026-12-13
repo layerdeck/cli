@@ -28,22 +28,25 @@ const (
 // of those: nothing in it can hold a token or an access code
 // (TestNoMessageCanCarryASecret).
 type Status struct {
-	Daemon    string       `json:"daemon"`
-	Version   string       `json:"version"`
-	RunID     string       `json:"run_id,omitempty"`
-	PID       int          `json:"pid,omitempty"`
-	StartedAt string       `json:"started_at,omitempty"`
-	Config    string       `json:"config"`
-	StateDir  string       `json:"state_dir"`
-	Socket    string       `json:"socket"`
-	Service   Service      `json:"service"`
-	Server    string       `json:"server"`
-	Token     Presence     `json:"token"`
-	Listener  Part         `json:"listener"`
-	Outbox    OutboxStatus `json:"outbox"`
-	Printers  []Part       `json:"printers"`
-	Update    UpdateStatus `json:"update"`
-	Problems  []Problem    `json:"problems"`
+	Daemon  string `json:"daemon"`
+	Version string `json:"version"`
+	RunID   string `json:"run_id,omitempty"`
+	PID     int    `json:"pid,omitempty"`
+	// Executable is the binary the daemon runs, so that update restarts
+	// only a daemon that runs the binary it replaced.
+	Executable string       `json:"executable,omitempty"`
+	StartedAt  string       `json:"started_at,omitempty"`
+	Config     string       `json:"config"`
+	StateDir   string       `json:"state_dir"`
+	Socket     string       `json:"socket"`
+	Service    Service      `json:"service"`
+	Server     string       `json:"server"`
+	Token      Presence     `json:"token"`
+	Listener   Part         `json:"listener"`
+	Outbox     OutboxStatus `json:"outbox"`
+	Printers   []Part       `json:"printers"`
+	Update     UpdateStatus `json:"update"`
+	Problems   []Problem    `json:"problems"`
 }
 
 // Part is one supervised part of the daemon: the listener, or a printer's

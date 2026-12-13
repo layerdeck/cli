@@ -76,6 +76,13 @@ type Options struct {
 	// auto_update is true; nil runs no update part.
 	Update      func(ctx context.Context, quiet func() bool) (string, error)
 	UpdateEvery time.Duration // between looks: 10 min
+
+	// Executable is the binary this daemon runs, for status and
+	// daemon.restart (hint.Program in production).
+	Executable string
+	// QuietWait is how long daemon.restart waits for quiet before it
+	// restarts anyway: 2 min. QuietPoll is how often it looks: 1 s.
+	QuietWait, QuietPoll time.Duration
 }
 
 // Daemon is one run of `layerdeck run`.
@@ -86,8 +93,8 @@ type Daemon struct {
 	sup     *Supervisor
 	wake    chan struct{} // the outbox loop's: a poke, a hello, a config change
 	reload  chan struct{}
-	// restart ends Run with ErrRestart: daemon.restart, or an update
-	// installed by the daemon itself (restart.go).
+	// restart ends Run with ErrRestart, once quiet: daemon.restart, or an
+	// update installed by the daemon itself (restart.go).
 	restart chan struct{}
 	// accountWake makes the account part read now: the server took a
 	// paused token again.
@@ -107,6 +114,12 @@ type Daemon struct {
 	// pauses is when each lease on a paused printer ends, by serial and
 	// lease id (pause.go).
 	pauses map[string]map[string]time.Time
+	// restartWanted is set once a restart waits for quiet, until
+	// restartBy at the latest (zero: no bound) (restart.go).
+	restartWanted bool
+	restartBy     time.Time
+	// stopped is closed when Run returns.
+	stopped chan struct{}
 }
 
 // New is a daemon with o's defaults filled in. Nothing runs until Run.
@@ -138,10 +151,16 @@ func New(o Options) *Daemon {
 	if o.UpdateEvery <= 0 {
 		o.UpdateEvery = 10 * time.Minute
 	}
+	if o.QuietWait <= 0 {
+		o.QuietWait = 2 * time.Minute
+	}
+	if o.QuietPoll <= 0 {
+		o.QuietPoll = time.Second
+	}
 	return &Daemon{o: o, runID: control.NewRunID(), started: time.Now(),
 		sup:  NewSupervisor(o.RestartFirst, o.RestartMax),
 		wake: make(chan struct{}, 1), reload: make(chan struct{}, 1), restart: make(chan struct{}, 1),
-		accountWake: make(chan struct{}, 1)}
+		accountWake: make(chan struct{}, 1), stopped: make(chan struct{})}
 }
 
 // RunID names this run on the socket, in status and in the log.
@@ -157,6 +176,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	defer close(d.stopped)
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ctx) }()
 	stop := func() {
@@ -417,7 +437,7 @@ func (d *Daemon) Status() control.Status {
 	token, _ := cfg.TokenValue()
 	paused := rejected != "" && rejected == tokenDigest(token)
 	st := control.Status{
-		Daemon: control.Running, Version: d.o.Version, RunID: d.runID, PID: os.Getpid(),
+		Daemon: control.Running, Version: d.o.Version, RunID: d.runID, PID: os.Getpid(), Executable: d.o.Executable,
 		StartedAt: stamp(d.started), Config: problem.ConfigFile(), StateDir: state.Dir(), Socket: d.o.Socket,
 		Server: api.Shown(cfg.ServerOrDefault()), Token: control.PresenceOf(token),
 		Listener: control.Part{Name: ListenerName, State: StateStarting},

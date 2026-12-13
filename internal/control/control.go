@@ -78,6 +78,8 @@ type Message struct {
 	// number of the last line already seen; in the answer, the lines and
 	// the number of the newest.
 	Logs *Logs `json:"logs,omitempty"`
+	// Restart is daemon.restart's answer.
+	Restart *RestartInfo `json:"restart,omitempty"`
 }
 
 // Handler is what every daemon does: outbox.poke, send the outbox now.
@@ -209,7 +211,13 @@ func (s *Server) handle(conn net.Conn) {
 			_ = send(conn, Message{Type: "error", Error: "not a JSON message"})
 			return
 		}
-		if send(conn, s.answer(m)) != nil {
+		reply, after := s.reply(m)
+		if send(conn, reply) != nil {
+			return
+		}
+		if after != nil {
+			delivered(conn, in)
+			after()
 			return
 		}
 	}

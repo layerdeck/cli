@@ -6,7 +6,10 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 
@@ -25,7 +28,9 @@ import (
 const updateUsage = `usage: layerdeck update [--channel stable|pre-release] [--check] [--to VERSION] [--allow-downgrade]
 
 Replaces this binary with the newest release of its channel, then tells a
-running daemon to start again with it. The website's signed manifest names
+running daemon that runs this binary to start again with it, and waits
+until it runs the new version. The daemon first lets a print event in
+memory reach the outbox, and a send under way end (at most 2 minutes). The website's signed manifest names
 the release and each file's SHA-256; the signature is checked with the
 release key built into this binary. The file comes from GitHub Releases,
 over https only, and must match the manifest. A binary that a package
@@ -33,7 +38,8 @@ manager installed (in the Nix store, from Homebrew, or one this user cannot
 write) is never replaced: update says how to update it there.
 
   --channel C        stable or pre-release, saved in the config as
-                     update_channel (default: the channel of this version)
+                     update_channel unless with --check (default: the
+                     channel of this version)
   --check            say whether a newer release is out; change nothing
   --to VERSION       install that release from GitHub instead, this one
                      again too (after verify failed)
@@ -116,7 +122,9 @@ func runUpdate(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	channel := update.ChannelOf(cfg, version.Version)
 	if f.channel != "" {
 		channel = f.channel
-		saveChannel(cfg, channel, stderr)
+		if !f.check { // --check changes nothing
+			saveChannel(cfg, channel, stderr)
+		}
 	}
 	site, err := update.Site(cfg)
 	if err != nil {
@@ -181,8 +189,7 @@ func runUpdate(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	logx.Infof("updated %s from %s to %s", exe, current, m.Version)
 	fmt.Fprintf(stdout, "updated %s from %s to %s\n", exe, current, m.Version)
 	untestedNotice(stdout, m)
-	restartRunningDaemon(ctx, stdout, stderr)
-	return 0
+	return restartRunningDaemon(ctx, exe, m.Version, stdout, stderr)
 }
 
 // installCommand is the update command that installs v again.
@@ -228,18 +235,85 @@ func untestedNotice(w io.Writer, m release.Manifest) {
 	}
 }
 
-// restartRunningDaemon tells a running daemon to start again with the new
-// binary.
-func restartRunningDaemon(ctx context.Context, stdout, stderr io.Writer) {
-	err := control.Restart(ctx, netx.Dial(), control.Path(), control.CallTimeout)
+// How long update waits for the restarted daemon beyond the daemon's own
+// wait for quiet, and how often it asks; tests shorten them.
+var (
+	restartGrace = 30 * time.Second
+	restartPoll  = 500 * time.Millisecond
+)
+
+// restartRunningDaemon tells a running daemon that runs exe to start again
+// with it, and waits for it to report version want: 0 when it does, or
+// when no daemon runs; 1 when it did not restart with want in time. A
+// daemon that runs another binary is not restarted: update cannot know
+// what that one is.
+func restartRunningDaemon(ctx context.Context, exe, want string, stdout, stderr io.Writer) int {
+	dial, path := netx.Dial(), control.Path()
+	before, err := control.GetStatus(ctx, dial, path, control.CallTimeout)
 	switch {
 	case errors.Is(err, control.ErrNoDaemon):
-		return
+		return 0
 	case err != nil:
-		fmt.Fprintf(stderr, "the running daemon still runs the old version (%v); restart it with: %s\n", err, hint.Command("service", "restart"))
-		return
+		fmt.Fprintf(stderr, "the running daemon did not answer (%v), so it still runs the old version; restart it with: %s\n", err, hint.Command("service", "restart"))
+		return 1
+	case before.Executable != "" && !sameBinary(before.Executable, exe):
+		defer hint.SetProgram(before.Executable)()
+		fmt.Fprintf(stdout, "the running daemon runs %s, not %s, so it was not restarted; update that binary with: %s\n",
+			before.Executable, exe, hint.Command("update"))
+		return 0
 	}
-	fmt.Fprintf(stdout, "the daemon starts again with the new version; see it with: %s\n", hint.Command("status"))
+	info, err := control.Restart(ctx, dial, path, control.CallTimeout)
+	if err != nil {
+		fmt.Fprintf(stderr, "the running daemon still runs the old version (%v); restart it with: %s\n", err, hint.Command("service", "restart"))
+		return 1
+	}
+	wait := time.Duration(info.WaitSeconds) * time.Second
+	if !info.Now {
+		fmt.Fprintf(stdout, "the daemon restarts once no print event waits in memory and the outbox is not sending, within %s...\n", wait)
+	}
+	deadline := timeNow().Add(wait + restartGrace)
+	for {
+		st, err := control.GetStatus(ctx, dial, path, control.CallTimeout)
+		switch {
+		case err == nil && st.RunID != before.RunID && st.Version == want:
+			fmt.Fprintf(stdout, "the daemon runs %s now; see it with: %s\n", want, hint.Command("status"))
+			return 0
+		case err == nil && st.RunID != before.RunID:
+			fmt.Fprintf(stderr, "the daemon started again but runs %s, not %s; restart it with: %s\n", st.Version, want, hint.Command("service", "restart"))
+			return 1
+		case ctx.Err() != nil:
+			return 1
+		case !timeNow().Before(deadline):
+			what := "it still runs " + before.Version
+			if err != nil {
+				what = fmt.Sprintf("it does not answer (%v)", err)
+			}
+			fmt.Fprintf(stderr, "the daemon has not started again with %s within %s: %s; see it with: %s, or restart it with: %s\n",
+				want, wait+restartGrace, what, hint.Command("status"), hint.Command("service", "restart"))
+			return 1
+		}
+		pause(ctx, restartPoll)
+	}
+}
+
+// sameBinary reports whether paths a and b name the same file.
+func sameBinary(a, b string) bool {
+	if filepath.Clean(a) == filepath.Clean(b) || (runtime.GOOS == "windows" && strings.EqualFold(filepath.Clean(a), filepath.Clean(b))) {
+		return true
+	}
+	fa, errA := os.Stat(a)
+	fb, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(fa, fb)
+}
+
+// pause waits d, or until ctx ends.
+func pause(ctx context.Context, d time.Duration) {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+	case <-ctx.Done():
+	}
 }
 
 // execSelf replaces this process with a program; a test swaps it.

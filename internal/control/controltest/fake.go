@@ -25,6 +25,9 @@ type FakeDaemon struct {
 	status  control.Status
 	steps   []string
 	stuck   error
+
+	restartInfo control.RestartInfo
+	restarted   *control.Status
 }
 
 // Poke is the control.Handler method.

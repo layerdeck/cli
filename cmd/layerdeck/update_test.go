@@ -20,8 +20,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/layerdeck/cli/internal/config"
+	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/control/controltest"
 	"github.com/layerdeck/cli/internal/hint"
 	"github.com/layerdeck/cli/internal/launch"
@@ -222,11 +224,18 @@ func TestUpdateChannelIsSavedInTheConfig(t *testing.T) {
 	r := newReleases(t)
 	updateSetup(t, r, "2.0.0-alpha.3", config.Config{})
 	var out, errOut bytes.Buffer
+	// --check changes nothing, the channel included.
 	if code := run([]string{"update", "--channel", "stable", "--check"}, &out, &errOut); code != 1 {
 		t.Errorf("exit %d", code)
 	}
 	if !strings.Contains(errOut.String(), "No layerdeck release is published on the stable channel yet.") {
 		t.Errorf("stderr %q", errOut.String())
+	}
+	if cfg, err := config.Load(); err != nil || cfg.UpdateChannel != "" {
+		t.Errorf("--check saved update_channel %q %v", cfg.UpdateChannel, err)
+	}
+	if code := run([]string{"update", "--channel", "stable"}, &out, &errOut); code != 1 {
+		t.Errorf("exit %d", code)
 	}
 	cfg, err := config.Load()
 	if err != nil || cfg.UpdateChannel != "stable" {
@@ -253,16 +262,83 @@ func TestUpdateNeverReplacesAPackageManagersBinary(t *testing.T) {
 	}
 }
 
+// restartTimings makes update ask the fake daemon at once, and wait
+// grace for it beyond the daemon's own wait.
+func restartTimings(t *testing.T, grace time.Duration) {
+	t.Helper()
+	oldGrace, oldPoll := restartGrace, restartPoll
+	restartGrace, restartPoll = grace, 0
+	t.Cleanup(func() { restartGrace, restartPoll = oldGrace, oldPoll })
+}
+
+// update restarts a daemon that runs the binary it replaced, and judges
+// the restart by the version the restarted daemon reports.
 func TestUpdateTellsARunningDaemonToRestart(t *testing.T) {
 	r := newReleases(t)
 	r.publish("2.0.0-alpha.3", true)
-	updateSetup(t, r, "2.0.0-alpha.2", config.Config{})
+	exe, _ := updateSetup(t, r, "2.0.0-alpha.2", config.Config{})
+	restartTimings(t, time.Minute)
 	fake := controltest.Start(t)
+	fake.SetStatus(control.Status{Version: "2.0.0-alpha.2", RunID: "run-1", Executable: exe})
+	fake.OnRestart(control.RestartInfo{Executable: exe, Version: "2.0.0-alpha.2", WaitSeconds: 120},
+		control.Status{Version: "2.0.0-alpha.3", RunID: "run-2", Executable: exe})
 	var out, errOut bytes.Buffer
 	if code := run([]string{"update"}, &out, &errOut); code != 0 {
 		t.Fatalf("exit %d, stderr %q", code, errOut.String())
 	}
-	if !slices.Equal(fake.Steps(), []string{"restart"}) || !strings.Contains(out.String(), "the daemon starts again with the new version") {
+	if !slices.Equal(fake.Steps(), []string{"restart"}) ||
+		!strings.Contains(out.String(), "the daemon restarts once no print event waits in memory and the outbox is not sending, within 2m0s") ||
+		!strings.Contains(out.String(), "the daemon runs 2.0.0-alpha.3 now") {
+		t.Errorf("steps %v, stdout %q", fake.Steps(), out.String())
+	}
+}
+
+// A daemon that comes back with another version, or does not come back,
+// is a failure that names its fix.
+func TestUpdateFailsWhenTheDaemonDoesNotRunTheNewVersion(t *testing.T) {
+	r := newReleases(t)
+	r.publish("2.0.0-alpha.3", true)
+	exe, _ := updateSetup(t, r, "2.0.0-alpha.2", config.Config{})
+	restartTimings(t, time.Minute) // ends once the fake reports its new run
+	fake := controltest.Start(t)
+	fake.SetStatus(control.Status{Version: "2.0.0-alpha.2", RunID: "run-1", Executable: exe})
+	fake.OnRestart(control.RestartInfo{Now: true}, control.Status{Version: "2.0.0-alpha.2", RunID: "run-2", Executable: exe})
+	var out, errOut bytes.Buffer
+	if code := run([]string{"update"}, &out, &errOut); code != 1 ||
+		!strings.Contains(errOut.String(), "the daemon started again but runs 2.0.0-alpha.2, not 2.0.0-alpha.3; restart it with: "+hint.Command("service", "restart")) {
+		t.Errorf("exit %d, stderr %q", code, errOut.String())
+	}
+
+	r.publish("2.0.0-alpha.4", true)
+	restartGrace = 0 // the fake never reports a new run
+	fake.SetStatus(control.Status{Version: "2.0.0-alpha.3", RunID: "run-3", Executable: exe})
+	fake.OnRestart(control.RestartInfo{Now: true}, control.Status{Version: "2.0.0-alpha.3", RunID: "run-3", Executable: exe})
+	errOut.Reset()
+	if code := run([]string{"update"}, &out, &errOut); code != 1 ||
+		!strings.Contains(errOut.String(), "the daemon has not started again with 2.0.0-alpha.4 within 0s: it still runs 2.0.0-alpha.3") {
+		t.Errorf("exit %d, stderr %q", code, errOut.String())
+	}
+}
+
+// A daemon that runs another binary is not restarted: update says which
+// binary it runs and how to update that one.
+func TestUpdateLeavesADaemonOfAnotherBinaryAlone(t *testing.T) {
+	r := newReleases(t)
+	r.publish("2.0.0-alpha.3", true)
+	updateSetup(t, r, "2.0.0-alpha.2", config.Config{})
+	restartTimings(t, 0)
+	other := filepath.Join(t.TempDir(), "bin", "layerdeck")
+	fake := controltest.Start(t)
+	fake.SetStatus(control.Status{Version: "2.0.0-alpha.2", RunID: "run-1", Executable: other})
+	var out, errOut bytes.Buffer
+	if code := run([]string{"update"}, &out, &errOut); code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut.String())
+	}
+	restore := hint.SetProgram(other)
+	want := hint.Command("update")
+	restore()
+	if len(fake.Steps()) != 0 || !strings.Contains(out.String(), "the running daemon runs "+other+", not ") ||
+		!strings.Contains(out.String(), "update that binary with: "+want) {
 		t.Errorf("steps %v, stdout %q", fake.Steps(), out.String())
 	}
 }

@@ -109,7 +109,7 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 	}}
 	d = daemon.New(daemon.Options{
 		Client: client, Store: store, Script: printhook.ScriptName,
-		Version: version.Version, Stderr: stderr, Socket: socket, Watchers: watchers,
+		Version: version.Version, Stderr: stderr, Socket: socket, Watchers: watchers, Executable: hint.Program(),
 		Account: func(ctx context.Context, server, token string) ([]account.Remote, error) {
 			return account.Fetch(ctx, client, server, token)
 		},
