@@ -19,6 +19,9 @@ type LoopOptions struct {
 	Poll        time.Duration // between looks at the settings (5 s)
 	LockedRetry time.Duration // when another process held the outbox (15 s)
 	FlushWait   time.Duration // how long one flush waits for another process's flush (5 s)
+	// OnFlush, when set, gets each flush's result and when the loop tries
+	// next: the daemon's status and its pause on a refused token read it.
+	OnFlush func(r FlushResult, next time.Time)
 
 	onFlush func(FlushResult) // tests: each flush's result
 	now     func() time.Time  // tests: a controlled clock (time.Now when nil)
@@ -79,6 +82,9 @@ func (s *Store) Loop(ctx context.Context, o LoopOptions) {
 			}
 			if o.onFlush != nil {
 				o.onFlush(r)
+			}
+			if o.OnFlush != nil {
+				o.OnFlush(r, due)
 			}
 		}
 		timer := time.NewTimer(min(o.Poll, max(50*time.Millisecond, due.Sub(o.now()))))

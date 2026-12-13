@@ -65,6 +65,10 @@ type FlushResult struct {
 	Stopped     string // why the flush stopped early
 	RetryAfter  time.Duration
 	Locked      bool // another process was flushing
+	// TokenRejected: the server answered 401, so it refused the token
+	// itself (a revoked link). A 403 stops the flush too, but may refuse
+	// only that item's printer, so it does not count.
+	TokenRejected bool
 }
 
 // Outcome is sent, rejected or waiting, for one item's file.
@@ -536,6 +540,7 @@ func (s *Store) Flush(ctx context.Context, o FlushOptions) FlushResult {
 			}
 		case outcome == "stop":
 			r.Stopped, r.RetryAfter = errText, retryAfter
+			r.TokenRejected = status == http.StatusUnauthorized
 		}
 	}
 	if old > 0 {
