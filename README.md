@@ -1,226 +1,214 @@
 # layerdeck
 
-The Layerdeck client: one file that records each slice as a print on
-Layerdeck, keeps it safe until the server has it, links this computer to
-your account, and answers the website's Test button. It is the Go version of
-the Python scripts Layerdeck serves at /downloads, and speaks the same
-protocol.
+[![ci](https://github.com/layerdeck/cli/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/layerdeck/cli/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/layerdeck/cli?include_prereleases&label=release)](https://github.com/layerdeck/cli/releases)
 
-This is a preview. Releases tagged `v2.0.0-alpha.N` are not yet what
-Layerdeck installs. Keep using `layerdeck.pyz` from your Layerdeck site.
-On its first run the binary copies the pyz's settings into
-`config.v2.json` and leaves the pyz's `config.json` as it was.
+The [Layerdeck](https://www.layerdeck.net) client for the computer next to
+your printers. One file, nothing else to install. It:
 
-## What it looks like
+- records every slice as a print, with the spools it used;
+- follows each Bambu Lab printer on your account: job start and end,
+  progress, what every AMS slot holds;
+- keeps the AMS in sync with your Layerdeck spools;
+- answers the website's **Test** button;
+- keeps anything it could not send until the server has it.
 
-Recorded with a fake printer and a fake server (`tools/demo`), so every
-name, serial and address in them is made up.
+![layerdeck status, doctor, ams --dry-run and version -v](docs/media/cli.gif)
 
-![layerdeck status, doctor, ams --dry-run and version -v on a linked computer whose printer is printing](docs/media/cli.gif)
-
-`layerdeck status` and `layerdeck doctor` say what runs and what is wrong;
-`layerdeck ams --dry-run` shows what each AMS tray holds.
-
-![The status screen: the overview, a printer's page with what each AMS slot holds, the history, the outbox and the settings](docs/media/status.gif)
-
-`layerdeck` in a terminal opens the status screen: one tab each for the
-overview, printers, history, outbox and settings.
-
-![layerdeck init: linking with a code and a QR code, checking two printers where one fails with its fix, then the background service, the slicer hook, updates, the summary and apply](docs/media/init.gif)
-
-`layerdeck init` links the computer, checks each printer and says the fix
-for a check that fails, then installs the service and applies it all.
-
-## Commands
-
-    layerdeck                       # the status and settings screen, in a terminal
-    layerdeck PATH.gcode            # the slicer hook
-    layerdeck print PATH.gcode --dry-run
-    layerdeck link
-    layerdeck unlink                # revoke the token, clear what this computer saved
-    layerdeck run                   # the daemon, in the foreground
-    layerdeck status [--json]
-    layerdeck doctor [--offline]
-    layerdeck service install [--linger] [--no-start] | uninstall | restart
-    layerdeck listen
-    layerdeck outbox
-    layerdeck printers [--seconds N] [--json]   # LAN-only or cloud, bound or not
-    layerdeck ams [--serial SN] [--dry-run]     # sync a printer's AMS trays once
-    layerdeck update [--channel stable|pre-release] [--check] [--to VERSION] [--allow-downgrade]
-    layerdeck verify                # this binary against its signed manifest
-    layerdeck logs [-n N] [-f]      # the daemon's recent log lines
-    layerdeck config get [KEY] | set KEY VALUE   # one setting; see config --help
-    layerdeck version
-
-`layerdeck run` is the background daemon: it answers the website's Test
-button, sends saved items, follows each Bambu Lab printer of your account
-that the config lists (each job's start and end, its progress, what
-every AMS slot holds, each filament load from the printer's screen
-outside a print, and the printer's firmware version), and takes each
-slice from the hook through a
-control socket only your user can open. It never shows or logs a
-printer's access code. It also reads each job's plate image and the grams
-of filament it uses from the printer over FTPS, and sends them after the
-job's start; `"ams_preview": false` in the config turns that off. This is
-not tried on a printer yet: the one we have, a P2S, shows no file over FTPS.
-Every 5 minutes it rereads your account's printers and writes each one's
-Layerdeck id, name and address into the config (a new printer gets a new
-entry; nothing is removed), then follows only those. A read-only config is
-never written: the daemon logs once which lines to add.
-`layerdeck service install` runs it
-in the background as your own user: a systemd user unit, a launchd agent,
-or a scheduled task that starts it through `layerdeck-bg.exe`, which must
-sit next to `layerdeck.exe` and starts it again a minute after a crash. A
-unit that home-manager, NixOS or nix-darwin manages (a link into the Nix
-store, `/etc/systemd/user`, `/Library/LaunchAgents`) is never replaced;
-install prints the lines to put in it. Run it as yourself, not with sudo. `layerdeck status`
-says what it does and what is wrong, with the fix; `layerdeck doctor`
-checks the whole setup and changes nothing. Neither ever shows a token.
-`layerdeck logs` prints the daemon's last lines (it keeps 1000 in memory);
-with no daemon running it names the log file and the service's log.
-`layerdeck config get` lists the settings and `config set KEY VALUE`
-changes one (`server`, `site`, `auto_update`, `update_channel`,
-`ams_preview`, `token_file`, and `printers.SERIAL.ip` and the like). A
-token or an access code is never given on the command line: use `link`,
-`token_file` or `access_code_file`. A read-only config is left alone; set
-prints the line to put in it. `layerdeck unlink` revokes this computer's
-token on the server, removes it from the config (or the `token_file`),
-and clears the state folder: the saved items, the local history and the
-learned printer addresses. When the server cannot be reached it still
-unlinks here, and says the token stays valid on the server until you
-revoke it on the website (Workshop, Scripts).
-
-`layerdeck` with no command, in a terminal, is the status and settings
-screen, with five tabs. Overview is what `status` says, with each
-printer's job. Printers has each printer's state, job and slots; on a
-printer's page you turn its watcher on or off (`"enabled": false`), change
-its address or access code, trust a changed certificate, or run the
-checks. History has the prints this computer sent or saw (the hook and
-the daemon keep the last 1000 in `history.jsonl` in the state folder; a
-server change clears it), and the address of the full history on the
-website. Outbox has what waits and what the server refused: send all now,
-retry one, or clear the refused. Settings has the server, linking, the
-background service, auto-update and its channel, and plate previews. A
-change is saved in the config and the daemon uses it at once; with a
-read-only config the screen shows the line to put in it instead. With no
-terminal, `layerdeck` prints the overview as `status` does.
-
-`layerdeck ams` is the Python bridge's `ams`, run by hand: it reads what
-each AMS slot of a printer holds and syncs it to Layerdeck once, for
-`--serial SN` or every printer in the config. Its options keep the Python
-names: `--printer-ip`, `--printer-id` and `--ams-model` (saved, with
-`--serial`), `--trust-new-cert SHA256`, `--repin` and `--ca-file` (trust a
-printer's certificate; at a terminal it asks), `--ask` (pick the spool of a
-tray Layerdeck cannot identify), `--push` and `--push-k` (write a chosen
-spool's filament to an idle tray without an RFID tag), `--from-file` and
-`--dry-run`, `--capture FILE` with `--capture-seconds N` (record a redacted
-report to share), `--replay-loads FILE`, and `--preview-test OUT.png` with
-`--preview-path PATH` (read a job's plate image over FTPS). `--watch` and
-`--all` are gone: the daemon does that. While `ams` uses a printer, a
-running daemon stops following it (`status` shows it as paused) and starts
-again when `ams` is done. An `ams` that crashed holds the printer no longer
-than its pause: 5 minutes, or a capture's length and 30 s.
-
-The daemon also listens for printers announcing themselves on the local
-network (UDP 2021, as Bambu Studio does), and finds a printer that moved
-to another address. It keeps that address, in the state folder and never
-in the config, only once the printer's pinned certificate and its access
-code work there, and tries it first until it stops answering.
+> [!NOTE]
+> **2.0 is a pre-release.** It replaces the Python scripts
+> (`layerdeck.pyz`) and imports their settings on its first run.
 
 Tested on a real machine: Linux. macOS, Windows: checked by CI only, not
 yet tested on a real machine. It may not work; please report what happens.
+[Open an issue](https://github.com/layerdeck/cli/issues) for that.
 
-`layerdeck update` installs the newest release of its channel
-(`pre-release` for a pre-release, else `stable`; `--channel` saves
-`update_channel` in the config, except with `--check`, which changes
-nothing). The website serves each channel's
-`manifest.json`, signed with the release key this binary pins; the binary
-itself comes from GitHub Releases over https, from GitHub's release hosts
-only, and must match the manifest's SHA-256. A running daemon that runs
-this binary then starts again with it, once no print event waits in its
-memory and the outbox is not sending (at most 2 minutes), and update waits
-until it reports the new version. A daemon that runs another binary is
-left alone: update names that binary. A binary in the Nix store, from Homebrew, or one you cannot
-write is never replaced: update says how to update it there. The website
-is the config's `site`, which `link` saves; with the public server it is
-`https://www.layerdeck.net`. On Windows the running `layerdeck.exe` and
-`layerdeck-bg.exe` are renamed to `.old` (or `.old-2` and so on, while an
-older one is still in use) and removed at the daemon's next start; the
-launcher hands over to the new `layerdeck-bg.exe` when the daemon restarts. With `"auto_update": true` in the config the daemon does the same by
-itself: it looks at most every 6 hours, installs a newer release once no
-print event waits in its memory and the outbox is not sending, and starts
-again with it once that is still so after the download; one that fails is a problem in `status`, tried again 6 hours
-later. `status --json` shows what the last look found, under `update`,
-with the platforms the release was tested on. `layerdeck verify` checks
-the running binary's SHA-256 against the signed manifest of its own
-version; once its channel serves a newer one, it says so.
+## Install
 
-On Windows, the commands Layerdeck prints are written for cmd.exe. In
-PowerShell, if the path to `layerdeck.exe` has a space in it, type `& `
-before the quoted path, for example
-`& "C:\Users\Jane Doe\layerdeck\layerdeck.exe" link`.
+Download the file for your computer from the
+[latest release](https://github.com/layerdeck/cli/releases), check it,
+and put it in `~/layerdeck`:
 
-Check a download:
+| Computer | File |
+|---|---|
+| Linux, x86-64 | `layerdeck_linux_amd64` |
+| Linux, 64-bit ARM (Raspberry Pi 4 and 5) | `layerdeck_linux_arm64` |
+| Linux, 32-bit ARM (Raspberry Pi Zero) | `layerdeck_linux_arm` |
+| macOS, Apple silicon | `layerdeck_darwin_arm64` |
+| macOS, Intel | `layerdeck_darwin_amd64` |
+| Windows | `layerdeck_windows_amd64.exe` and `layerdeck-bg_windows_amd64.exe` |
 
-    sha256sum -c SHA256SUMS --ignore-missing
-    gh attestation verify layerdeck_linux_amd64 --repo layerdeck/cli
+```sh
+cd ~/Downloads
+sha256sum -c SHA256SUMS --ignore-missing     # macOS: shasum -a 256 -c SHA256SUMS --ignore-missing
+mkdir -p ~/layerdeck
+install -m 755 layerdeck_linux_amd64 ~/layerdeck/layerdeck
+~/layerdeck/layerdeck verify                 # checks it against the signed manifest
+```
 
-Build: `devbox run -- task build`. Test: `devbox run -- task test`.
+On Windows, put both files in one folder as `layerdeck.exe` and
+`layerdeck-bg.exe`. The background service needs the second one next to
+the first.
 
-## Releasing
+## Set up
 
-Commits go straight to `main`; there is no pull-request rule and no
-reviewer. `main` cannot be force-pushed or deleted. Pushing a tag is the
-release: nobody approves the signing. The seven CI checks (`lint`, `test`
-on three systems, `offline`, `snapshot`, `parity`) are required on the
-exact commit that is signed, and the signing workflow checks them itself.
-Accepted risk: a stolen push credential can ship a signed release; the
-owner accepted this (2026-12-02).
+```sh
+~/layerdeck/layerdeck init
+```
 
-1. Push the commit to `main` and wait for CI to pass on it (a run that a
-   newer push cancelled does not count).
+`init` walks through the whole setup and changes nothing until the last
+step:
 
-2. Tag that commit and push the tag:
+1. **Account**: links this computer with a code or a QR code.
+2. **Printers**: checks each printer on your account (address, access
+   code, certificate, LAN-only mode) and gives the fix for a check that
+   fails.
+3. **Background**: installs the service that keeps the daemon running.
+4. **Slicer**: shows the line to add in Bambu Studio, OrcaSlicer or
+   PrusaSlicer under *Process → Others → Post-processing scripts*.
+5. **Updates**: auto-update on or off, and the channel.
+6. **Apply**: shows what will change, then does it.
 
-       git tag -a v2.0.0-alpha.2 -m "layerdeck 2.0.0-alpha.2"
-       git push origin v2.0.0-alpha.2
+![layerdeck init](docs/media/init.gif)
 
-   Until phase 4 every release is a pre-release: a tag without a hyphen is
-   refused before anything is built. `release.yml` tests, builds the seven
-   binaries (six `layerdeck` builds and the Windows launcher
-   `layerdeck-bg`), `SHA256SUMS` and the changelog with GoReleaser, and attests
-   them. It has no secret and no release rights: it cannot touch a release.
+`layerdeck init --non-interactive` does the same from flags, for a script;
+see `layerdeck init --help`.
 
-3. When that run succeeds, `publish.yml` starts by itself (`workflow_run`),
-   from `main`'s copy of the workflow. The `release` environment, which
-   holds the signing key, admits only `main` and has no reviewer.
-   `publish.yml` checks that the run is the tag's `release.yml` push run,
-   that the tag names that run's commit and the commit is on `main`, that
-   `main` still refuses deletion and force pushes, that the seven CI checks
-   passed on that exact commit (it waits up to 30 minutes for CI), and that
-   every file is attested by the tag's run on a GitHub-hosted runner and
-   matches `SHA256SUMS`. Only then does it sign `manifest.json` with the
-   release key (the signer is built from `main`), check that the signed
-   version is the tag's, create the release and upload every file. It
-   publishes only when the release holds exactly the nine files and each
-   one, downloaded again, is byte for byte the file it signed.
+## Use
 
-   To retry, re-run the failed `publish` run (`gh run rerun RUN_ID`), or
-   re-run the tag's `release` run to start `publish.yml` again from
-   `main`'s current head. A retry finishes the same draft; it never changes
-   a published release.
+Run `layerdeck` with no arguments in a terminal to open the status
+screen. It has five tabs:
 
-`release.yml` runs on every push, because its `v*` tag filter is not in
-the runner guard's YAML subset; its job is skipped unless the ref is a
-`v*` tag, and the `publish` run each such run starts is skipped too.
+- **Overview**
+- **Printers**: turn a printer on or off, change its address or access
+  code, trust a new certificate, or run its checks again.
+- **History**: the last 1000 prints this computer sent or saw.
+- **Outbox**: send now, retry, or clear what the server refused.
+- **Settings**
 
-`release/tested` lists the platforms tested on a real machine, one per
-line: Linux since 2026-12-13. The
-manifest, the release notes and the sentence near the top of this README
-are built from it (a test keeps the README in step), so a platform is
-claimed tested only by a change to that file.
+A change takes effect at once.
 
-The same commit and Go version build the same bytes: `task release:check`
-shows it, and `goreleaser release --clean` on the tag gives a
-`build/dist/SHA256SUMS` equal to the release's (GoReleaser never publishes
-here, so it needs no token).
+![The status screen](docs/media/status.gif)
+
+| Command | What it does |
+|---|---|
+| `layerdeck` | The status screen; without a terminal, the overview as text |
+| `layerdeck init` | Set this computer up, step by step |
+| `layerdeck status [--json]` | What the daemon does, and what is wrong, with the fix |
+| `layerdeck doctor [--offline]` | Check the whole setup, changing nothing |
+| `layerdeck logs [-n N] [-f]` | The daemon's recent log lines |
+| `layerdeck link` / `unlink` | Link this computer, or revoke its token and clear what it saved |
+| `layerdeck service install \| uninstall \| restart` | Run the daemon in the background as your own user |
+| `layerdeck run` | The daemon, in the foreground |
+| `layerdeck PATH.gcode` | The slicer hook: record a print |
+| `layerdeck print PATH.gcode --dry-run` | Show what would be sent, send nothing |
+| `layerdeck outbox` | What waits to be sent |
+| `layerdeck printers [--json]` | Printers on this network: LAN-only or cloud, bound or not |
+| `layerdeck ams [--serial SN] [--dry-run]` | Sync a printer's AMS trays once, by hand |
+| `layerdeck config get [KEY]` / `set KEY VALUE` | Read or change one setting |
+| `layerdeck update [--check] [--channel stable\|pre-release]` | Install the newest signed release |
+| `layerdeck verify` | Check this binary against its signed manifest |
+| `layerdeck version [-v]` | The version |
+
+Every command takes `--config FILE` and `--help`.
+
+## How it works
+
+The daemon (`layerdeck run`, normally started by the service):
+
+- **Follows printers.** It follows each Bambu Lab printer on your account
+  over MQTT on the local network. It reads each job's plate image and
+  filament grams over FTPS (`"ams_preview": false` turns that off).
+- **Rereads your account.** Every 5 minutes it rereads your account's
+  printers and adds new ones to the config. It never removes one.
+- **Finds moved printers.** It listens for printers announcing themselves
+  (UDP 2021, as Bambu Studio does). When a printer moves to another
+  address, it keeps the new one only once the printer's pinned
+  certificate and access code work there.
+- **Takes slices from the hook.** It takes each slice from the slicer
+  hook through a control socket only your user can open.
+- **Keeps what it could not send.** Anything it could not send waits in
+  the outbox, on disk, until the server takes it.
+- **Shares printers with `layerdeck ams`.** While `ams` uses a printer,
+  the daemon stops following it. It picks it up again when `ams` is done,
+  or after 5 minutes if `ams` crashed.
+
+The service is a systemd user unit on Linux, a launchd agent on macOS,
+and a scheduled task on Windows. The scheduled task starts the daemon
+through `layerdeck-bg.exe` and starts it again a minute after a crash. A
+unit managed by home-manager, NixOS or nix-darwin is never replaced:
+`service install` prints the lines to put in your configuration instead.
+
+**Secrets.** No command shows or logs a token or an access code, and
+none takes one as an argument. To supply them, use `link`, `token_file`
+or `access_code_file`.
+
+## Configuration
+
+The config is `config.v2.json` in `~/.config/layerdeck` on Linux and
+macOS, or in `%LOCALAPPDATA%\Layerdeck` on Windows.
+`layerdeck config get` lists every setting. These are the ones you are most likely to change:
+
+| Key | Meaning |
+|---|---|
+| `server`, `site` | The API and the website; `link` sets both |
+| `auto_update` | Install new releases by itself (at most every 6 hours) |
+| `update_channel` | `stable` or `pre-release` |
+| `ams_preview` | Read plate images and grams over FTPS |
+| `token_file` | Read the token from a file instead of the config |
+| `printers.SERIAL.ip` | A printer's address |
+| `printers.SERIAL.access_code_file` | Read a printer's access code from a file |
+
+A read-only config (from Nix, for example) is never written to. The
+command that would change it prints the line to add instead.
+
+## Updates
+
+`layerdeck update`:
+
+1. Reads the channel's `manifest.json` from the website. The manifest is
+   signed with the release key pinned in the binary.
+2. Downloads the binary from GitHub Releases and checks its SHA-256
+   against the manifest.
+3. Swaps the binary in and restarts a daemon that runs it. It waits until
+   nothing is being sent, for at most 2 minutes.
+
+A binary from the Nix store or Homebrew, or one you cannot write, is
+never replaced; `update` says how to update it there instead.
+
+With `"auto_update": true` the daemon does the same by itself.
+
+On Windows, the running files are renamed to `.old` and removed at the
+next start.
+
+## Windows
+
+The commands Layerdeck prints are written for cmd.exe. In PowerShell, put
+`& ` before a quoted path:
+
+```powershell
+& "C:\Users\Jane Doe\layerdeck\layerdeck.exe" link
+```
+
+## Check a download
+
+```sh
+sha256sum -c SHA256SUMS --ignore-missing
+gh attestation verify layerdeck_linux_amd64 --repo layerdeck/cli
+```
+
+`layerdeck verify` also checks the running binary against the release's
+signed `manifest.json`.
+
+## Development
+
+```sh
+devbox run -- task build
+devbox run -- task test
+devbox run -- task lint
+```
+
+- **README recordings:** `task demo:record` records the GIFs above in a
+  sandbox with a fake printer and a fake server. Every name, serial and
+  address in them is made up; see [`tools/demo`](tools/demo).
+- **Releases:** see [docs/RELEASING.md](docs/RELEASING.md).

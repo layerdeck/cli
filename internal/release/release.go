@@ -434,8 +434,9 @@ func ReadTested(path string) ([]string, error) {
 
 const notesHeader = `The Layerdeck client in one file: it records each slice as a print on
 Layerdeck, keeps it safe until the server has it, links this computer to
-your account, and answers the website's Test button. This is a preview:
-keep using layerdeck.pyz from your Layerdeck site for everything else.
+your account, and answers the website's Test button. This is a
+pre-release of 2.0, which replaces layerdeck.pyz and imports its settings
+on its first run.
 `
 
 const notesInstall = `

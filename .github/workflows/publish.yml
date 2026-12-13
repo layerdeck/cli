@@ -103,7 +103,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/rules/branches/main" > "$RUNNER_TEMP/rules.json"
           for rule in deletion non_fast_forward; do
             if ! jq -e --arg r "$rule" 'any(.[]; .type == $r)' "$RUNNER_TEMP/rules.json" > /dev/null; then
-              echo "main has no $rule rule; see Releasing in README.md" >&2
+              echo "main has no $rule rule; see docs/RELEASING.md" >&2
               exit 1
             fi
           done
