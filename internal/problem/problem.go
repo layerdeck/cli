@@ -1,0 +1,110 @@
+// Package problem names what is wrong with this computer's Layerdeck
+// setup, each with its fix. The daemon reports them on the control socket;
+// status and doctor show them. A summary or a fix never holds a token or
+// an access code, and every command in a fix comes from hint.Command.
+package problem
+
+import (
+	"fmt"
+	"path/filepath"
+
+	"github.com/layerdeck/cli/internal/config"
+	"github.com/layerdeck/cli/internal/control"
+	"github.com/layerdeck/cli/internal/hint"
+)
+
+const (
+	ConfigUnreadable   = "config_unreadable"
+	TokenUnreadable    = "token_unreadable"
+	NotLinked          = "not_linked"
+	TokenRejected      = "token_rejected"
+	OutboxFull         = "outbox_full"
+	DaemonNotRunning   = "daemon_not_running"
+	DaemonNotAnswering = "daemon_not_answering"
+	OtherFolders       = "other_folders"
+)
+
+// ConfigFile is the config's path, absolute when it can be made so.
+func ConfigFile() string {
+	if abs, err := filepath.Abs(config.Path()); err == nil {
+		return abs
+	}
+	return config.Path()
+}
+
+// Config: the config cannot be read or is newer than this binary.
+func Config(err error) control.Problem {
+	return control.Problem{ID: ConfigUnreadable,
+		Summary: fmt.Sprintf("the config cannot be used (%v), so nothing is sent", err),
+		Fix:     "fix or replace " + ConfigFile() + "; a running daemon reads it again within seconds"}
+}
+
+// TokenFile: token_file is set and cannot be read.
+func TokenFile(err error) control.Problem {
+	return control.Problem{ID: TokenUnreadable,
+		Summary: fmt.Sprintf("the token file cannot be read (%v), so nothing is sent", err),
+		Fix:     "let this user read it, or point token_file in " + ConfigFile() + " at a file it can read"}
+}
+
+// Unlinked: no token.
+func Unlinked() control.Problem {
+	return control.Problem{ID: NotLinked,
+		Summary: "this computer is not linked to a Layerdeck account, so prints wait in the outbox",
+		Fix:     hint.Command("link")}
+}
+
+// Rejected: the server answered 401 to the token, and sending is paused.
+func Rejected() control.Problem {
+	return control.Problem{ID: TokenRejected,
+		Summary: "the server rejected this computer's token (revoked?); sending is paused until it is linked again",
+		Fix:     hint.Command("link")}
+}
+
+// Full: the outbox holds its cap of items.
+func Full(waiting, max int) control.Problem {
+	return control.Problem{ID: OutboxFull,
+		Summary: fmt.Sprintf("the outbox is full (%d of %d items); new items push out older ones, plate images first", waiting, max),
+		Fix:     "let this computer reach the server; see what waits with: " + hint.Command("outbox")}
+}
+
+// NoDaemon: nothing serves the control socket. Plan 2c-2 changes the fix
+// to installing the service.
+func NoDaemon() control.Problem {
+	return control.Problem{ID: DaemonNotRunning,
+		Summary: "the Layerdeck daemon is not running: nothing answers the website's Test button, and saved items go out only when the next slice sends them",
+		Fix:     hint.Command("run")}
+}
+
+// NoAnswer: something holds the control socket but did not answer.
+func NoAnswer(err error) control.Problem {
+	return control.Problem{ID: DaemonNotAnswering,
+		Summary: fmt.Sprintf("a Layerdeck daemon holds the control socket but did not answer (%v)", err),
+		Fix:     "stop that daemon and start it again with: " + hint.Command("run")}
+}
+
+// Folders: the daemon reads another config or keeps another state folder
+// than the command that asks, so the hook and the daemon would keep two
+// outboxes.
+func Folders(daemonConfig, daemonState, cliConfig, cliState string) control.Problem {
+	return control.Problem{ID: OtherFolders,
+		Summary: fmt.Sprintf("the daemon reads %s and keeps its outbox in %s, but this command reads %s and keeps it in %s",
+			daemonConfig, daemonState, cliConfig, cliState),
+		Fix: "start the daemon with the same --config, and the same state folder (XDG_STATE_HOME on Linux), as the slicer hook"}
+}
+
+// ForConfig is what a config and its token show, the first that applies:
+// a config that cannot be used, a token file that cannot be read, no
+// token. Never nil.
+func ForConfig(cfg config.Config, loadErr error) []control.Problem {
+	if loadErr != nil {
+		return []control.Problem{Config(loadErr)}
+	}
+	token, err := cfg.TokenValue()
+	switch {
+	case err != nil:
+		return []control.Problem{TokenFile(err)}
+	case token == "":
+		return []control.Problem{Unlinked()}
+	}
+	return []control.Problem{}
+}
