@@ -1,0 +1,4 @@
+#!/bin/sh
+# loginctl for the demo: lingering is on, and nothing changes.
+[ "$1" = show-user ] && echo yes
+exit 0

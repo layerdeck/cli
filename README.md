@@ -11,6 +11,28 @@ Layerdeck installs. Keep using `layerdeck.pyz` from your Layerdeck site.
 On its first run the binary copies the pyz's settings into
 `config.v2.json` and leaves the pyz's `config.json` as it was.
 
+## What it looks like
+
+Recorded with a fake printer and a fake server (`tools/demo`), so every
+name, serial and address in them is made up.
+
+![layerdeck status, doctor, ams --dry-run and version -v on a linked computer whose printer is printing](docs/media/cli.gif)
+
+`layerdeck status` and `layerdeck doctor` say what runs and what is wrong;
+`layerdeck ams --dry-run` shows what each AMS tray holds.
+
+![The status screen: the overview, a printer's page with what each AMS slot holds, the history, the outbox and the settings](docs/media/status.gif)
+
+`layerdeck` in a terminal opens the status screen: one tab each for the
+overview, printers, history, outbox and settings.
+
+![layerdeck init: linking with a code and a QR code, checking two printers where one fails with its fix, then the background service, the slicer hook, updates, the summary and apply](docs/media/init.gif)
+
+`layerdeck init` links the computer, checks each printer and says the fix
+for a check that fails, then installs the service and applies it all.
+
+## Commands
+
     layerdeck                       # the status and settings screen, in a terminal
     layerdeck PATH.gcode            # the slicer hook
     layerdeck print PATH.gcode --dry-run

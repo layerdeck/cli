@@ -1,0 +1,3 @@
+#!/bin/sh
+# The demo opens no browser.
+exit 1

@@ -68,6 +68,16 @@ tasks:
       - diff build/first.SHA256SUMS build/dist/SHA256SUMS
       - rm build/first.SHA256SUMS
 
+  demo:record:
+    desc: 'Record the README GIFs into docs/media and the website videos into build/demo/web (needs vhs, ffmpeg, gifsicle; see tools/demo)'
+    preconditions:
+      - sh: command -v vhs && command -v ffmpeg && command -v gifsicle
+        msg: 'vhs, ffmpeg and gifsicle must be on the PATH: devbox global add vhs ffmpeg gifsicle'
+    cmds:
+      - rm -rf build/demo
+      - tools/demo/record.sh build/demo/rec
+      - tools/demo/media.sh build/demo/rec docs/media build/demo/web
+
   scan:
     desc: 'Look for secrets and private details before publishing. Extra private words: LEAK_PATTERNS="a|b" task scan'
     cmds:

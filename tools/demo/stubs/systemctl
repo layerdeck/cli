@@ -1,0 +1,14 @@
+#!/bin/sh
+# systemctl --user for the demo: nothing is started; the unit counts as
+# running once `layerdeck service install` has written its file.
+unit="$HOME/.config/systemd/user/layerdeck.service"
+[ "$1" = --user ] && shift
+case "$1" in
+is-active)
+	if [ -f "$unit" ]; then echo active; else echo inactive; exit 3; fi ;;
+is-enabled)
+	if [ -f "$unit" ]; then echo enabled; else echo disabled; exit 1; fi ;;
+show-environment)
+	echo "HOME=$HOME" ;;
+esac
+exit 0
