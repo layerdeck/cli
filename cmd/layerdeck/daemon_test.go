@@ -220,7 +220,14 @@ func TestRunThatCannotStartShowsListensFix(t *testing.T) {
 	}
 	_, log := isolate(t)
 	notLinked(t)
-	runDir := t.TempDir()
+	// A short folder (MkdirTemp makes it 0700): under t.TempDir() on macOS
+	// the socket path is longer than a Unix socket allows, and Listen
+	// refuses it before it looks at the file.
+	runDir, err := os.MkdirTemp("/tmp", "ld")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(runDir) })
 	t.Setenv("XDG_RUNTIME_DIR", runDir)
 	if err := os.MkdirAll(filepath.Join(runDir, "layerdeck"), 0o700); err != nil {
 		t.Fatal(err)
