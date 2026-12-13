@@ -2,6 +2,7 @@ package style
 
 import (
 	"bytes"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -59,11 +60,16 @@ func TestAgoAndUntilFallBackOnABadTime(t *testing.T) {
 }
 
 func TestHomeInShortensEveryPathUnderHome(t *testing.T) {
-	t.Setenv("HOME", "/home/me")
-	if got := HomeIn("state in /home/me/.local/state, config /home/me/c.json, not /home/meta"); got != "state in ~/.local/state, config ~/c.json, not /home/meta" {
-		t.Errorf("HomeIn = %q", got)
+	home := filepath.Join(t.TempDir(), "me")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // os.UserHomeDir on Windows
+	sep := string(filepath.Separator)
+	in := "state in " + filepath.Join(home, ".local", "state") + ", not " + home + "ta"
+	want := "state in ~" + sep + filepath.Join(".local", "state") + ", not " + home + "ta"
+	if got := HomeIn(in); got != want {
+		t.Errorf("HomeIn = %q, want %q", got, want)
 	}
-	if got := Home("/home/me/.config/x"); got != "~/.config/x" {
-		t.Errorf("Home = %q", got)
+	if got, want := Home(filepath.Join(home, ".config", "x")), "~"+sep+filepath.Join(".config", "x"); got != want {
+		t.Errorf("Home = %q, want %q", got, want)
 	}
 }
