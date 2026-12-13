@@ -54,6 +54,7 @@ type Options struct {
 	ConfigPoll   time.Duration // between looks at the config: 2 s
 	RestartFirst time.Duration // a failed part's first wait: 1 s
 	RestartMax   time.Duration // its longest: 5 min
+	PauseWait    time.Duration // how long printer.pause waits for a watcher to stop: 5 s
 
 	// Loop holds the outbox loop's timings (zero: Python's); its Settings,
 	// Wake and OnFlush are the daemon's own.
@@ -92,8 +93,9 @@ type Daemon struct {
 	// account is the account's serials as the server gave them last; nil
 	// until it has answered once.
 	account map[string]bool
-	// pauses is when each paused printer's lease ends (pause.go).
-	pauses map[string]time.Time
+	// pauses is when each lease on a paused printer ends, by serial and
+	// lease id (pause.go).
+	pauses map[string]map[string]time.Time
 }
 
 // New is a daemon with o's defaults filled in. Nothing runs until Run.
@@ -109,6 +111,9 @@ func New(o Options) *Daemon {
 	}
 	if o.ConfigPoll == 0 {
 		o.ConfigPoll = 2 * time.Second
+	}
+	if o.PauseWait <= 0 {
+		o.PauseWait = pauseWait
 	}
 	if o.RestartFirst == 0 {
 		o.RestartFirst = time.Second

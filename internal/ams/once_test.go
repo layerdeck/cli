@@ -3,6 +3,7 @@ package ams
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -192,6 +193,23 @@ func TestTheDaemonIsPausedWhileThePrinterIsUsed(t *testing.T) {
 	w := newWorld(t)
 	ctl := controltest.Start(t)
 	if code, _, errOut := w.run(control.Path(), "--dry-run"); code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	serial := w.printer.Serial
+	if got, want := ctl.Steps(), []string{"pause " + serial + " 300", "resume " + serial}; !reflect.DeepEqual(got, want) {
+		t.Errorf("steps %q, want %q", got, want)
+	}
+}
+
+// A daemon whose watcher did not stop in time is said; its lease is still
+// ended when the command is done.
+func TestAPauseThatDidNotTakeHoldIsSaidAndStillEnded(t *testing.T) {
+	w := newWorld(t)
+	ctl := controltest.Start(t)
+	ctl.SetPauseError(errors.New("the watcher of printer X did not stop within 5s"))
+	code, _, errOut := w.run(control.Path(), "--dry-run")
+	if code != 0 || !strings.Contains(errOut, "the running daemon did not step aside") ||
+		!strings.Contains(errOut, "did not stop within 5s") {
 		t.Fatalf("exit %d: %s", code, errOut)
 	}
 	serial := w.printer.Serial

@@ -15,23 +15,23 @@ const pauseLease = 300 * time.Second
 
 // pause asks a running daemon to stop following printer serial for lease,
 // renews the lease every third of it while the command runs, and returns
-// what ends the pause. With no daemon nothing is asked; a daemon that
-// cannot step aside is noted, and the command goes on.
+// what ends the pause. The lease is this run's own: another command's
+// pause or resume does not touch it. With no daemon nothing is asked; a
+// daemon that cannot step aside is noted, and the command goes on.
 func (r *runner) pause(ctx context.Context, serial string, lease time.Duration) (release func()) {
 	if r.env.Socket == "" {
 		return func() {}
 	}
 	seconds := int(lease / time.Second)
-	ask := func(ctx context.Context) error {
-		return control.Pause(ctx, r.env.Dial, r.env.Socket, control.PauseTimeout, serial, seconds)
-	}
-	err := ask(ctx)
+	id, err := control.Pause(ctx, r.env.Dial, r.env.Socket, control.PauseTimeout, serial, seconds, "")
 	switch {
 	case errors.Is(err, control.ErrNoDaemon):
 		return func() {}
 	case err != nil:
 		r.say("%s: the running daemon did not step aside (%v); if the printer refuses the connection, try again in a minute", serial, err)
-		return func() {}
+		if id == "" {
+			return func() {}
+		}
 	}
 	stop := make(chan struct{})
 	done := make(chan struct{})
@@ -44,7 +44,7 @@ func (r *runner) pause(ctx context.Context, serial string, lease time.Duration) 
 			case <-stop:
 				return
 			case <-renew.C:
-				if err := ask(context.Background()); err != nil {
+				if _, err := control.Pause(context.Background(), r.env.Dial, r.env.Socket, control.PauseTimeout, serial, seconds, id); err != nil {
 					logx.Warnf("%s: the pause could not be renewed (%v)", serial, err)
 				}
 			}
@@ -55,7 +55,7 @@ func (r *runner) pause(ctx context.Context, serial string, lease time.Duration) 
 		<-done
 		// A fresh context: Ctrl-C has ended ctx, and the daemon must still
 		// follow the printer again at once.
-		if err := control.Resume(context.Background(), r.env.Dial, r.env.Socket, control.CallTimeout, serial); err != nil &&
+		if err := control.Resume(context.Background(), r.env.Dial, r.env.Socket, control.CallTimeout, serial, id); err != nil &&
 			!errors.Is(err, control.ErrNoDaemon) {
 			logx.Warnf("%s: the daemon was not told to follow the printer again (%v); it does when the pause ends", serial, err)
 		}

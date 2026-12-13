@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -72,9 +73,13 @@ type Supervisor struct {
 	// calls never interleave: the later one always has the last word.
 	reconcile sync.Mutex
 	closed    bool // set by Stop; guarded by reconcile
-	// mu guards running and each entry's state, detail and since.
+	// mu guards running, stopping and each entry's state, detail and
+	// since.
 	mu      sync.Mutex
 	running map[string]*entry
+	// stopping is the workers asked to stop that may not have ended yet,
+	// by name: one Reconcile gave up on may still run.
+	stopping map[string][]*entry
 }
 
 type entry struct {
@@ -105,7 +110,8 @@ func NewSupervisor(first, max time.Duration) *Supervisor {
 	if max < first {
 		max = first
 	}
-	return &Supervisor{first: first, max: max, slowStop: SlowStop, stopLimit: StopLimit, running: map[string]*entry{}}
+	return &Supervisor{first: first, max: max, slowStop: SlowStop, stopLimit: StopLimit,
+		running: map[string]*entry{}, stopping: map[string][]*entry{}}
 }
 
 // Reconcile makes the running workers want: a worker whose name and
@@ -136,7 +142,11 @@ func (s *Supervisor) Reconcile(ctx context.Context, want []Worker) {
 		if w, ok := keep[name]; !ok || w.Fingerprint() != e.worker.Fingerprint() || e.ended() {
 			stop = append(stop, e)
 			delete(s.running, name)
+			s.stopping[name] = append(s.stopping[name], e)
 		}
+	}
+	for name := range s.stopping {
+		s.pruneStopping(name)
 	}
 	s.mu.Unlock()
 	for _, e := range stop {
@@ -229,6 +239,26 @@ func (s *Supervisor) States() []control.Part {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
+}
+
+// Stopping reports whether a worker named name was asked to stop and has
+// not ended yet: its replacement may not run, but it still works.
+func (s *Supervisor) Stopping(name string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.pruneStopping(name)
+}
+
+// pruneStopping forgets name's stopping workers that have ended, and
+// reports whether one is left. Called with s.mu held.
+func (s *Supervisor) pruneStopping(name string) bool {
+	left := slices.DeleteFunc(s.stopping[name], (*entry).ended)
+	if len(left) == 0 {
+		delete(s.stopping, name)
+		return false
+	}
+	s.stopping[name] = left
+	return true
 }
 
 // Stop stops every worker and returns once each has ended. A Reconcile

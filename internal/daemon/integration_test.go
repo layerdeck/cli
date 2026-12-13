@@ -90,10 +90,26 @@ type fakeWatchers struct {
 	started map[string]int
 	live    map[string]bool
 	fail    map[string]bool
+	// hold keeps a printer's watcher running after it is asked to stop,
+	// until its channel is closed; asked is closed when it is asked.
+	hold  map[string]chan struct{}
+	asked map[string]chan struct{}
 }
 
 func newWatchers() *fakeWatchers {
-	return &fakeWatchers{started: map[string]int{}, live: map[string]bool{}, fail: map[string]bool{}}
+	return &fakeWatchers{started: map[string]int{}, live: map[string]bool{}, fail: map[string]bool{},
+		hold: map[string]chan struct{}{}, asked: map[string]chan struct{}{}}
+}
+
+// slowStop makes serial's watcher, once asked to stop, keep running until
+// release is called; asked is closed when it is asked.
+func (f *fakeWatchers) slowStop(serial string) (asked <-chan struct{}, release func()) {
+	hold, ask := make(chan struct{}), make(chan struct{})
+	f.mu.Lock()
+	f.hold[serial], f.asked[serial] = hold, ask
+	f.mu.Unlock()
+	var once sync.Once
+	return ask, func() { once.Do(func() { close(hold) }) }
 }
 
 func (f *fakeWatchers) Workers(cfg config.Config) []Worker {
@@ -134,6 +150,15 @@ func (p *fakePrinter) Run(ctx context.Context, report func(string, string)) erro
 	}
 	report("connected", "")
 	<-ctx.Done()
+	p.f.mu.Lock()
+	hold, asked := p.f.hold[p.serial], p.f.asked[p.serial]
+	delete(p.f.hold, p.serial)
+	delete(p.f.asked, p.serial)
+	p.f.mu.Unlock()
+	if hold != nil {
+		close(asked)
+		<-hold
+	}
 	p.f.mu.Lock()
 	p.f.live[p.serial] = false
 	p.f.mu.Unlock()

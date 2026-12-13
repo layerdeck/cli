@@ -24,6 +24,7 @@ type FakeDaemon struct {
 	onPoke  func()
 	status  control.Status
 	steps   []string
+	stuck   error
 }
 
 // Poke is the control.Handler method.
@@ -68,14 +69,40 @@ func (f *FakeDaemon) SetStatus(s control.Status) {
 	f.mu.Unlock()
 }
 
+// Lease is the lease id the fake answers every printer.pause with.
+const Lease = "0123456789abcdef"
+
 // Pause is the control.PauseHandler method: it records "pause SERIAL
-// SECONDS".
-func (f *FakeDaemon) Pause(serial string, lease time.Duration) {
-	f.record(fmt.Sprintf("pause %s %d", serial, int(lease/time.Second)))
+// SECONDS", or "renew SERIAL SECONDS" when the lease is given, and answers
+// Lease.
+func (f *FakeDaemon) Pause(serial string, lease time.Duration, id string) (string, error) {
+	verb := "pause"
+	if id != "" {
+		verb = "renew"
+	}
+	f.record(fmt.Sprintf("%s %s %d", verb, serial, int(lease/time.Second)))
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return Lease, f.stuck
 }
 
-// Resume is the control.PauseHandler method: it records "resume SERIAL".
-func (f *FakeDaemon) Resume(serial string) { f.record("resume " + serial) }
+// SetPauseError makes every pause answer err with its lease, as a daemon
+// whose watcher did not stop in time does.
+func (f *FakeDaemon) SetPauseError(err error) {
+	f.mu.Lock()
+	f.stuck = err
+	f.mu.Unlock()
+}
+
+// Resume is the control.PauseHandler method: it records "resume SERIAL",
+// and "resume SERIAL LEASE" for a lease that is not the fake's.
+func (f *FakeDaemon) Resume(serial, id string) {
+	step := "resume " + serial
+	if id != Lease {
+		step += " " + id
+	}
+	f.record(step)
+}
 
 func (f *FakeDaemon) record(step string) {
 	f.mu.Lock()

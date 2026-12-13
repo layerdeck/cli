@@ -61,7 +61,9 @@ func withFix(format string, args ...any) error {
 // Message is every message on the socket. Status is set only on the
 // daemon's answer to status.get, and every field in it is plain text or a
 // number (TestNoMessageCanCarryASecret). Serial and Seconds are
-// printer.pause's (Seconds is the lease) and printer.resume's.
+// printer.pause's (Seconds is the lease's length) and printer.resume's.
+// Lease names one client's lease: printer.pause answers it, a renewal and
+// printer.resume carry it.
 type Message struct {
 	Type    string  `json:"type"`
 	Version int     `json:"version,omitempty"`
@@ -70,6 +72,7 @@ type Message struct {
 	Status  *Status `json:"status,omitempty"`
 	Serial  string  `json:"serial,omitempty"`
 	Seconds int     `json:"seconds,omitempty"`
+	Lease   string  `json:"lease,omitempty"`
 }
 
 // Handler is what every daemon does: outbox.poke, send the outbox now.
@@ -90,16 +93,22 @@ type ReloadHandler interface {
 }
 
 // PauseHandler answers printer.pause and printer.resume: another command
-// uses a printer, so the daemon stops following it for a while. Pause
-// returns once the printer's watcher has stopped; a lease that is not
-// renewed or resumed ends by itself.
+// uses a printer, so the daemon stops following it for a while. Each client
+// holds a lease of its own, and the printer stays paused while any lease is
+// left. Pause takes a new lease when id is "", else renews lease id, and
+// returns the lease's id once the printer's watcher has stopped; an error
+// says the watcher did not stop in time (the lease is kept). Resume ends
+// lease id only. A lease that is not renewed or resumed ends by itself.
 type PauseHandler interface {
-	Pause(serial string, lease time.Duration)
-	Resume(serial string)
+	Pause(serial string, lease time.Duration, id string) (string, error)
+	Resume(serial, id string)
 }
 
 // serialShape is a printer serial the daemon follows.
 var serialShape = regexp.MustCompile(`^[A-Za-z0-9]{1,40}$`)
+
+// leaseShape is a lease id: NewRunID's 16 hex characters.
+var leaseShape = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
 // NewRunID is 16 random hex characters naming one process's run.
 func NewRunID() string {
@@ -228,14 +237,23 @@ func (s *Server) answer(m Message) Message {
 			return Message{Type: "error", Error: "this daemon does not step aside for another command"}
 		case !serialShape.MatchString(m.Serial):
 			return Message{Type: "error", Error: "the serial must be 1 to 40 letters and digits"}
+		case m.Lease != "" && !leaseShape.MatchString(m.Lease):
+			return Message{Type: "error", Error: "the lease must be the one printer.pause answered"}
 		case m.Type == "printer.resume":
-			h.Resume(m.Serial)
+			if m.Lease == "" {
+				// A client from before leases: its pause ends by itself.
+				return Message{Type: "error", Error: "printer.resume needs the lease printer.pause answered"}
+			}
+			h.Resume(m.Serial, m.Lease)
+			return Message{Type: "ok"}
 		case m.Seconds < 1 || m.Seconds > MaxPause:
 			return Message{Type: "error", Error: fmt.Sprintf("the lease must be 1 to %d seconds", MaxPause)}
-		default:
-			h.Pause(m.Serial, time.Duration(m.Seconds)*time.Second)
 		}
-		return Message{Type: "ok"}
+		id, err := h.Pause(m.Serial, time.Duration(m.Seconds)*time.Second, m.Lease)
+		if err != nil {
+			return Message{Type: "error", Error: err.Error(), Lease: id}
+		}
+		return Message{Type: "ok", Lease: id}
 	}
 	// Never repeat what the client sent: it could be anything.
 	return Message{Type: "error", Error: "unknown message type"}
@@ -322,22 +340,26 @@ func Reload(ctx context.Context, dial netx.DialFunc, path string, timeout time.D
 }
 
 // Pause asks a running daemon to stop following printer serial for
-// seconds (1 to MaxPause), and returns once it has. An error wrapping
-// ErrNoDaemon means no daemon runs, so nothing holds the printer.
-func Pause(ctx context.Context, dial netx.DialFunc, path string, timeout time.Duration, serial string, seconds int) error {
-	reply, err := Call(ctx, dial, path, timeout, Message{Type: "printer.pause", Serial: serial, Seconds: seconds})
+// seconds (1 to MaxPause), and returns the lease once it has: lease "" takes
+// a new one, else lease is renewed. An error wrapping ErrNoDaemon means no
+// daemon runs, so nothing holds the printer. An error with a lease means
+// the daemon took the lease but its watcher had not stopped in time: the
+// caller still renews and resumes it.
+func Pause(ctx context.Context, dial netx.DialFunc, path string, timeout time.Duration, serial string, seconds int, lease string) (string, error) {
+	reply, err := Call(ctx, dial, path, timeout, Message{Type: "printer.pause", Serial: serial, Seconds: seconds, Lease: lease})
 	if err != nil {
-		return err
+		return reply.Lease, err
 	}
 	if reply.Type != "ok" {
-		return fmt.Errorf("the daemon did not take the pause: %s", reply.Error)
+		return "", fmt.Errorf("the daemon did not take the pause: %s", reply.Error)
 	}
-	return nil
+	return reply.Lease, nil
 }
 
-// Resume asks a running daemon to follow printer serial again now.
-func Resume(ctx context.Context, dial netx.DialFunc, path string, timeout time.Duration, serial string) error {
-	reply, err := Call(ctx, dial, path, timeout, Message{Type: "printer.resume", Serial: serial})
+// Resume asks a running daemon to end lease on printer serial. The daemon
+// follows the printer again once no other lease is left.
+func Resume(ctx context.Context, dial netx.DialFunc, path string, timeout time.Duration, serial, lease string) error {
+	reply, err := Call(ctx, dial, path, timeout, Message{Type: "printer.resume", Serial: serial, Lease: lease})
 	if err != nil {
 		return err
 	}
