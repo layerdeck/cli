@@ -29,8 +29,12 @@ an access code.
   -f     then keep printing new lines until Ctrl-C
 `
 
-// logsPoll is how often logs -f asks for new lines; tests shorten it.
-var logsPoll = time.Second
+// logsPoll is how often logs -f asks for new lines, and logsGone how
+// long it waits for a daemon that does not answer, as while it restarts.
+var (
+	logsPoll = time.Second
+	logsGone = 30 * time.Second
+)
 
 // runLogs is layerdeck logs.
 func runLogs(args []string, stdout, stderr io.Writer) int {
@@ -60,10 +64,10 @@ func runLogsUntil(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		fmt.Fprintf(stderr, "layerdeck logs: -n must be 1 to %d\n", control.MaxLogLines)
 		return 2
 	}
-	fetch := func(count int, after int) ([]string, int, error) {
+	fetch := func(count int, after int) (control.Logs, error) {
 		return control.GetLogs(ctx, netx.Dial(), control.Path(), control.CallTimeout, count, after)
 	}
-	lines, last, err := fetch(*n, 0)
+	got, err := fetch(*n, 0)
 	if err != nil {
 		if errors.Is(err, control.ErrNoDaemon) {
 			fmt.Fprintf(stderr, "no Layerdeck daemon is running, so no recent lines are kept; %s\n", logPlaces())
@@ -72,45 +76,69 @@ func runLogsUntil(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		}
 		return 1
 	}
-	for _, l := range lines {
+	for _, l := range got.Lines {
 		fmt.Fprintln(stdout, l)
 	}
 	if !*follow {
 		return 0
 	}
-	return followLogs(ctx, fetch, last, logsPoll, stdout, stderr)
+	return followLogs(ctx, fetch, got, followPace{poll: logsPoll, gone: logsGone, now: time.Now}, stdout, stderr)
 }
 
-// followLogs prints each new line until ctx ends, asking every poll. A
-// daemon that started again numbers its lines from 1: its lines are
-// printed from its first one kept.
-func followLogs(ctx context.Context, fetch func(int, int) ([]string, int, error), after int, poll time.Duration, stdout, stderr io.Writer) int {
-	t := time.NewTimer(poll)
+// followPace is how logs -f asks: every poll, and while the daemon does not
+// answer, for at most gone by the clock now.
+type followPace struct {
+	poll, gone time.Duration
+	now        func() time.Time
+}
+
+// followLogs prints each new line after seen, the answer printed last,
+// until ctx ends, asking every poll. A daemon that started again (another
+// run id, or numbers that went back) numbers its lines from 1: a line
+// says so, and its lines are printed from its first one kept. While the
+// daemon does not answer, as while it restarts, it asks again for up to
+// gone, then says where the log is and returns 1.
+func followLogs(ctx context.Context, fetch func(int, int) (control.Logs, error), seen control.Logs, f followPace, stdout, stderr io.Writer) int {
+	after, run := seen.Last, seen.Run
+	t := time.NewTimer(f.poll)
 	defer t.Stop()
+	var lost time.Time // when the daemon stopped answering; zero while it answers
 	for {
 		select {
 		case <-ctx.Done():
 			return 0
 		case <-t.C:
+			t.Reset(f.poll)
 		}
-		lines, last, err := fetch(control.MaxLogLines, after)
+		got, err := fetch(control.MaxLogLines, after)
+		if err == nil && (got.Run != run || got.Last < after) {
+			got, err = fetch(control.MaxLogLines, 0)
+			if err == nil {
+				which := ""
+				if got.Run != "" {
+					which = " (run " + got.Run + ")"
+				}
+				fmt.Fprintf(stdout, "--- the Layerdeck daemon started again%s; its log from its first line kept:\n", which)
+			}
+		}
 		switch {
 		case ctx.Err() != nil:
 			return 0
-		case err != nil:
-			fmt.Fprintf(stderr, "layerdeck logs: the daemon stopped answering (%v); %s\n", err, logPlaces())
+		case err != nil && lost.IsZero():
+			lost = f.now()
+			fmt.Fprintf(stderr, "layerdeck logs: the daemon does not answer (%v); waiting up to %s for it to start again\n", err, f.gone)
+			continue
+		case err != nil && f.now().Sub(lost) >= f.gone:
+			fmt.Fprintf(stderr, "layerdeck logs: the daemon has not answered for %s (%v); %s\n", f.gone, err, logPlaces())
 			return 1
-		case last < after:
-			lines, last, err = fetch(control.MaxLogLines, 0)
-			if err != nil {
-				continue
-			}
+		case err != nil:
+			continue
 		}
-		for _, l := range lines {
+		lost = time.Time{}
+		for _, l := range got.Lines {
 			fmt.Fprintln(stdout, l)
 		}
-		after = last
-		t.Reset(poll)
+		after, run = got.Last, got.Run
 	}
 }
 
