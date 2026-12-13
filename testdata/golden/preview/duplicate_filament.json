@@ -1,0 +1,14 @@
+[
+ {
+  "error": "the 3MF has no usable image of plate 1",
+  "gcode_file": ""
+ },
+ {
+  "error": "the 3MF has no usable image of plate 1",
+  "gcode_file": "/data/Metadata/plate_1.gcode"
+ },
+ {
+  "error": "the 3MF has no usable image of plate 2",
+  "gcode_file": "/data/Metadata/plate_2.gcode"
+ }
+]

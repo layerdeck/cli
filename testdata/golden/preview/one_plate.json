@@ -1,0 +1,24 @@
+[
+ {
+  "filament_g": [
+   10.5,
+   3.25
+  ],
+  "gcode_file": "",
+  "member": "Metadata/plate_1.png",
+  "png_sha256": "bc413fe71a159db35423fbf26aba7f7736f50a571e72a352e0f7f72a6f609648"
+ },
+ {
+  "filament_g": [
+   10.5,
+   3.25
+  ],
+  "gcode_file": "/data/Metadata/plate_1.gcode",
+  "member": "Metadata/plate_1.png",
+  "png_sha256": "bc413fe71a159db35423fbf26aba7f7736f50a571e72a352e0f7f72a6f609648"
+ },
+ {
+  "error": "the 3MF has no usable image of plate 2",
+  "gcode_file": "/data/Metadata/plate_2.gcode"
+ }
+]

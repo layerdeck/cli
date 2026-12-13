@@ -214,6 +214,27 @@ type Session interface {
 	Close() error
 }
 
+// Preview is a job's plate image and the grams of filament the plate uses,
+// as read from the printer.
+type Preview struct {
+	// PNG is the plate image, nil when the job's file holds no usable one
+	// (FilamentG is set then).
+	PNG []byte
+	// FilamentG is the grams of each of the slicer's filaments, index =
+	// filament id - 1; nil when the file does not say.
+	FilamentG []float64
+	// Path is the file on the printer, and Member the image in it ("" for
+	// none): for the log.
+	Path, Member string
+}
+
+// Previewer is a Session that reads a job's plate preview. Preview opens
+// a connection of its own: it may run beside the session's events, and
+// after Close.
+type Previewer interface {
+	Preview(ctx context.Context, job Job) (Preview, error)
+}
+
 // Driver is one printer family.
 type Driver interface {
 	// Family names the driver: "bambu".

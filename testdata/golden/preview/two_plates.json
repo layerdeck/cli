@@ -1,0 +1,30 @@
+[
+ {
+  "filament_g": [
+   0.0,
+   0.0,
+   12.35
+  ],
+  "gcode_file": "",
+  "member": "Metadata/plate_2.png",
+  "png_sha256": "3a6b9110e5f36fd4bf53ee684f196d9379b06487eb92c883e32627f15a7ced09"
+ },
+ {
+  "filament_g": [
+   99.0
+  ],
+  "gcode_file": "/data/Metadata/plate_1.gcode",
+  "member": "Metadata/plate_1.png",
+  "png_sha256": "bc413fe71a159db35423fbf26aba7f7736f50a571e72a352e0f7f72a6f609648"
+ },
+ {
+  "filament_g": [
+   0.0,
+   0.0,
+   12.35
+  ],
+  "gcode_file": "/data/Metadata/plate_2.gcode",
+  "member": "Metadata/plate_2.png",
+  "png_sha256": "3a6b9110e5f36fd4bf53ee684f196d9379b06487eb92c883e32627f15a7ced09"
+ }
+]

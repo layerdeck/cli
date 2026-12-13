@@ -1,0 +1,206 @@
+[
+ {
+  "candidates": [
+   "/cache/Cube.gcode.3mf",
+   "/Cube.gcode.3mf",
+   "/cache/Cube.3mf",
+   "/Cube.3mf"
+  ],
+  "gcode_file": "/data/Metadata/plate_2.gcode",
+  "subtask_name": "Cube"
+ },
+ {
+  "candidates": [
+   "/cache/Cube.gcode.3mf",
+   "/Cube.gcode.3mf",
+   "/cache/Cube.3mf",
+   "/Cube.3mf"
+  ],
+  "gcode_file": "/sdcard/cache/Cube.gcode.3mf",
+  "subtask_name": "Cube"
+ },
+ {
+  "candidates": [
+   "/x.3mf"
+  ],
+  "gcode_file": "/mnt/sdcard/x.3mf",
+  "subtask_name": ""
+ },
+ {
+  "candidates": [
+   "/y.3mf",
+   "/cache/y.gcode.3mf",
+   "/y.gcode.3mf",
+   "/cache/y.3mf"
+  ],
+  "gcode_file": "/media/sdcard/y.3mf",
+  "subtask_name": "y"
+ },
+ {
+  "candidates": [
+   "/cache/Cube.gcode.3mf",
+   "/Cube.gcode.3mf"
+  ],
+  "gcode_file": "Cube.gcode.3mf",
+  "subtask_name": ""
+ },
+ {
+  "candidates": [
+   "/cache/Cube.gcode.3mf",
+   "/Cube.gcode.3mf"
+  ],
+  "gcode_file": "https://cloud.example/files/Cube.gcode.3mf?sig=abc",
+  "subtask_name": ""
+ },
+ {
+  "candidates": [
+   "/cache/Report.gcode.3mf",
+   "/Report.gcode.3mf",
+   "/cache/Report.3mf",
+   "/Report.3mf"
+  ],
+  "gcode_file": "https://cloud.example/files/report.pdf",
+  "subtask_name": "Report"
+ },
+ {
+  "candidates": [
+   "/cache/Cube.gcode.3mf",
+   "/Cube.gcode.3mf"
+  ],
+  "gcode_file": "",
+  "subtask_name": "Cube.gcode.3mf"
+ },
+ {
+  "candidates": [
+   "/cache/Cube.3MF",
+   "/Cube.3MF"
+  ],
+  "gcode_file": "",
+  "subtask_name": "Cube.3MF"
+ },
+ {
+  "candidates": [
+   "/cache/Nuts & bolts.gcode.3mf",
+   "/Nuts & bolts.gcode.3mf",
+   "/cache/Nuts & bolts.3mf",
+   "/Nuts & bolts.3mf",
+   "/cache/Nuts &amp; bolts.gcode.3mf",
+   "/Nuts &amp; bolts.gcode.3mf",
+   "/cache/Nuts &amp; bolts.3mf",
+   "/Nuts &amp; bolts.3mf"
+  ],
+  "gcode_file": "",
+  "subtask_name": "Nuts &amp; bolts"
+ },
+ {
+  "candidates": [
+   "/cache/<tag> it's café.gcode.3mf",
+   "/<tag> it's café.gcode.3mf",
+   "/cache/<tag> it's café.3mf",
+   "/<tag> it's café.3mf",
+   "/cache/&lt;tag&gt; it&#39;s caf&#xe9;.gcode.3mf",
+   "/&lt;tag&gt; it&#39;s caf&#xe9;.gcode.3mf",
+   "/cache/&lt;tag&gt; it&#39;s caf&#xe9;.3mf",
+   "/&lt;tag&gt; it&#39;s caf&#xe9;.3mf"
+  ],
+  "gcode_file": "",
+  "subtask_name": "&lt;tag&gt; it&#39;s caf&#xe9;"
+ },
+ {
+  "candidates": [
+   "/cache/Fish & chips.gcode.3mf",
+   "/Fish & chips.gcode.3mf",
+   "/cache/Fish & chips.3mf",
+   "/Fish & chips.3mf",
+   "/cache/Fish &amp chips.gcode.3mf",
+   "/Fish &amp chips.gcode.3mf",
+   "/cache/Fish &amp chips.3mf",
+   "/Fish &amp chips.3mf"
+  ],
+  "gcode_file": "",
+  "subtask_name": "Fish &amp chips"
+ },
+ {
+  "candidates": [
+   "/cache/a ¬anentity; b.gcode.3mf",
+   "/a ¬anentity; b.gcode.3mf",
+   "/cache/a ¬anentity; b.3mf",
+   "/a ¬anentity; b.3mf",
+   "/cache/a &notanentity; b.gcode.3mf",
+   "/a &notanentity; b.gcode.3mf",
+   "/cache/a &notanentity; b.3mf",
+   "/a &notanentity; b.3mf"
+  ],
+  "gcode_file": "",
+  "subtask_name": "a &notanentity; b"
+ },
+ {
+  "candidates": [
+   "/cache/Job.gcode.3mf",
+   "/Job.gcode.3mf",
+   "/cache/Nuts & bolts.gcode.3mf",
+   "/Nuts & bolts.gcode.3mf",
+   "/cache/Nuts & bolts.3mf",
+   "/Nuts & bolts.3mf",
+   "/cache/Nuts &amp; bolts.gcode.3mf",
+   "/Nuts &amp; bolts.gcode.3mf"
+  ],
+  "gcode_file": "Job.gcode.3mf",
+  "subtask_name": "Nuts &amp; bolts"
+ },
+ {
+  "candidates": [
+   "/cache/Spaced name.gcode.3mf",
+   "/Spaced name.gcode.3mf",
+   "/cache/Spaced name.3mf",
+   "/Spaced name.3mf"
+  ],
+  "gcode_file": "",
+  "subtask_name": "  Spaced name  "
+ },
+ {
+  "candidates": [],
+  "gcode_file": "",
+  "subtask_name": "a\r\nDELE /x"
+ },
+ {
+  "candidates": [],
+  "gcode_file": "",
+  "subtask_name": "../etc"
+ },
+ {
+  "candidates": [],
+  "gcode_file": "",
+  "subtask_name": "dir/name"
+ },
+ {
+  "candidates": [],
+  "gcode_file": "/cache/../x.3mf",
+  "subtask_name": ""
+ },
+ {
+  "candidates": [],
+  "gcode_file": "/cache/a\u0000b.3mf",
+  "subtask_name": ""
+ },
+ {
+  "candidates": [],
+  "gcode_file": "",
+  "subtask_name": ""
+ },
+ {
+  "candidates": [],
+  "gcode_file": "   ",
+  "subtask_name": "   "
+ },
+ {
+  "candidates": [
+   "/cache/Ärger über Öl.gcode.3mf",
+   "/Ärger über Öl.gcode.3mf",
+   "/cache/Ärger über Öl.3mf",
+   "/Ärger über Öl.3mf"
+  ],
+  "gcode_file": "/data/Metadata/plate_1.gcode",
+  "subtask_name": "Ärger über Öl"
+ }
+]

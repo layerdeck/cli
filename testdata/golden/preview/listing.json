@@ -1,0 +1,89 @@
+[
+ {
+  "found": "/cache/CUBE.gcode.3mf",
+  "listing": {
+   "/": [],
+   "/cache": [
+    "other.3mf",
+    "CUBE.gcode.3mf"
+   ]
+  },
+  "subtask_name": "Cube"
+ },
+ {
+  "found": "/Cube.3mf",
+  "listing": {
+   "/": [
+    "Cube.3mf",
+    "cube.gcode.3mf"
+   ],
+   "/cache": []
+  },
+  "subtask_name": "Cube"
+ },
+ {
+  "found": null,
+  "listing": {
+   "/": [
+    "Cube.txt"
+   ],
+   "/cache": [
+    "Cube.gcode"
+   ]
+  },
+  "subtask_name": "Cube"
+ },
+ {
+  "found": "/cache/nuts & bolts.gcode.3mf",
+  "listing": {
+   "/": [],
+   "/cache": [
+    "nuts & bolts.gcode.3mf"
+   ]
+  },
+  "subtask_name": "Nuts &amp; bolts"
+ },
+ {
+  "found": "/cache/Nuts &amp; bolts.3mf",
+  "listing": {
+   "/": [],
+   "/cache": [
+    "Nuts &amp; bolts.3mf"
+   ]
+  },
+  "subtask_name": "Nuts &amp; bolts"
+ },
+ {
+  "found": "/cache/cube.3mf",
+  "listing": {
+   "/": [],
+   "/cache": [
+    "cube.3mf"
+   ]
+  },
+  "subtask_name": "Cube.gcode.3mf"
+ },
+ {
+  "found": null,
+  "listing": {
+   "/": [],
+   "/cache": [
+    "x.3mf"
+   ]
+  },
+  "subtask_name": ""
+ },
+ {
+  "found": "/Cube.3mf",
+  "listing": {
+   "/": [
+    "Cube\r\n.3mf",
+    "Cube.3mf"
+   ],
+   "/cache": [
+    "../Cube.3mf"
+   ]
+  },
+  "subtask_name": "Cube"
+ }
+]

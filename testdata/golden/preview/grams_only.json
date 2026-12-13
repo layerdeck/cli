@@ -1,0 +1,32 @@
+[
+ {
+  "filament_g": [
+   4.5,
+   0.0,
+   7.0
+  ],
+  "gcode_file": "",
+  "member": "",
+  "png_sha256": ""
+ },
+ {
+  "filament_g": [
+   4.5,
+   0.0,
+   7.0
+  ],
+  "gcode_file": "/data/Metadata/plate_1.gcode",
+  "member": "",
+  "png_sha256": ""
+ },
+ {
+  "filament_g": [
+   4.5,
+   0.0,
+   7.0
+  ],
+  "gcode_file": "/data/Metadata/plate_2.gcode",
+  "member": "",
+  "png_sha256": ""
+ }
+]

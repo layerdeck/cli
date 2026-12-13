@@ -25,3 +25,7 @@ recorded yet; `TestOrcaSlicerTail` and `TestChainFlatSlotNumbering` skip
 until each is added beside its sidecar. Never write a home folder, a host
 name or a user name in a fixture or in this file: Task 27's privacy scan
 fails the release on them.
+
+`preview/*.3mf` are not recordings: `parity/preview.py` makes them from the
+frozen bridge's own test shapes, with every member stored and a fixed date,
+so the same bytes come out each time. Their goldens are in `golden/preview`.
