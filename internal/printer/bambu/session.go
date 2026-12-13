@@ -19,23 +19,28 @@ import (
 // getVersion asks for the firmware modules, which name the AMS models.
 const getVersion = `{"info":{"sequence_id":"1","command":"get_version"}}`
 
-// session is one MQTT connection to a printer.
+// session is one MQTT connection to a printer. It keeps the settings it
+// connected with, for Preview.
 type session struct {
-	serial string
-	client *mqtt.Client
-	in     chan []byte
-	events chan driver.Event
-	ready  chan struct{} // closed with the first event
-	lost   chan error    // the connection's end, from paho
-	stop   chan struct{}
-	done   chan struct{} // closed when run returns
-	broken chan struct{} // closed when a callback of the client panicked
+	serial  string
+	printer driver.Printer
+	drv     *Driver
+	client  *mqtt.Client
+	in      chan []byte
+	events  chan driver.Event
+	ready   chan struct{} // closed with the first event
+	lost    chan error    // the connection's end, from paho
+	stop    chan struct{}
+	done    chan struct{} // closed when run returns
+	broken  chan struct{} // closed when a callback of the client panicked
 
 	closeOnce sync.Once
 	breakOnce sync.Once
 	mu        sync.Mutex
 	err       error
 }
+
+var _ driver.Previewer = (*session)(nil)
 
 func (s *session) Events() <-chan driver.Event { return s.events }
 
@@ -49,6 +54,13 @@ func (s *session) Close() error {
 	s.shutdown()
 	<-s.done
 	return nil
+}
+
+// Preview reads the job's plate image and grams over FTPS, from the
+// address the session connected to, within 60 s. It opens a connection of
+// its own, so it may run beside the events and after Close.
+func (s *session) Preview(ctx context.Context, job driver.Job) (driver.Preview, error) {
+	return s.drv.preview(ctx, s.printer, job)
 }
 
 // shutdown stops the session and closes the client, once. It does not wait
@@ -100,7 +112,7 @@ func (d *Driver) Connect(ctx context.Context, p driver.Printer) (driver.Session,
 		model = DefaultAMSModel
 	}
 	s := &session{
-		serial: p.Serial, in: make(chan []byte, 256), events: make(chan driver.Event, 64), ready: make(chan struct{}),
+		serial: p.Serial, printer: p, drv: d, in: make(chan []byte, 256), events: make(chan driver.Event, 64), ready: make(chan struct{}),
 		lost: make(chan error, 1), stop: make(chan struct{}), done: make(chan struct{}), broken: make(chan struct{}),
 	}
 	subscribed := make(chan error, 1)

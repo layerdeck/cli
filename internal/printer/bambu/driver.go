@@ -29,8 +29,8 @@ const (
 // Driver is the Bambu Lab driver. The zero value uses the printer's real
 // ports and netx's dialer; tests set the fields.
 type Driver struct {
-	// MQTTPort and DiscoveryPort override 8883 and 2021.
-	MQTTPort, DiscoveryPort string
+	// MQTTPort, DiscoveryPort and FTPSPort override 8883, 2021 and 990.
+	MQTTPort, DiscoveryPort, FTPSPort string
 	// Dial overrides netx.Dial().
 	Dial netx.DialFunc
 	// Now overrides time.Now.

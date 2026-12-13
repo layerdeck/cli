@@ -50,8 +50,9 @@ func fingerprint(cert *x509.Certificate) string {
 
 // config is the TLS config for one printer: TLS 1.2 or later (the spike
 // found 1.3 on MQTT and 1.2 on FTPS), the serial as the server name, as
-// Bambu Studio sends it, and pin is the fingerprint to require.
-func (t *trust) config(p driver.Printer, pin string) (*tls.Config, error) {
+// Bambu Studio sends it, and pins are the fingerprints to accept (an empty
+// one is no pin).
+func (t *trust) config(p driver.Printer, pins ...string) (*tls.Config, error) {
 	cfg := bambu.DefaultTLSConfig()
 	cfg.ServerName = p.Serial
 	var roots *x509.CertPool
@@ -93,13 +94,20 @@ func (t *trust) config(p driver.Printer, pin string) (*tls.Config, error) {
 			}
 			return nil
 		}
-		switch {
-		case pin == "":
-			return t.refuse(&driver.TrustError{Err: driver.ErrNotTrusted, Presented: got})
-		case !strings.EqualFold(pin, got):
-			return t.refuse(&driver.TrustError{Err: driver.ErrCertificateChanged, Presented: got})
+		pinned := false
+		for _, pin := range pins {
+			if pin == "" {
+				continue
+			}
+			if strings.EqualFold(pin, got) {
+				return nil
+			}
+			pinned = true
 		}
-		return nil
+		if !pinned {
+			return t.refuse(&driver.TrustError{Err: driver.ErrNotTrusted, Presented: got})
+		}
+		return t.refuse(&driver.TrustError{Err: driver.ErrCertificateChanged, Presented: got})
 	}
 	return cfg, nil
 }
