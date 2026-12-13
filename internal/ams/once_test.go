@@ -276,3 +276,19 @@ func TestAnInterruptExitsWith130(t *testing.T) {
 		t.Errorf("exit %d", code)
 	}
 }
+
+// The commands the daemon's watcher and the preview reader tell a person
+// to run are options this command takes.
+func TestTheFixesOthersNameAreOptions(t *testing.T) {
+	fp := strings.Repeat("ab", 32)
+	for _, args := range [][]string{
+		{"--serial", "SN1", "--trust-new-cert", fp},
+		{"--serial", "SN1", "--repin"},
+		{"--serial", "SN1", "--preview-test", "preview.png"},
+		{"--serial", "SN1", "--ask"},
+	} {
+		if _, err := parse(args); err != nil {
+			t.Errorf("%q: %v", args, err)
+		}
+	}
+}

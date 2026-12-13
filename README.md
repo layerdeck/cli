@@ -21,6 +21,7 @@ On its first run the binary copies the pyz's settings into
     layerdeck listen
     layerdeck outbox
     layerdeck printers [--seconds N] [--json]   # LAN-only or cloud, bound or not
+    layerdeck ams [--serial SN] [--dry-run]     # sync a printer's AMS trays once
     layerdeck version
 
 `layerdeck run` is the background daemon: it answers the website's Test
@@ -45,6 +46,22 @@ sit next to `layerdeck.exe`. A unit that home-manager or nix-darwin
 manages is never replaced; install prints the line to put in it. `layerdeck status`
 says what it does and what is wrong, with the fix; `layerdeck doctor`
 checks the whole setup and changes nothing. Neither ever shows a token.
+
+`layerdeck ams` is the Python bridge's `ams`, run by hand: it reads what
+each AMS slot of a printer holds and syncs it to Layerdeck once, for
+`--serial SN` or every printer in the config. Its options keep the Python
+names: `--printer-ip`, `--printer-id` and `--ams-model` (saved, with
+`--serial`), `--trust-new-cert SHA256`, `--repin` and `--ca-file` (trust a
+printer's certificate; at a terminal it asks), `--ask` (pick the spool of a
+tray Layerdeck cannot identify), `--push` and `--push-k` (write a chosen
+spool's filament to an idle tray without an RFID tag), `--from-file` and
+`--dry-run`, `--capture FILE` with `--capture-seconds N` (record a redacted
+report to share), `--replay-loads FILE`, and `--preview-test OUT.png` with
+`--preview-path PATH` (read a job's plate image over FTPS). `--watch` and
+`--all` are gone: the daemon does that. While `ams` uses a printer, a
+running daemon stops following it (`status` shows it as paused) and starts
+again when `ams` is done. An `ams` that crashed holds the printer no longer
+than its pause: 5 minutes, or a capture's length and 30 s.
 
 The daemon also listens for printers announcing themselves on the local
 network (UDP 2021, as Bambu Studio does), and finds a printer that moved
