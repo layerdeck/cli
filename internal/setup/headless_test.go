@@ -68,8 +68,8 @@ func TestHeadlessRunsEveryStepFromFlags(t *testing.T) {
 	if p.AccessCodeFile != file || p.AccessCode != "" || p.CertSHA256 != certA || p.IP != "192.168.1.50" {
 		t.Errorf("entry %+v", p)
 	}
-	if f.cfg.Channel != "pre-release" || f.cfg.AutoUpdate == nil || !*f.cfg.AutoUpdate {
-		t.Errorf("updates %v %q", f.cfg.AutoUpdate, f.cfg.Channel)
+	if f.cfg.UpdateChannel != "pre-release" || f.cfg.AutoUpdate == nil || !*f.cfg.AutoUpdate {
+		t.Errorf("updates %v %q", f.cfg.AutoUpdate, f.cfg.UpdateChannel)
 	}
 	if !strings.Contains(strings.Join(f.Steps(), ","), "install linger=true") {
 		t.Errorf("steps %q", f.Steps())

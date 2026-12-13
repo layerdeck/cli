@@ -393,7 +393,7 @@ func TestRunningAgainStartsFromTheCurrentSettings(t *testing.T) {
 	f := newFake()
 	f.cfg.Printers = []config.Printer{{Serial: serial, PrinterID: "p1", Name: "Bench", IP: "192.168.1.99", AccessCode: accessCode, CertSHA256: certA}}
 	ch := "pre-release"
-	f.cfg.Channel = ch
+	f.cfg.UpdateChannel = ch
 	w := open(t, f, 100, 50)
 	w.press("2")
 	w.has("Bench P1S 192.168.1.99")

@@ -87,8 +87,8 @@ func (st State) change(c *config.Config) bool {
 	if !st.Skip[StepUpdates] {
 		auto := st.Updates.Auto
 		c.AutoUpdate = &auto
-		if st.Updates.Channel != "stable" || c.Channel != "" {
-			c.Channel = st.Updates.Channel
+		if st.Updates.Channel != "stable" || c.UpdateChannel != "" {
+			c.UpdateChannel = st.Updates.Channel
 		}
 	}
 	for _, p := range st.chosen() {

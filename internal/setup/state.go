@@ -75,8 +75,8 @@ func Load(d Deps) State {
 	if st.Cfg.AutoUpdate != nil {
 		st.Updates.Auto = *st.Cfg.AutoUpdate
 	}
-	if st.Cfg.Channel != "" {
-		st.Updates.Channel = st.Cfg.Channel
+	if st.Cfg.UpdateChannel != "" {
+		st.Updates.Channel = st.Cfg.UpdateChannel
 	}
 	st.Background = BackgroundState{Install: true, Linger: d.GOOS == "linux"}
 	return st
