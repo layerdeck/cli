@@ -70,6 +70,7 @@ type Daemon struct {
 	mu        sync.Mutex
 	cfg       config.Config
 	cfgErr    error
+	good      config.Config // the config read last without an error
 	rejected  string // the digest of a token the server refused; "" for none
 	lastTest  time.Time
 	nextTry   time.Time
@@ -193,16 +194,27 @@ func (d *Daemon) load() string {
 	cfg, err := config.Load()
 	d.mu.Lock()
 	d.cfg, d.cfgErr = cfg, err
+	if err == nil {
+		d.good = cfg
+	}
 	d.mu.Unlock()
 	token, tokenErr := cfg.TokenValue()
 	printers, _ := json.Marshal(cfg.Printers)
 	return digest(fmt.Sprint(err), cfg.ServerOrDefault(), token, fmt.Sprint(tokenErr), string(printers))
 }
 
-// workers is what should run for the config load read last.
+// workers is what should run for the config load read last. A config that
+// cannot be read changes the listener only, which says so: the printer
+// watchers keep the last good config's printers, so that a config saved
+// half-written, or broken by hand, does not stop them and lose the job
+// events they have not yet saved.
 func (d *Daemon) workers() []Worker {
 	d.mu.Lock()
 	cfg, err := d.cfg, d.cfgErr
+	watched := cfg
+	if err != nil {
+		watched.Printers = d.good.Printers
+	}
 	d.mu.Unlock()
 	token, tokenErr := cfg.TokenValue()
 	ws := []Worker{
@@ -210,7 +222,7 @@ func (d *Daemon) workers() []Worker {
 			fp: digest(fmt.Sprint(err), cfg.ServerOrDefault(), token, fmt.Sprint(tokenErr))},
 		&outboxWorker{d: d},
 	}
-	return append(ws, d.o.Watchers.Workers(cfg)...)
+	return append(ws, d.o.Watchers.Workers(watched)...)
 }
 
 // Settings is the server and token to send with, read afresh: no token

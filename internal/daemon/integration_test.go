@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -166,6 +167,48 @@ func TestPrintersComeAndGoWithTheConfig(t *testing.T) {
 	})
 	if len(st.Printers) != 1 || st.Printers[0].Name != "printer/A" || st.Printers[0].State != "connected" {
 		t.Errorf("printers %+v", st.Printers)
+	}
+}
+
+// A config that cannot be read (saved half-written, or broken by hand)
+// changes the listener, which says so, and leaves the printer watchers
+// running with the last good config's printers; a fixed config that
+// changes nothing for them leaves them alone too.
+func TestABrokenConfigKeepsThePrintersWatched(t *testing.T) {
+	a := newAPI(t, "tok")
+	w := newWatchers()
+	ownConfig(t)
+	good := config.Config{Server: a.url(), Token: "tok", Printers: []config.Printer{{Serial: "A", IP: "10.0.0.1"}}}
+	save(t, good)
+	r := start(t, filepath.Join(t.TempDir(), "outbox"), func(o *Options) { o.Watchers = w })
+	eventually(t, "A watched and the listener connected", func() bool {
+		return w.isLive("A") && statusOf(t, r).Listener.State == listen.StateConnected
+	})
+
+	saved, err := os.ReadFile(config.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config.Path(), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reload(t, r)
+	eventually(t, "the listener on the config error", func() bool {
+		return statusOf(t, r).Listener.State == listen.StateConfigError
+	})
+	st := statusOf(t, r)
+	if !w.isLive("A") || w.starts("A") != 1 || len(st.Printers) != 1 || st.Printers[0].State != "connected" {
+		t.Errorf("A after the config broke: live %v, %d starts, printers %+v", w.isLive("A"), w.starts("A"), st.Printers)
+	}
+
+	// Save refuses to overwrite a config it cannot read: put the bytes back.
+	if err := os.WriteFile(config.Path(), saved, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reload(t, r)
+	eventually(t, "the listener back", func() bool { return statusOf(t, r).Listener.State == listen.StateConnected })
+	if !w.isLive("A") || w.starts("A") != 1 {
+		t.Errorf("A after the fix: live %v, %d starts", w.isLive("A"), w.starts("A"))
 	}
 }
 
