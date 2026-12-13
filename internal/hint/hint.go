@@ -71,6 +71,16 @@ func SetConfig(file string) (restore func()) {
 // words is the slicer hook's post-processing line. When --config was given
 // the command carries it, after the program.
 func Command(words ...string) string {
+	argv := Argv(words...)
+	if runtime.GOOS == "windows" {
+		return JoinWindows(argv)
+	}
+	return JoinPOSIX(argv)
+}
+
+// Argv is Command as its words, to run it: the program, --config FILE
+// when one was given, then words.
+func Argv(words ...string) []string {
 	mu.RLock()
 	file := cfgFile
 	mu.RUnlock()
@@ -78,11 +88,7 @@ func Command(words ...string) string {
 	if file != "" {
 		argv = append(argv, "--config", file)
 	}
-	argv = append(argv, words...)
-	if runtime.GOOS == "windows" {
-		return JoinWindows(argv)
-	}
-	return JoinPOSIX(argv)
+	return append(argv, words...)
 }
 
 // NotLinked is not_linked_message.

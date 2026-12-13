@@ -1210,3 +1210,39 @@ func TestAJobsEndIsRecordedInTheHistory(t *testing.T) {
 		t.Errorf("recorded %+v", h)
 	}
 }
+
+// The live job and the slots are the last event's, while a session is
+// open; no job once it ends, nothing once the session closes.
+func TestLiveIsTheLastEventsJobAndSlots(t *testing.T) {
+	r := newRig(t, printerConfig())
+	if job, slots := r.w.Live(); job != nil || slots != nil {
+		t.Fatalf("before a session: %+v %+v", job, slots)
+	}
+	r.run()
+	s := r.session()
+	ev := runningJob(r, "7")
+	ev.Job.Name, ev.Job.Layer, ev.Job.TotalLayers, ev.Job.RemainingMin = "benchy", intp(12), intp(80), intp(34)
+	ev.Trays.Trays[0].Filament = &driver.Filament{Material: "PETG", Name: "Bambu PETG HF", ColourHex: "FF8800FF"}
+	ev.Trays.Trays[0].RemainPct = intp(70)
+	r.deliver(s, ev)
+	job, slots := r.w.Live()
+	if job == nil || job.Name != "benchy" || job.Phase != "running" || *job.Percent != 10 || *job.Layer != 12 ||
+		*job.TotalLayers != 80 || *job.RemainingMin != 34 {
+		t.Errorf("job %+v", job)
+	}
+	if len(slots) != 1 || slots[0].Material != "PETG" || slots[0].Name != "Bambu PETG HF" || slots[0].Colour != "FF8800" ||
+		*slots[0].Remaining != 70 || slots[0].State != "loaded" {
+		t.Errorf("slots %+v", slots)
+	}
+	idle := ev
+	idle.Job = driver.Job{Phase: driver.PhaseIdle}
+	r.deliver(s, idle)
+	if job, slots := r.w.Live(); job != nil || len(slots) != 1 {
+		t.Errorf("idle: %+v %+v", job, slots)
+	}
+	s.end(nil)
+	eventually(t, "the live state cleared", func() bool {
+		job, slots := r.w.Live()
+		return job == nil && slots == nil
+	})
+}

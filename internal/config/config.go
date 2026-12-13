@@ -38,18 +38,24 @@ type PendingLink struct {
 
 // Printer is one printer's local settings (Python's ams_printers entry).
 type Printer struct {
-	Serial         string                     `json:"serial"`
-	PrinterID      string                     `json:"printer_id,omitempty"`
-	Name           string                     `json:"name,omitempty"`
-	IP             string                     `json:"ip,omitempty"`
-	AMSModel       string                     `json:"ams_model,omitempty"`
-	AccessCode     string                     `json:"access_code,omitempty"`
-	AccessCodeFile string                     `json:"access_code_file,omitempty"`
-	CertSHA256     string                     `json:"cert_sha256,omitempty"`
-	FTPSCertSHA256 string                     `json:"ftps_cert_sha256,omitempty"`
-	CAFile         string                     `json:"ca_file,omitempty"`
-	Extra          map[string]json.RawMessage `json:"-"`
+	Serial         string `json:"serial"`
+	PrinterID      string `json:"printer_id,omitempty"`
+	Name           string `json:"name,omitempty"`
+	IP             string `json:"ip,omitempty"`
+	AMSModel       string `json:"ams_model,omitempty"`
+	AccessCode     string `json:"access_code,omitempty"`
+	AccessCodeFile string `json:"access_code_file,omitempty"`
+	CertSHA256     string `json:"cert_sha256,omitempty"`
+	FTPSCertSHA256 string `json:"ftps_cert_sha256,omitempty"`
+	CAFile         string `json:"ca_file,omitempty"`
+	// Enabled false turns the printer's watcher off: the daemon does not
+	// follow it. Unset is on.
+	Enabled *bool                      `json:"enabled,omitempty"`
+	Extra   map[string]json.RawMessage `json:"-"`
 }
+
+// On is whether the daemon follows the printer: unless "enabled" is false.
+func (p Printer) On() bool { return p.Enabled == nil || *p.Enabled }
 
 // Config is the whole file.
 type Config struct {

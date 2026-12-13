@@ -100,6 +100,9 @@ func Pretty(st control.Status, now time.Time, s style.Style) string {
 		if p.Detail != "" {
 			line += "  " + s.Dim(p.Detail)
 		}
+		if job := JobText(p.Job); job != "" {
+			line += "  " + job
+		}
 		b.WriteString(line + "\n")
 	}
 

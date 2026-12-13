@@ -27,6 +27,8 @@ import (
 	"github.com/layerdeck/cli/internal/addrbook"
 	"github.com/layerdeck/cli/internal/api"
 	"github.com/layerdeck/cli/internal/config"
+	"github.com/layerdeck/cli/internal/control"
+	"github.com/layerdeck/cli/internal/daemon"
 	"github.com/layerdeck/cli/internal/hint"
 	"github.com/layerdeck/cli/internal/history"
 	"github.com/layerdeck/cli/internal/logx"
@@ -154,6 +156,12 @@ type Watcher struct {
 	// or of why they could not be read. The code itself is never kept.
 	filesSum [sha256.Size]byte
 	filePoll time.Duration // how often stuck files are read again; tests shorten it
+
+	// live is the job and the slots for status.get, set by the event loop
+	// and read by the daemon's status (Live).
+	liveMu    sync.Mutex
+	liveJob   *control.Job
+	liveSlots []control.Slot
 }
 
 // New makes the watcher of one printer.
@@ -627,6 +635,7 @@ func (w *Watcher) follow(ctx context.Context, sess driver.Session) error {
 		w.previewer = pv
 		defer func() { w.previewer = nil }()
 	}
+	defer w.setLive(nil)
 	ticker := time.NewTicker(w.tick)
 	defer ticker.Stop()
 	events := sess.Events()
@@ -651,8 +660,45 @@ func (w *Watcher) follow(ctx context.Context, sess driver.Session) error {
 	}
 }
 
+var _ daemon.LiveWorker = (*Watcher)(nil)
+
+// Live is the job on the printer and what its slots hold, as the open
+// session's last event left them; nothing while no session is open.
+func (w *Watcher) Live() (*control.Job, []control.Slot) {
+	w.liveMu.Lock()
+	defer w.liveMu.Unlock()
+	return w.liveJob, w.liveSlots
+}
+
+// setLive keeps ev's job and slots for Live; a nil ev clears them.
+func (w *Watcher) setLive(ev *driver.Event) {
+	var job *control.Job
+	var slots []control.Slot
+	if ev != nil {
+		if j := ev.Job; j.Phase.Active() {
+			job = &control.Job{Name: j.Name, Phase: string(j.Phase), Percent: j.Percent, Layer: j.Layer,
+				TotalLayers: j.TotalLayers, RemainingMin: j.RemainingMin}
+		}
+		slots = []control.Slot{}
+		for _, t := range ev.Trays.Trays {
+			s := control.Slot{Slot: t.Slot, State: string(t.State), Remaining: t.RemainPct}
+			if t.Filament != nil {
+				s.Material, s.Name = t.Material, t.Name
+				if len(t.ColourHex) >= 6 {
+					s.Colour = strings.ToUpper(t.ColourHex[:6])
+				}
+			}
+			slots = append(slots, s)
+		}
+	}
+	w.liveMu.Lock()
+	w.liveJob, w.liveSlots = job, slots
+	w.liveMu.Unlock()
+}
+
 func (w *Watcher) handle(ctx context.Context, ev driver.Event, progress chan progressItem) error {
 	w.trays, w.lastJob, w.firmware, w.inJob = ev.Trays, ev.Job, ev.Firmware, ev.Loads.InJob
+	w.setLive(&ev)
 	if ev.TraysChanged {
 		for _, t := range ev.Trays.Trays {
 			if t.State == driver.TrayEmpty {

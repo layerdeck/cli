@@ -53,6 +53,33 @@ type Part struct {
 	Detail   string `json:"detail,omitempty"`
 	Since    string `json:"since,omitempty"`
 	LastTest string `json:"last_test,omitempty"`
+	// Job and Slots are a printer's, as its last report left them: the job
+	// on it (nil for none), and what each slot holds.
+	Job   *Job   `json:"job,omitempty"`
+	Slots []Slot `json:"slots,omitempty"`
+}
+
+// Job is the job on a printer now. A nil number is one the printer has
+// not said.
+type Job struct {
+	Name         string `json:"name"`
+	Phase        string `json:"phase"`
+	Percent      *int   `json:"percent,omitempty"`
+	Layer        *int   `json:"layer,omitempty"`
+	TotalLayers  *int   `json:"total_layers,omitempty"`
+	RemainingMin *int   `json:"remaining_min,omitempty"`
+}
+
+// Slot is what one slot (an AMS tray or the external spool) holds, as the
+// printer reports it: loaded, unidentified or empty, and for a loaded
+// one its material, name, colour (RRGGBB) and how much is left (percent).
+type Slot struct {
+	Slot      int    `json:"slot"`
+	State     string `json:"state"`
+	Material  string `json:"material,omitempty"`
+	Name      string `json:"name,omitempty"`
+	Colour    string `json:"colour,omitempty"`
+	Remaining *int   `json:"remaining,omitempty"`
 }
 
 // OutboxStatus is what waits to be sent.

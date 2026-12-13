@@ -208,5 +208,8 @@ func partText(p control.Part, named bool) string {
 	if p.LastTest != "" {
 		s += "; last Test answered " + p.LastTest
 	}
+	if job := JobText(p.Job); job != "" {
+		s += "; " + job
+	}
 	return s
 }

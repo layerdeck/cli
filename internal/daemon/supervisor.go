@@ -32,6 +32,14 @@ type Worker interface {
 	Run(ctx context.Context, report func(state, detail string)) error
 }
 
+// LiveWorker is a Worker that also says what its printer does now: the
+// job on it and what its slots hold. Live must be safe to call while Run
+// runs.
+type LiveWorker interface {
+	Worker
+	Live() (*control.Job, []control.Slot)
+}
+
 // The states the supervisor itself gives a worker; the worker reports
 // its own in between.
 const (
@@ -235,7 +243,11 @@ func (s *Supervisor) States() []control.Part {
 	defer s.mu.Unlock()
 	out := make([]control.Part, 0, len(s.running))
 	for name, e := range s.running {
-		out = append(out, control.Part{Name: name, State: e.state, Detail: e.detail, Since: e.since.UTC().Format(time.RFC3339)})
+		p := control.Part{Name: name, State: e.state, Detail: e.detail, Since: e.since.UTC().Format(time.RFC3339)}
+		if l, ok := e.worker.(LiveWorker); ok {
+			p.Job, p.Slots = l.Live()
+		}
+		out = append(out, p)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out

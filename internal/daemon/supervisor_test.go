@@ -485,3 +485,29 @@ func TestAnOtherPanicLogsOnlyItsType(t *testing.T) {
 		t.Errorf("the log holds the panic's value or stack:\n%s", out)
 	}
 }
+
+// liveWorker is a worker that also says what its printer does now.
+type liveWorker struct {
+	fakeWorker
+	job *control.Job
+}
+
+func (w *liveWorker) Live() (*control.Job, []control.Slot) {
+	return w.job, []control.Slot{{Slot: 0, State: "loaded", Material: "PLA"}}
+}
+
+// A worker that tells its live job and slots has them in its state.
+func TestStatesCarryALiveJobAndSlots(t *testing.T) {
+	s := newSup(t)
+	pct := 40
+	s.Reconcile(context.Background(), []Worker{&liveWorker{fakeWorker: fakeWorker{name: "printer/a"},
+		job: &control.Job{Name: "benchy", Phase: "running", Percent: &pct}}, &fakeWorker{name: "listener"}})
+	eventually(t, "running", func() bool { return partOf(s, "printer/a").State == "running" })
+	got := partOf(s, "printer/a")
+	if got.Job == nil || got.Job.Name != "benchy" || *got.Job.Percent != 40 || len(got.Slots) != 1 {
+		t.Errorf("live part %+v", got)
+	}
+	if l := partOf(s, "listener"); l.Job != nil || l.Slots != nil {
+		t.Errorf("the listener has a job: %+v", l)
+	}
+}

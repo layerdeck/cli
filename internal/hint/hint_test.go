@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -81,6 +82,9 @@ func TestCommandCarriesTheConfigFileGivenOnTheCommandLine(t *testing.T) {
 	}
 	if got := Command("outbox", "clear", "--other-servers"); got != want {
 		t.Errorf("Command = %q, want %q", got, want)
+	}
+	if got := Argv("outbox", "clear", "--other-servers"); !slices.Equal(got, argv) {
+		t.Errorf("Argv = %q, want %q", got, argv)
 	}
 	if !strings.Contains(NotLinked(), "--config") || !strings.Contains(RejectedToken(), "--config") {
 		t.Errorf("link hints lose the config: %q, %q", NotLinked(), RejectedToken())

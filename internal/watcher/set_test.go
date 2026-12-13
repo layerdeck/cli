@@ -33,6 +33,21 @@ func TestTheSetFollowsPrintersWithAnID(t *testing.T) {
 	}
 }
 
+// "enabled": false turns a printer's watcher off; true or no key leaves it
+// on.
+func TestAPrinterTurnedOffIsNotFollowed(t *testing.T) {
+	off, on := false, true
+	cfg := config.Config{Printers: []config.Printer{
+		{Serial: "01P00A000000001", PrinterID: printerID, Enabled: &off},
+		{Serial: "01P00A000000002", PrinterID: "p2", Enabled: &on},
+		{Serial: "01P00A000000003", PrinterID: "p3"},
+	}}
+	workers := (&Set{Driver: newFakeDriver()}).Workers(cfg)
+	if len(workers) != 2 || workers[0].Name() != "printer/01P00A000000002" || workers[1].Name() != "printer/01P00A000000003" {
+		t.Fatalf("workers = %v", workers)
+	}
+}
+
 // The daemon's supervisor runs a real Bambu watcher against the fake
 // printer until it reports connected.
 func TestTheSupervisorRunsABambuWatcher(t *testing.T) {
