@@ -492,7 +492,7 @@ func TestAPanicInTheSessionEndsIt(t *testing.T) {
 	})
 	t.Run("under way", func(t *testing.T) {
 		printer, d, p := fake(t)
-		d.Now = panicsAfter(2) // the first event reads the clock twice
+		d.Now = panicsAfter(1) // the first event reads the clock once
 		s := connect(t, d, p)
 		next(t, s)
 		printer.Report([]byte(`{"print":{"command":"push_status","mc_percent":12}}`))
@@ -520,5 +520,51 @@ func TestAPanicInACallbackEndsTheSession(t *testing.T) {
 	case <-s.(*session).done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("run did not return")
+	}
+}
+
+func TestAnEventCarriesTheFirmware(t *testing.T) {
+	_, d, p := fake(t)
+	if ev := next(t, connect(t, d, p)); ev.Firmware != "01.01.00.00" {
+		t.Fatalf("firmware = %q", ev.Firmware)
+	}
+}
+
+// A load from the printer's screen reaches the watcher on the event of the
+// report that finished it, never twice; a new session starts with a
+// baseline.
+func TestALoadFinishedOnThePrinterArrivesOnAnEvent(t *testing.T) {
+	printer, d, p := fake(t)
+	full, err := json.Marshal(idleFull(t, 255))
+	if err != nil {
+		t.Fatal(err)
+	}
+	printer.SetSnapshot(full)
+	s := connect(t, d, p)
+	if ev := next(t, s); len(ev.Loads.Finished) != 0 || ev.Loads.InJob {
+		t.Fatalf("snapshot loads = %+v", ev.Loads)
+	}
+	var finished []driver.Load
+	for _, msg := range loadFromScreen(1, 255) {
+		data, err := json.Marshal(msg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		printer.Report(data)
+		finished = append(finished, next(t, s).Loads.Finished...)
+	}
+	if len(finished) != 1 || finished[0].Slot != 1 || finished[0].Filament.Material != "PETG" {
+		t.Fatalf("loads = %+v", finished)
+	}
+	_ = s.Close()
+
+	// The printer now feeds tray 1: a new session takes it as its baseline.
+	loaded, err := json.Marshal(idleFull(t, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	printer.SetSnapshot(loaded)
+	if ev := next(t, connect(t, d, p)); len(ev.Loads.Finished) != 0 {
+		t.Fatalf("a new session reported the loaded tray: %+v", ev.Loads)
 	}
 }

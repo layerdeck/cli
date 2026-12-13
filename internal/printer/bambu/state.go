@@ -56,6 +56,11 @@ type State struct {
 	// never read as the next job's.
 	active     string
 	dropLegacy bool
+	// gcodeState is the last gcode_state sent as a string, as Python's
+	// AmsState.gcode_state keeps it; the load detector reads it.
+	gcodeState string
+	// firmware is the printer's firmware version from get_version.
+	firmware string
 }
 
 // NewState is an empty State.
@@ -72,16 +77,58 @@ func (s *State) Complete() bool { return s.complete }
 // HasModels is true once get_version named an AMS unit.
 func (s *State) HasModels() bool { return len(s.models) > 0 }
 
+// Firmware is the printer's firmware version from get_version's "ota"
+// module, "" until a reply named a valid one.
+func (s *State) Firmware() string { return s.firmware }
+
+// idleStates are the gcode_state values in which no job holds the printer
+// (Python's IDLE_STATES).
+var idleStates = map[string]bool{"IDLE": true, "FINISH": true, "FAILED": true}
+
+// InJob is true unless the printer said, in its last gcode_state, that it
+// is idle or that its job ended. A printer that has not said yet may be in
+// a job, as Python reads it.
+func (s *State) InJob() bool { return !idleStates[strings.ToUpper(s.gcodeState)] }
+
+// filament is what the tray of a flat slot says now (Python's
+// AmsState.tray), each field stripped; empty for a tray it has not heard
+// of.
+func (s *State) filament(slot int) driver.Filament {
+	var tray map[string]any
+	if isExternal(slot) {
+		tray = s.external[slot]
+	} else {
+		unit, t := unitAndTray(slot)
+		tray = s.trays[unitTray{unit, t}]
+	}
+	return filamentOf(tray)
+}
+
+// filamentOf is a tray's filament fields, each str(v or "").strip().
+func filamentOf(tray map[string]any) driver.Filament {
+	return driver.Filament{
+		Material: strip(tray["tray_type"]), Name: strip(tray["tray_sub_brands"]),
+		ColourHex: strip(tray["tray_color"]), FilamentID: strip(tray["tray_info_idx"]),
+		TrayUUID: strip(tray["tray_uuid"]), TagUID: strip(tray["tag_uid"]),
+	}
+}
+
 // Apply merges one report and says whether what a tray holds changed.
 func (s *State) Apply(msg map[string]any) bool {
 	if info, ok := msg["info"].(map[string]any); ok && info["command"] == "get_version" {
 		for unit, model := range modelsFromVersion(info) {
 			s.models[unit] = model
 		}
+		if fw := firmwareFromVersion(info); fw != "" {
+			s.firmware = fw
+		}
 	}
 	pr, ok := msg["print"].(map[string]any)
 	if !ok {
 		return false
+	}
+	if gs, ok := pr["gcode_state"].(string); ok {
+		s.gcodeState = gs
 	}
 	if s.dropLegacy {
 		delete(s.job, "ams_mapping")
@@ -366,11 +413,8 @@ func trayEntry(slot int, model string, state driver.TrayState, tray map[string]a
 	if state != driver.TrayLoaded {
 		return entry
 	}
-	entry.Filament = &driver.Filament{
-		Material: strip(tray["tray_type"]), Name: strip(tray["tray_sub_brands"]),
-		ColourHex: strip(tray["tray_color"]), FilamentID: strip(tray["tray_info_idx"]),
-		TrayUUID: strip(tray["tray_uuid"]), TagUID: strip(tray["tag_uid"]),
-	}
+	filament := filamentOf(tray)
+	entry.Filament = &filament
 	if k, ok := pyFloat(tray["k"]); ok && k > 0 && k <= maxK {
 		entry.KValue = &k
 	}

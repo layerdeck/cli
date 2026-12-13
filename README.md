@@ -24,8 +24,10 @@ On its first run the binary copies the pyz's settings into
 
 `layerdeck run` is the background daemon: it answers the website's Test
 button, sends saved items, follows each Bambu Lab printer of your account
-that the config lists (each job's start and end, its progress, and what
-every AMS slot holds), and takes each slice from the hook through a
+that the config lists (each job's start and end, its progress, what
+every AMS slot holds, each filament load from the printer's screen
+outside a print, and the printer's firmware version), and takes each
+slice from the hook through a
 control socket only your user can open. It never shows or logs a
 printer's access code. Run it under your own supervisor
 for now; a later pre-release installs it as a service. `layerdeck status`

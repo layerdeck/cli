@@ -1,6 +1,11 @@
 package bambu
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+
+	"github.com/layerdeck/cli/internal/pyfmt"
+)
 
 // Slots, as Python 1.6.13 numbers them (layerdeck_ams.py, "slots" and
 // "print lifecycle"): four flat slots per AMS unit 0-3, then one per AMS HT
@@ -65,7 +70,15 @@ func modelsFromVersion(info map[string]any) map[int]string {
 // tray, the external holders as units 254 and 255.
 func mappingSlot(v any) *int {
 	n, ok := pyInt(v)
-	if !ok || n < 0 || n == unusedFilament {
+	if !ok {
+		return nil
+	}
+	return mappingSlotOf(n)
+}
+
+// mappingSlotOf is mappingSlot of a number already read.
+func mappingSlotOf(n int) *int {
+	if n < 0 || n == unusedFilament {
 		return nil
 	}
 	if isExternal(n >> 8) {
@@ -127,4 +140,27 @@ func decodeMapping(job map[string]any) []*int {
 		return out
 	}
 	return nil
+}
+
+// firmwareShape is a firmware version as the server takes it
+// ("01.03.00.00"): 1-32 digits and dots.
+var firmwareShape = regexp.MustCompile(`^[0-9.]{1,32}$`)
+
+// firmwareFromVersion is the printer's own firmware from a get_version
+// reply: the first module named "ota", its sw_ver stripped, when it has the
+// shape; else "". It is Python 1.6.14's firmware_from_version.
+func firmwareFromVersion(info map[string]any) string {
+	modules, _ := info["module"].([]any)
+	for _, m := range modules {
+		module, ok := m.(map[string]any)
+		if !ok || module["name"] != "ota" {
+			continue
+		}
+		v, _ := module["sw_ver"].(string)
+		if v = pyfmt.Strip(v); firmwareShape.MatchString(v) {
+			return v
+		}
+		return ""
+	}
+	return ""
 }

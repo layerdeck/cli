@@ -178,6 +178,8 @@ func (d *Driver) Connect(ctx context.Context, p driver.Printer) (driver.Session,
 // run merges reports into a State and sends an Event for each, the first
 // once the report is full (and get_version answered, or versionGrace
 // passed). It ends the session after Resnapshot, for a fresh full report.
+// Each report also goes to the session's LoadDetector; an event carries the
+// loads finished since the last one, and the firmware.
 // A session that ends itself closes its client, so no report waits on in.
 // A panic in it, or in a callback of the client, ends the session with an
 // error that names it.
@@ -187,6 +189,7 @@ func (s *session) run(d *Driver, model string) {
 	defer s.shutdown()
 	defer s.guard("the session")
 	state := NewState()
+	loads := NewLoadDetector() // a new session's first report is a baseline
 	now := d.now()
 	deadline := time.NewTimer(d.connectTimeout())
 	defer deadline.Stop()
@@ -195,8 +198,11 @@ func (s *session) run(d *Driver, model string) {
 	var grace <-chan time.Time
 	snapshot := true // the next event is the connection's first
 	changed := false
-	emit := func(trays bool) bool {
-		ev := driver.Event{At: now(), Job: state.Job(now()), Trays: state.Report(model), TraysChanged: trays, Snapshot: snapshot}
+	emit := func(trays bool, at time.Time) bool {
+		ev := driver.Event{
+			At: at, Job: state.Job(at), Trays: state.Report(model), TraysChanged: trays, Snapshot: snapshot,
+			Loads: loads.Report(state), Firmware: state.Firmware(),
+		}
 		if snapshot {
 			ev.TraysChanged = true
 			close(s.ready)
@@ -225,7 +231,7 @@ func (s *session) run(d *Driver, model string) {
 				return
 			}
 		case <-grace:
-			if snapshot && !emit(changed) {
+			if snapshot && !emit(changed, now()) {
 				return
 			}
 			grace = nil
@@ -240,7 +246,13 @@ func (s *session) run(d *Driver, model string) {
 			}
 			trays := state.Apply(msg)
 			changed = changed || trays
-			if _, ok := msg["print"]; !ok && !snapshot {
+			// The clock is read once per report: when it is a print report,
+			// or when it is the one that completes the snapshot.
+			var at time.Time
+			if _, ok := msg["print"]; ok {
+				at = now()
+				loads.Observe(msg, state, at)
+			} else if !snapshot {
 				continue
 			}
 			if snapshot {
@@ -254,7 +266,10 @@ func (s *session) run(d *Driver, model string) {
 					continue
 				}
 			}
-			if !emit(trays) {
+			if at.IsZero() {
+				at = now()
+			}
+			if !emit(trays, at) {
 				return
 			}
 		}

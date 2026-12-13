@@ -18,6 +18,7 @@
      ]
     }
    ],
+   "loads": [],
    "progress": {
     "layer": 50,
     "percent": 40,
@@ -81,6 +82,7 @@
   {
    "complete": true,
    "events": [],
+   "loads": [],
    "progress": {
     "layer": 50,
     "percent": 40,
@@ -144,6 +146,7 @@
   {
    "complete": true,
    "events": [],
+   "loads": [],
    "progress": {
     "layer": 52,
     "percent": 41,
@@ -207,6 +210,7 @@
   {
    "complete": true,
    "events": [],
+   "loads": [],
    "progress": {
     "layer": 52,
     "percent": 41,
@@ -269,6 +273,7 @@
   {
    "complete": true,
    "events": [],
+   "loads": [],
    "progress": {
     "layer": 52,
     "percent": 41,
@@ -337,6 +342,7 @@
   {
    "complete": true,
    "events": [],
+   "loads": [],
    "progress": {
     "layer": 52,
     "percent": 41,
@@ -405,6 +411,7 @@
   {
    "complete": true,
    "events": [],
+   "loads": [],
    "progress": {
     "layer": 52,
     "percent": 41,
@@ -495,6 +502,7 @@
      ]
     }
    ],
+   "loads": [],
    "progress": {
     "layer": 120,
     "percent": 100,
@@ -569,6 +577,7 @@
   {
    "complete": true,
    "events": [],
+   "loads": [],
    "progress": {
     "percent": 0
    },
@@ -640,6 +649,7 @@
   {
    "complete": true,
    "events": [],
+   "loads": [],
    "progress": {
     "percent": 0
    },

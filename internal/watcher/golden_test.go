@@ -12,20 +12,27 @@ import (
 	"github.com/layerdeck/cli/internal/printer/driver"
 )
 
-// goldenBase is parity/bridge.py's BASE: report n is seen 30 s after n-1.
-const goldenBase = 1764500000
+// goldenBase is parity/bridge.py's BASE: report n is seen goldenEvery
+// seconds after n-1 (30 unless the case says).
+const (
+	goldenBase  = 1764500000
+	goldenEvery = 30
+)
 
 type goldenStep struct {
 	Events   []JobEvent    `json:"events"`
 	Progress *Progress     `json:"progress"`
 	Complete bool          `json:"complete"`
 	Trays    []driver.Tray `json:"trays"`
+	Loads    []LoadBody    `json:"loads"`
 }
 
 // TestBridgeGolden replays every case of testdata/bridge through the Bambu
-// State, the Tracker and the progress body, and compares what the watcher
-// would send with what Python 1.6.13 (material 94ad47cc) sends, step by
-// step (parity/bridge.py writes testdata/golden/bridge).
+// State and LoadDetector, the Tracker, the progress body and the load
+// settler, and compares what the watcher would send with what Python
+// 1.6.13 (material 94ad47cc) sends, step by step (parity/bridge.py writes
+// testdata/golden/bridge). After each report the settler also ticks at the
+// next report's time, as the watcher's ticker does in between.
 func TestBridgeGolden(t *testing.T) {
 	cases, err := filepath.Glob("../../testdata/bridge/*.json")
 	if err != nil || len(cases) == 0 {
@@ -33,7 +40,7 @@ func TestBridgeGolden(t *testing.T) {
 	}
 	for _, path := range cases {
 		t.Run(filepath.Base(path), func(t *testing.T) {
-			reports := readReports(t, path)
+			reports, every := readReports(t, path)
 			var golden struct {
 				Steps []json.RawMessage `json:"steps"`
 			}
@@ -42,11 +49,17 @@ func TestBridgeGolden(t *testing.T) {
 				t.Fatalf("%d steps in the golden, %d reports", len(golden.Steps), len(reports))
 			}
 			state := bambu.NewState()
+			loads := bambu.NewLoadDetector()
+			var settler loadSettler
 			var tracker Tracker
 			emptied := map[int]bool{}
 			for n, msg := range reports {
-				now := time.Unix(goldenBase+30*int64(n), 0).UTC()
+				now := time.Unix(goldenBase+every*int64(n), 0).UTC()
 				changed := state.Apply(msg)
+				loads.Observe(msg, state, now)
+				found := loads.Report(state)
+				settled := append([]LoadBody{}, settler.observe(found, now)...)
+				settled = append(settled, settler.tick(now.Add(time.Duration(every)*time.Second), found.InJob)...)
 				job := state.Job(now)
 				report := state.Report(bambu.DefaultAMSModel)
 				if changed {
@@ -58,7 +71,7 @@ func TestBridgeGolden(t *testing.T) {
 				}
 				step := goldenStep{
 					Events: append([]JobEvent{}, tracker.Observe(job, now)...), Progress: progressBody(job),
-					Complete: report.Complete, Trays: []driver.Tray{},
+					Complete: report.Complete, Trays: []driver.Tray{}, Loads: settled,
 				}
 				for _, tr := range report.Trays {
 					tr.Reloaded = emptied[tr.Slot] && tr.State != driver.TrayEmpty
@@ -76,19 +89,29 @@ func TestBridgeGolden(t *testing.T) {
 	}
 }
 
-func readReports(t *testing.T, path string) []map[string]any {
+// readReports reads a case: a report, a list of reports, or
+// {"step_seconds": N, "reports": [...]}; it returns the reports and the
+// seconds between two.
+func readReports(t *testing.T, path string) ([]map[string]any, int64) {
 	t.Helper()
 	var raw json.RawMessage
 	readJSON(t, path, &raw)
 	var list []map[string]any
 	if json.Unmarshal(raw, &list) == nil {
-		return list
+		return list, goldenEvery
+	}
+	var paced struct {
+		Step    *int64           `json:"step_seconds"`
+		Reports []map[string]any `json:"reports"`
+	}
+	if json.Unmarshal(raw, &paced) == nil && paced.Step != nil && paced.Reports != nil {
+		return paced.Reports, *paced.Step
 	}
 	var one map[string]any
 	if err := json.Unmarshal(raw, &one); err != nil {
 		t.Fatal(err)
 	}
-	return []map[string]any{one}
+	return []map[string]any{one}, goldenEvery
 }
 
 func readJSON(t *testing.T, path string, v any) {

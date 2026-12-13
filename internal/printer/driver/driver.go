@@ -115,6 +115,48 @@ type Event struct {
 	TraysChanged bool
 	// Snapshot is true for a connection's first event: a full report.
 	Snapshot bool
+	// Loads is what the reports up to this one say about filament loaded
+	// into the extruders. A driver that cannot tell leaves it empty.
+	Loads LoadReport
+	// Firmware is the version of the firmware the printer runs, as it
+	// reported it on this connection; "" while it has not.
+	Firmware string
+}
+
+// LoadReport is the filament loads a printer reports, for the watcher's
+// POST /v1/printers/{id}/filament-loads (Python 1.6.13's LoadDetector).
+// The driver finds each load; the watcher waits out its settle time, in
+// which a job that starts claims it, and reports it.
+type LoadReport struct {
+	// Finished are the loads that finished with this report, or with an
+	// earlier one of the session that gave no event, while no job held
+	// the printer: the tray feeding an extruder changed to another tray,
+	// and the change is over. An unload (to no tray) is never one. A
+	// session's first report is a baseline: a tray already loaded is not
+	// a load.
+	Finished []Load
+	// InJob is true while a job may hold the printer: it does not say it
+	// is idle or that its last job ended. A load still settling then
+	// belongs to that job, which loaded its own filament.
+	InJob bool
+}
+
+// Load is one filament load into an extruder.
+type Load struct {
+	// Extruder is the extruder loaded, 0 on a single-nozzle printer.
+	Extruder int
+	// Slot is the flat slot of the tray now feeding the extruder.
+	Slot int
+	// PreviousSlot is the slot that fed it before, nil when none did or
+	// the session began during the change.
+	PreviousSlot *int
+	// Unit is the AMS unit of Slot, nil for an external holder.
+	Unit *int
+	// At is when the tray feeding the extruder last changed.
+	At time.Time
+	// Filament is what the tray said when the load finished, each field
+	// without surrounding spaces and not yet cut to the server's lengths.
+	Filament Filament
 }
 
 // Printer is one printer's settings, as the driver needs them.

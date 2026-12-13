@@ -359,6 +359,9 @@ func TestASnapshotIsSyncedAtOnce(t *testing.T) {
 	if bridge, _ := got.Body["bridge"].(map[string]any); bridge["host"] != "bench" || bridge["instance"] != "run1" {
 		t.Fatalf("bridge = %v", got.Body["bridge"])
 	}
+	if device, ok := got.Body["device"]; ok {
+		t.Fatalf("device = %v; no firmware is known, so the report has none", device)
+	}
 	list, _ := got.Body["trays"].([]any)
 	first, _ := list[0].(map[string]any)
 	if len(list) != 2 || first["material"] != "PLA" || first["reloaded"] != false {

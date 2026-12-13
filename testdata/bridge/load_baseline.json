@@ -1,0 +1,11 @@
+{
+ "step_seconds": 5,
+ "reports": [
+  {"print": {"command": "push_status", "ams": {"tray_exist_bits": "b", "ams": [{"id": "0", "humidity": "4", "temp": "26.1", "tray": [{"id": "0", "tray_type": "PLA", "tray_sub_brands": "PLA Basic", "tray_color": "000000FF", "tray_info_idx": "GFA00", "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90", "tag_uid": "1A2B3C4D5E6F7081", "remain": 83}, {"id": "1", "tray_type": "PETG", "tray_sub_brands": "", "tray_color": "00AE42FF", "tray_info_idx": "GFG99", "tray_uuid": "00000000000000000000000000000000", "tag_uid": "0000000000000000", "remain": -1}, {"id": "2"}, {"id": "3", "tray_type": "", "tray_color": "00000000", "tray_info_idx": ""}]}, {"id": "128", "tray": [{"id": "0", "tray_type": "PA-CF", "tray_sub_brands": "PAHT-CF", "tray_color": "333333FF", "tray_info_idx": "GFN03", "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0", "tag_uid": "8877665544332211", "remain": 40}]}], "tray_now": "1"}, "vt_tray": {"id": "254", "tray_type": "TPU", "tray_color": "FFFFFFFF"}, "gcode_state": "IDLE", "ams_status": 768, "stg_cur": 255}, "info": {"command": "get_version", "module": [{"name": "ota", "sw_ver": "01.01.00.00"}, {"name": "n3f/0", "sw_ver": "00.00.07.73", "sn": "19F06A000000000"}, {"name": "n3s/128", "sw_ver": "00.00.02.10", "sn": "19F07B000000000"}]}},
+  {"print": {"command": "push_status", "ams": {"tray_now": "1"}}},
+  {"print": {"command": "push_status"}},
+  {"print": {"command": "push_status"}},
+  {"print": {"command": "push_status"}},
+  {"print": {"command": "push_status"}}
+ ]
+}

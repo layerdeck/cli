@@ -1,0 +1,712 @@
+{
+ "steps": [
+  {
+   "complete": true,
+   "events": [],
+   "loads": [],
+   "progress": null,
+   "trays": [
+    {
+     "ams_model": "AMS 2 Pro",
+     "colour_hex": "000000FF",
+     "filament_id": "GFA00",
+     "material": "PLA",
+     "name": "PLA Basic",
+     "reloaded": false,
+     "remain_pct": 83,
+     "slot": 0,
+     "state": "loaded",
+     "tag_uid": "1A2B3C4D5E6F7081",
+     "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+    },
+    {
+     "ams_model": "AMS 2 Pro",
+     "colour_hex": "00AE42FF",
+     "filament_id": "GFG99",
+     "material": "PETG",
+     "name": "",
+     "reloaded": false,
+     "slot": 1,
+     "state": "loaded",
+     "tag_uid": "0000000000000000",
+     "tray_uuid": "00000000000000000000000000000000"
+    },
+    {
+     "ams_model": "AMS 2 Pro",
+     "reloaded": false,
+     "slot": 2,
+     "state": "empty"
+    },
+    {
+     "ams_model": "AMS 2 Pro",
+     "reloaded": false,
+     "slot": 3,
+     "state": "unidentified"
+    },
+    {
+     "ams_model": "AMS HT",
+     "colour_hex": "333333FF",
+     "filament_id": "GFN03",
+     "material": "PA-CF",
+     "name": "PAHT-CF",
+     "reloaded": false,
+     "remain_pct": 40,
+     "slot": 16,
+     "state": "loaded",
+     "tag_uid": "8877665544332211",
+     "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+    },
+    {
+     "ams_model": "",
+     "colour_hex": "FFFFFFFF",
+     "filament_id": "",
+     "material": "TPU",
+     "name": "",
+     "reloaded": false,
+     "slot": 254,
+     "state": "loaded",
+     "tag_uid": "",
+     "tray_uuid": ""
+    }
+   ]
+  },
+  {
+   "complete": true,
+   "events": [
+    {
+     "gcode_file": "",
+     "started_at": "2025-11-30T10:53:25Z",
+     "state": "started",
+     "subtask_name": "",
+     "task_id": "7"
+    }
+   ],
+   "loads": [],
+   "progress": null,
+   "trays": [
+    {
+     "ams_model": "AMS 2 Pro",
+     "colour_hex": "000000FF",
+     "filament_id": "GFA00",
+     "material": "PLA",
+     "name": "PLA Basic",
+     "reloaded": false,
+     "remain_pct": 83,
+     "slot": 0,
+     "state": "loaded",
+     "tag_uid": "1A2B3C4D5E6F7081",
+     "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+    },
+    {
+     "ams_model": "AMS 2 Pro",
+     "colour_hex": "00AE42FF",
+     "filament_id": "GFG99",
+     "material": "PETG",
+     "name": "",
+     "reloaded": false,
+     "slot": 1,
+     "state": "loaded",
+     "tag_uid": "0000000000000000",
+     "tray_uuid": "00000000000000000000000000000000"
+    },
+    {
+     "ams_model": "AMS 2 Pro",
+     "reloaded": false,
+     "slot": 2,
+     "state": "empty"
+    },
+    {
+     "ams_model": "AMS 2 Pro",
+     "reloaded": false,
+     "slot": 3,
+     "state": "unidentified"
+    },
+    {
+     "ams_model": "AMS HT",
+     "colour_hex": "333333FF",
+     "filament_id": "GFN03",
+     "material": "PA-CF",
+     "name": "PAHT-CF",
+     "reloaded": false,
+     "remain_pct": 40,
+     "slot": 16,
+     "state": "loaded",
+     "tag_uid": "8877665544332211",
+     "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+    },
+    {
+     "ams_model": "",
+     "colour_hex": "FFFFFFFF",
+     "filament_id": "",
+     "material": "TPU",
+     "name": "",
+     "reloaded": false,
+     "slot": 254,
+     "state": "loaded",
+     "tag_uid": "",
+     "tray_uuid": ""
+    }
+   ]
+  },
+  {
+   "complete": true,
+   "events": [],
+   "loads": [],
+   "progress": null,
+   "trays": [
+    {
+     "ams_model": "AMS 2 Pro",
+     "colour_hex": "000000FF",
+     "filament_id": "GFA00",
+     "material": "PLA",
+     "name": "PLA Basic",
+     "reloaded": false,
+     "remain_pct": 83,
+     "slot": 0,
+     "state": "loaded",
+     "tag_uid": "1A2B3C4D5E6F7081",
+     "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+    },
+    {
+     "ams_model": "AMS 2 Pro",
+     "colour_hex": "00AE42FF",
+     "filament_id": "GFG99",
+     "material": "PETG",
+     "name": "",
+     "reloaded": false,
+     "slot": 1,
+     "state": "loaded",
+     "tag_uid": "0000000000000000",
+     "tray_uuid": "00000000000000000000000000000000"
+    },
+    {
+     "ams_model": "AMS 2 Pro",
+     "reloaded": false,
+     "slot": 2,
+     "state": "empty"
+    },
+    {
+     "ams_model": "AMS 2 Pro",
+     "reloaded": false,
+     "slot": 3,
+     "state": "unidentified"
+    },
+    {
+     "ams_model": "AMS HT",
+     "colour_hex": "333333FF",
+     "filament_id": "GFN03",
+     "material": "PA-CF",
+     "name": "PAHT-CF",
+     "reloaded": false,
+     "remain_pct": 40,
+     "slot": 16,
+     "state": "loaded",
+     "tag_uid": "8877665544332211",
+     "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+    },
+    {
+     "ams_model": "",
+     "colour_hex": "FFFFFFFF",
+     "filament_id": "",
+     "material": "TPU",
+     "name": "",
+     "reloaded": false,
+     "slot": 254,
+     "state": "loaded",
+     "tag_uid": "",
+     "tray_uuid": ""
+    }
+   ]
+  },
+  {
+   "complete": true,
+   "events": [],
+   "loads": [],
+   "progress": null,
+   "trays": [
+    {
+     "ams_model": "AMS 2 Pro",
+     "colour_hex": "000000FF",
+     "filament_id": "GFA00",
+     "material": "PLA",
+     "name": "PLA Basic",
+     "reloaded": false,
+     "remain_pct": 83,
+     "slot": 0,
+     "state": "loaded",
+     "tag_uid": "1A2B3C4D5E6F7081",
+     "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+    },
+    {
+     "ams_model": "AMS 2 Pro",
+     "colour_hex": "00AE42FF",
+     "filament_id": "GFG99",
+     "material": "PETG",
+     "name": "",
+     "reloaded": false,
+     "slot": 1,
+     "state": "loaded",
+     "tag_uid": "0000000000000000",
+     "tray_uuid": "00000000000000000000000000000000"
+    },
+    {
+     "ams_model": "AMS 2 Pro",
+     "reloaded": false,
+     "slot": 2,
+     "state": "empty"
+    },
+    {
+     "ams_model": "AMS 2 Pro",
+     "reloaded": false,
+     "slot": 3,
+     "state": "unidentified"
+    },
+    {
+     "ams_model": "AMS HT",
+     "colour_hex": "333333FF",
+     "filament_id": "GFN03",
+     "material": "PA-CF",
+     "name": "PAHT-CF",
+     "reloaded": false,
+     "remain_pct": 40,
+     "slot": 16,
+     "state": "loaded",
+     "tag_uid": "8877665544332211",
+     "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+    },
+    {
+     "ams_model": "",
+     "colour_hex": "FFFFFFFF",
+     "filament_id": "",
+     "material": "TPU",
+     "name": "",
+     "reloaded": false,
+     "slot": 254,
+     "state": "loaded",
+     "tag_uid": "",
+     "tray_uuid": ""
+    }
+   ]
+  },
+  {
+   "complete": true,
+   "events": [],
+   "loads": [],
+   "progress": null,
+   "trays": [
+    {
+     "ams_model": "AMS 2 Pro",
+     "colour_hex": "000000FF",
+     "filament_id": "GFA00",
+     "material": "PLA",
+     "name": "PLA Basic",
+     "reloaded": false,
+     "remain_pct": 83,
+     "slot": 0,
+     "state": "loaded",
+     "tag_uid": "1A2B3C4D5E6F7081",
+     "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+    },
+    {
+     "ams_model": "AMS 2 Pro",
+     "colour_hex": "00AE42FF",
+     "filament_id": "GFG99",
+     "material": "PETG",
+     "name": "",
+     "reloaded": false,
+     "slot": 1,
+     "state": "loaded",
+     "tag_uid": "0000000000000000",
+     "tray_uuid": "00000000000000000000000000000000"
+    },
+    {
+     "ams_model": "AMS 2 Pro",
+     "reloaded": false,
+     "slot": 2,
+     "state": "empty"
+    },
+    {
+     "ams_model": "AMS 2 Pro",
+     "reloaded": false,
+     "slot": 3,
+     "state": "unidentified"
+    },
+    {
+     "ams_model": "AMS HT",
+     "colour_hex": "333333FF",
+     "filament_id": "GFN03",
+     "material": "PA-CF",
+     "name": "PAHT-CF",
+     "reloaded": false,
+     "remain_pct": 40,
+     "slot": 16,
+     "state": "loaded",
+     "tag_uid": "8877665544332211",
+     "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+    },
+    {
+     "ams_model": "",
+     "colour_hex": "FFFFFFFF",
+     "filament_id": "",
+     "material": "TPU",
+     "name": "",
+     "reloaded": false,
+     "slot": 254,
+     "state": "loaded",
+     "tag_uid": "",
+     "tray_uuid": ""
+    }
+   ]
+  },
+  {
+   "complete": true,
+   "events": [],
+   "loads": [],
+   "progress": null,
+   "trays": [
+    {
+     "ams_model": "AMS 2 Pro",
+     "colour_hex": "000000FF",
+     "filament_id": "GFA00",
+     "material": "PLA",
+     "name": "PLA Basic",
+     "reloaded": false,
+     "remain_pct": 83,
+     "slot": 0,
+     "state": "loaded",
+     "tag_uid": "1A2B3C4D5E6F7081",
+     "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+    },
+    {
+     "ams_model": "AMS 2 Pro",
+     "colour_hex": "00AE42FF",
+     "filament_id": "GFG99",
+     "material": "PETG",
+     "name": "",
+     "reloaded": false,
+     "slot": 1,
+     "state": "loaded",
+     "tag_uid": "0000000000000000",
+     "tray_uuid": "00000000000000000000000000000000"
+    },
+    {
+     "ams_model": "AMS 2 Pro",
+     "reloaded": false,
+     "slot": 2,
+     "state": "empty"
+    },
+    {
+     "ams_model": "AMS 2 Pro",
+     "reloaded": false,
+     "slot": 3,
+     "state": "unidentified"
+    },
+    {
+     "ams_model": "AMS HT",
+     "colour_hex": "333333FF",
+     "filament_id": "GFN03",
+     "material": "PA-CF",
+     "name": "PAHT-CF",
+     "reloaded": false,
+     "remain_pct": 40,
+     "slot": 16,
+     "state": "loaded",
+     "tag_uid": "8877665544332211",
+     "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+    },
+    {
+     "ams_model": "",
+     "colour_hex": "FFFFFFFF",
+     "filament_id": "",
+     "material": "TPU",
+     "name": "",
+     "reloaded": false,
+     "slot": 254,
+     "state": "loaded",
+     "tag_uid": "",
+     "tray_uuid": ""
+    }
+   ]
+  },
+  {
+   "complete": true,
+   "events": [],
+   "loads": [],
+   "progress": null,
+   "trays": [
+    {
+     "ams_model": "AMS 2 Pro",
+     "colour_hex": "000000FF",
+     "filament_id": "GFA00",
+     "material": "PLA",
+     "name": "PLA Basic",
+     "reloaded": false,
+     "remain_pct": 83,
+     "slot": 0,
+     "state": "loaded",
+     "tag_uid": "1A2B3C4D5E6F7081",
+     "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+    },
+    {
+     "ams_model": "AMS 2 Pro",
+     "colour_hex": "00AE42FF",
+     "filament_id": "GFG99",
+     "material": "PETG",
+     "name": "",
+     "reloaded": false,
+     "slot": 1,
+     "state": "loaded",
+     "tag_uid": "0000000000000000",
+     "tray_uuid": "00000000000000000000000000000000"
+    },
+    {
+     "ams_model": "AMS 2 Pro",
+     "reloaded": false,
+     "slot": 2,
+     "state": "empty"
+    },
+    {
+     "ams_model": "AMS 2 Pro",
+     "reloaded": false,
+     "slot": 3,
+     "state": "unidentified"
+    },
+    {
+     "ams_model": "AMS HT",
+     "colour_hex": "333333FF",
+     "filament_id": "GFN03",
+     "material": "PA-CF",
+     "name": "PAHT-CF",
+     "reloaded": false,
+     "remain_pct": 40,
+     "slot": 16,
+     "state": "loaded",
+     "tag_uid": "8877665544332211",
+     "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+    },
+    {
+     "ams_model": "",
+     "colour_hex": "FFFFFFFF",
+     "filament_id": "",
+     "material": "TPU",
+     "name": "",
+     "reloaded": false,
+     "slot": 254,
+     "state": "loaded",
+     "tag_uid": "",
+     "tray_uuid": ""
+    }
+   ]
+  },
+  {
+   "complete": true,
+   "events": [],
+   "loads": [],
+   "progress": null,
+   "trays": [
+    {
+     "ams_model": "AMS 2 Pro",
+     "colour_hex": "000000FF",
+     "filament_id": "GFA00",
+     "material": "PLA",
+     "name": "PLA Basic",
+     "reloaded": false,
+     "remain_pct": 83,
+     "slot": 0,
+     "state": "loaded",
+     "tag_uid": "1A2B3C4D5E6F7081",
+     "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+    },
+    {
+     "ams_model": "AMS 2 Pro",
+     "colour_hex": "00AE42FF",
+     "filament_id": "GFG99",
+     "material": "PETG",
+     "name": "",
+     "reloaded": false,
+     "slot": 1,
+     "state": "loaded",
+     "tag_uid": "0000000000000000",
+     "tray_uuid": "00000000000000000000000000000000"
+    },
+    {
+     "ams_model": "AMS 2 Pro",
+     "reloaded": false,
+     "slot": 2,
+     "state": "empty"
+    },
+    {
+     "ams_model": "AMS 2 Pro",
+     "reloaded": false,
+     "slot": 3,
+     "state": "unidentified"
+    },
+    {
+     "ams_model": "AMS HT",
+     "colour_hex": "333333FF",
+     "filament_id": "GFN03",
+     "material": "PA-CF",
+     "name": "PAHT-CF",
+     "reloaded": false,
+     "remain_pct": 40,
+     "slot": 16,
+     "state": "loaded",
+     "tag_uid": "8877665544332211",
+     "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+    },
+    {
+     "ams_model": "",
+     "colour_hex": "FFFFFFFF",
+     "filament_id": "",
+     "material": "TPU",
+     "name": "",
+     "reloaded": false,
+     "slot": 254,
+     "state": "loaded",
+     "tag_uid": "",
+     "tray_uuid": ""
+    }
+   ]
+  },
+  {
+   "complete": true,
+   "events": [],
+   "loads": [],
+   "progress": null,
+   "trays": [
+    {
+     "ams_model": "AMS 2 Pro",
+     "colour_hex": "000000FF",
+     "filament_id": "GFA00",
+     "material": "PLA",
+     "name": "PLA Basic",
+     "reloaded": false,
+     "remain_pct": 83,
+     "slot": 0,
+     "state": "loaded",
+     "tag_uid": "1A2B3C4D5E6F7081",
+     "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+    },
+    {
+     "ams_model": "AMS 2 Pro",
+     "colour_hex": "00AE42FF",
+     "filament_id": "GFG99",
+     "material": "PETG",
+     "name": "",
+     "reloaded": false,
+     "slot": 1,
+     "state": "loaded",
+     "tag_uid": "0000000000000000",
+     "tray_uuid": "00000000000000000000000000000000"
+    },
+    {
+     "ams_model": "AMS 2 Pro",
+     "reloaded": false,
+     "slot": 2,
+     "state": "empty"
+    },
+    {
+     "ams_model": "AMS 2 Pro",
+     "reloaded": false,
+     "slot": 3,
+     "state": "unidentified"
+    },
+    {
+     "ams_model": "AMS HT",
+     "colour_hex": "333333FF",
+     "filament_id": "GFN03",
+     "material": "PA-CF",
+     "name": "PAHT-CF",
+     "reloaded": false,
+     "remain_pct": 40,
+     "slot": 16,
+     "state": "loaded",
+     "tag_uid": "8877665544332211",
+     "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+    },
+    {
+     "ams_model": "",
+     "colour_hex": "FFFFFFFF",
+     "filament_id": "",
+     "material": "TPU",
+     "name": "",
+     "reloaded": false,
+     "slot": 254,
+     "state": "loaded",
+     "tag_uid": "",
+     "tray_uuid": ""
+    }
+   ]
+  },
+  {
+   "complete": true,
+   "events": [],
+   "loads": [],
+   "progress": null,
+   "trays": [
+    {
+     "ams_model": "AMS 2 Pro",
+     "colour_hex": "000000FF",
+     "filament_id": "GFA00",
+     "material": "PLA",
+     "name": "PLA Basic",
+     "reloaded": false,
+     "remain_pct": 83,
+     "slot": 0,
+     "state": "loaded",
+     "tag_uid": "1A2B3C4D5E6F7081",
+     "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+    },
+    {
+     "ams_model": "AMS 2 Pro",
+     "colour_hex": "00AE42FF",
+     "filament_id": "GFG99",
+     "material": "PETG",
+     "name": "",
+     "reloaded": false,
+     "slot": 1,
+     "state": "loaded",
+     "tag_uid": "0000000000000000",
+     "tray_uuid": "00000000000000000000000000000000"
+    },
+    {
+     "ams_model": "AMS 2 Pro",
+     "reloaded": false,
+     "slot": 2,
+     "state": "empty"
+    },
+    {
+     "ams_model": "AMS 2 Pro",
+     "reloaded": false,
+     "slot": 3,
+     "state": "unidentified"
+    },
+    {
+     "ams_model": "AMS HT",
+     "colour_hex": "333333FF",
+     "filament_id": "GFN03",
+     "material": "PA-CF",
+     "name": "PAHT-CF",
+     "reloaded": false,
+     "remain_pct": 40,
+     "slot": 16,
+     "state": "loaded",
+     "tag_uid": "8877665544332211",
+     "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+    },
+    {
+     "ams_model": "",
+     "colour_hex": "FFFFFFFF",
+     "filament_id": "",
+     "material": "TPU",
+     "name": "",
+     "reloaded": false,
+     "slot": 254,
+     "state": "loaded",
+     "tag_uid": "",
+     "tray_uuid": ""
+    }
+   ]
+  }
+ ]
+}

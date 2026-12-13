@@ -3,12 +3,14 @@
   {
    "complete": false,
    "events": [],
+   "loads": [],
    "progress": null,
    "trays": []
   },
   {
    "complete": false,
    "events": [],
+   "loads": [],
    "progress": null,
    "trays": []
   },
@@ -28,24 +30,28 @@
      "task_id": "700000001"
     }
    ],
+   "loads": [],
    "progress": null,
    "trays": []
   },
   {
    "complete": false,
    "events": [],
+   "loads": [],
    "progress": null,
    "trays": []
   },
   {
    "complete": false,
    "events": [],
+   "loads": [],
    "progress": null,
    "trays": []
   },
   {
    "complete": false,
    "events": [],
+   "loads": [],
    "progress": null,
    "trays": []
   },
@@ -67,12 +73,14 @@
      "task_id": "700000001"
     }
    ],
+   "loads": [],
    "progress": null,
    "trays": []
   },
   {
    "complete": false,
    "events": [],
+   "loads": [],
    "progress": null,
    "trays": []
   }

@@ -3,12 +3,14 @@
   {
    "complete": false,
    "events": [],
+   "loads": [],
    "progress": null,
    "trays": []
   },
   {
    "complete": false,
    "events": [],
+   "loads": [],
    "progress": null,
    "trays": []
   },
@@ -27,12 +29,14 @@
      "task_id": "800000011"
     }
    ],
+   "loads": [],
    "progress": null,
    "trays": []
   },
   {
    "complete": false,
    "events": [],
+   "loads": [],
    "progress": {
     "layer": 3,
     "percent": 10,
@@ -43,6 +47,7 @@
   {
    "complete": false,
    "events": [],
+   "loads": [],
    "progress": {
     "layer": 3,
     "percent": 10,
@@ -53,6 +58,7 @@
   {
    "complete": false,
    "events": [],
+   "loads": [],
    "progress": {
     "layer": 3,
     "percent": 10,
@@ -79,6 +85,7 @@
      ]
     }
    ],
+   "loads": [],
    "progress": {
     "layer": 40,
     "percent": 100,
@@ -97,12 +104,14 @@
      "task_id": "800000012"
     }
    ],
+   "loads": [],
    "progress": null,
    "trays": []
   },
   {
    "complete": false,
    "events": [],
+   "loads": [],
    "progress": {
     "layer": 2,
     "percent": 5
@@ -124,6 +133,7 @@
      ]
     }
    ],
+   "loads": [],
    "progress": {
     "layer": 30,
     "percent": 100
@@ -133,6 +143,7 @@
   {
    "complete": false,
    "events": [],
+   "loads": [],
    "progress": {
     "layer": 30,
     "percent": 100
@@ -154,12 +165,14 @@
      "task_id": "800000013"
     }
    ],
+   "loads": [],
    "progress": null,
    "trays": []
   },
   {
    "complete": false,
    "events": [],
+   "loads": [],
    "progress": {
     "layer": 8,
     "percent": 20
@@ -169,6 +182,7 @@
   {
    "complete": false,
    "events": [],
+   "loads": [],
    "progress": {
     "layer": 0,
     "percent": 0
@@ -190,6 +204,7 @@
      "task_id": "800000014"
     }
    ],
+   "loads": [],
    "progress": {
     "layer": 0,
     "percent": 0
@@ -199,6 +214,7 @@
   {
    "complete": false,
    "events": [],
+   "loads": [],
    "progress": {
     "layer": 1,
     "percent": 3
@@ -224,6 +240,7 @@
      ]
     }
    ],
+   "loads": [],
    "progress": {
     "layer": 50,
     "percent": 100

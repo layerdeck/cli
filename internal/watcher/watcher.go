@@ -111,6 +111,12 @@ type Watcher struct {
 	syncHold  time.Time
 	sendHold  time.Time
 	lastJob   driver.Job
+	// firmware is the firmware version the last event gave, "" for none.
+	firmware string
+	// loads holds finished filament loads through their settle time;
+	// inJob is whether the last event said a job may hold the printer.
+	loads loadSettler
+	inJob bool
 	// lastServer is the server Settings gave last, kept for the outbox
 	// while it gives none (a config that cannot be read): a job event is
 	// still saved, so a daemon stopped meanwhile does not lose it. The
@@ -321,6 +327,9 @@ func (w *Watcher) follow(ctx context.Context, sess driver.Session) error {
 	}()
 	defer func() { stop(); <-sender }()
 
+	// A new connection's first report is the driver's baseline; a load
+	// still settling from the last one is forgotten, as Python forgets it.
+	w.loads.reset()
 	ticker := time.NewTicker(w.tick)
 	defer ticker.Stop()
 	events := sess.Events()
@@ -346,7 +355,7 @@ func (w *Watcher) follow(ctx context.Context, sess driver.Session) error {
 }
 
 func (w *Watcher) handle(ctx context.Context, ev driver.Event, progress chan progressItem) error {
-	w.trays, w.lastJob = ev.Trays, ev.Job
+	w.trays, w.lastJob, w.firmware, w.inJob = ev.Trays, ev.Job, ev.Firmware, ev.Loads.InJob
 	if ev.TraysChanged {
 		for _, t := range ev.Trays.Trays {
 			if t.State == driver.TrayEmpty {
@@ -362,6 +371,7 @@ func (w *Watcher) handle(ctx context.Context, ev driver.Event, progress chan pro
 		w.pending = append(w.pending, e)
 	}
 	w.savePending(ctx)
+	w.saveLoads(ctx, w.loads.observe(ev.Loads, w.deps.Now()))
 	if ev.Snapshot {
 		if err := w.sync(ctx); err != nil {
 			return err
@@ -375,6 +385,7 @@ func (w *Watcher) timers(ctx context.Context, progress chan progressItem) error 
 	w.savePending(ctx)
 	w.offerProgress(progress)
 	now := w.deps.Now()
+	w.saveLoads(ctx, w.loads.tick(now, w.inJob))
 	if (w.changed && now.Sub(w.changedAt) >= debounce) || now.Sub(w.lastSync) >= heartbeat {
 		return w.sync(ctx)
 	}
@@ -448,6 +459,48 @@ func (w *Watcher) savePending(ctx context.Context) {
 	}
 }
 
+// saveLoads puts each settled filament load in the outbox, then asks the
+// outbox to send, as Python's flush_loads does. A load the outbox cannot
+// take is sent once from memory and dropped when that fails: it is an
+// estimate, and the next weighing finds the filament anyway.
+func (w *Watcher) saveLoads(ctx context.Context, bodies []LoadBody) {
+	if len(bodies) == 0 {
+		return
+	}
+	server, token := w.settings()
+	saveTo := server
+	if saveTo == "" {
+		saveTo = w.lastServer
+	}
+	saved := false
+	for _, b := range bodies {
+		what := "filament load into slot " + strconv.Itoa(b.Slot)
+		logx.Infof("%s: %s", w.printer.Serial, what)
+		if saveTo != "" {
+			_, err := w.deps.Store.Put("load", w.printer.PrinterID+"/"+b.LoadKey, http.MethodPost, w.loadsPath(), b, saveTo,
+				what, w.printer.PrinterID+"/loads")
+			if err == nil {
+				saved = true
+				continue
+			}
+		}
+		if server == "" || token == "" {
+			logx.Warnf("%s: %s not delivered (no server or token to send it with); dropped", w.printer.Serial, what)
+			continue
+		}
+		if _, _, err := w.deps.Client.Do(ctx, http.MethodPost, server, w.loadsPath(), b, token); err != nil {
+			logx.Warnf("%s: %s not delivered (%v); dropped", w.printer.Serial, what, err)
+		}
+	}
+	if saved && w.deps.Wake != nil {
+		w.deps.Wake()
+	}
+}
+
+func (w *Watcher) loadsPath() string {
+	return "/v1/printers/" + w.printer.PrinterID + "/filament-loads"
+}
+
 func (w *Watcher) eventsPath() string { return "/v1/printers/" + w.printer.PrinterID + "/print-events" }
 
 func label(e JobEvent) string {
@@ -476,6 +529,11 @@ func (w *Watcher) sync(ctx context.Context) error {
 		"trays":       trays,
 		"bridge":      map[string]string{"instance": w.deps.Instance, "host": w.deps.Host},
 		"observed_at": utc(now),
+	}
+	if w.firmware != "" {
+		// connection, bound and announced_at come from announcements (plan
+		// 2b-2); the server keeps what it has for a fact left out.
+		body["device"] = map[string]string{"firmware": w.firmware}
 	}
 	_, answer, err := w.deps.Client.Do(ctx, http.MethodPost, server, "/v1/printers/"+w.printer.PrinterID+"/ams", body, token)
 	var he *api.HTTPError
