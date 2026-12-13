@@ -9,9 +9,9 @@ import (
 	"github.com/layerdeck/cli/internal/outbox"
 )
 
-// WatcherSet is the printer watchers the daemon runs for a config: plan
-// 2b's, one per enabled printer, each named "printer/<serial>" with a
-// fingerprint of that printer's settings. Until then the daemon runs none.
+// WatcherSet is the printer watchers the daemon runs for a config
+// (watcher.Set): one per followed printer, each named "printer/<serial>"
+// with a fingerprint of that printer's settings.
 type WatcherSet interface {
 	Workers(cfg config.Config) []Worker
 }

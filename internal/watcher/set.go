@@ -1,0 +1,39 @@
+package watcher
+
+import (
+	"regexp"
+
+	"github.com/layerdeck/cli/internal/config"
+	"github.com/layerdeck/cli/internal/daemon"
+	"github.com/layerdeck/cli/internal/printer/driver"
+)
+
+// serialShape is a serial the bridge follows (Python's SERIAL_SHAPE): it
+// becomes part of the worker's name and of the messages.
+var serialShape = regexp.MustCompile(`^[A-Za-z0-9]{1,40}$`)
+
+// Set is the daemon's WatcherSet: one Watcher for each printer of the
+// config with a printer_id (the account knows it) and a well-formed
+// serial, each named "printer/<serial>". The supervisor keeps a running
+// watcher whose name and fingerprint are unchanged, so a new Watcher made
+// here for it is never run.
+type Set struct {
+	Driver driver.Driver
+	Deps   Deps
+}
+
+var _ daemon.WatcherSet = (*Set)(nil)
+
+// Workers is one watcher per followed printer, in the config's order.
+func (s *Set) Workers(cfg config.Config) []daemon.Worker {
+	seen := map[string]bool{}
+	var out []daemon.Worker
+	for _, p := range cfg.Printers {
+		if p.PrinterID == "" || !serialShape.MatchString(p.Serial) || seen[p.Serial] {
+			continue
+		}
+		seen[p.Serial] = true
+		out = append(out, New(s.Driver, p, s.Deps))
+	}
+	return out
+}

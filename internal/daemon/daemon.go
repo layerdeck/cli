@@ -1,7 +1,7 @@
 // Package daemon is `layerdeck run`: the one background process per
 // computer. It serves the control socket, holds the website's event
 // stream open (the listener), runs the outbox loop, and supervises the
-// printer watchers (plan 2b; none until then). One part failing never
+// printer watchers. One part failing never
 // stops the others. It reads the config every few seconds and on
 // config.reload, and restarts only the parts a change affects. It never
 // writes the config.

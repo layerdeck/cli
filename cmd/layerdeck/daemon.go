@@ -20,17 +20,22 @@ import (
 	"github.com/layerdeck/cli/internal/hint"
 	"github.com/layerdeck/cli/internal/logx"
 	"github.com/layerdeck/cli/internal/netx"
+	"github.com/layerdeck/cli/internal/printer/bambu"
+	"github.com/layerdeck/cli/internal/printer/driver"
 	"github.com/layerdeck/cli/internal/printhook"
 	"github.com/layerdeck/cli/internal/status"
 	"github.com/layerdeck/cli/internal/version"
+	"github.com/layerdeck/cli/internal/watcher"
 )
 
 const runUsage = `usage: layerdeck run
 
 Runs the Layerdeck daemon in the foreground until it is stopped (Ctrl-C,
 or the service manager). It answers the website's Test button, sends saved
-items, and serves the control socket that status, doctor and the slicer
-hook talk to. One runs per computer: a second one stops at once.
+items, follows each printer of the account listed in the config (its jobs,
+their progress, and what its slots hold), and serves the control socket
+that status, doctor and the slicer hook talk to. One runs per computer: a
+second one stops at once.
 `
 
 const statusUsage = `usage: layerdeck status [--json]
@@ -56,6 +61,10 @@ func runDaemonCommand(args []string, stderr io.Writer) int {
 	return runDaemon(ctx, args, stderr)
 }
 
+// printerDriver is the driver the daemon's watchers follow printers with;
+// tests point it at a fake printer.
+var printerDriver = func() driver.Driver { return &bambu.Driver{} }
+
 // runDaemon is layerdeck run until ctx ends.
 func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 	if len(args) > 0 {
@@ -69,12 +78,23 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 	logx.Setup(printhook.LogPath())
 	defer logx.Close()
 	client := api.NewClient("layerdeck/"+version.Version, netx.Dial())
+	store := printhook.OpenStore(client)
 	socket := control.Path()
 	started := false // set once, before Run returns, on Run's goroutine
+	// The watchers start only once d.Run runs, so d is set before they
+	// read the settings or wake the outbox. Settings is the daemon's own:
+	// it gives no token while the server refuses it, as the outbox loop
+	// sees it, and it is safe to call from every watcher at once.
 	var d *daemon.Daemon
+	watchers := &watcher.Set{Driver: printerDriver(), Deps: watcher.Deps{
+		Client: client, Store: store,
+		Settings: func() (string, string) { return d.Settings() },
+		Wake:     func() { d.Poke() },
+		Host:     api.HostLabel(), Instance: watcher.NewInstance(),
+	}}
 	d = daemon.New(daemon.Options{
-		Client: client, Store: printhook.OpenStore(client), Script: printhook.ScriptName,
-		Version: version.Version, Stderr: stderr, Socket: socket, Watchers: daemon.NoWatchers{},
+		Client: client, Store: store, Script: printhook.ScriptName,
+		Version: version.Version, Stderr: stderr, Socket: socket, Watchers: watchers,
 		OnReady: func() {
 			started = true
 			fmt.Fprintf(stderr, "%s %s daemon running (run %s); Ctrl-C to stop\n", printhook.ScriptName, version.Version, d.RunID())
