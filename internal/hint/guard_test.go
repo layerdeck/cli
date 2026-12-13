@@ -17,7 +17,7 @@ import (
 // "run `layerdeck link`", "run: layerdeck ...", a Python file's option, or
 // a python3 command.
 var handSpelledRE = regexp.MustCompile("\\b[Rr]un:? `?(python3 )?layerdeck\\b" +
-	"|`layerdeck (print|link|listen|outbox|ams|service|update|verify|install|init|run|status|config|doctor)\\b" +
+	"|`layerdeck (print|link|listen|outbox|ams|service|update|verify|install|init|run|status|printers|config|doctor)\\b" +
 	"|layerdeck_(print|ams)\\.py --|python3 [^ ]*layerdeck")
 
 // handSpelled lists the string literals of one Go file that spell a
@@ -104,6 +104,7 @@ func TestTheGuardCatchesTheOldMessages(t *testing.T) {
 		"package x\nfunc f() { println(\"the server rejected the token; run `layerdeck link` to relink\") }\n",
 		"package x\nconst m = \"run `layerdeck_print.py --link` to relink\"\n",
 		"package x\nvar m = \"not in this build yet; run python3 layerdeck.pyz ams\"\n",
+		"package x\nvar m = \"see `layerdeck printers --json`\"\n",
 	} {
 		if len(handSpelled([]byte(src), "x.go")) != 1 {
 			t.Errorf("not caught: %q", src)

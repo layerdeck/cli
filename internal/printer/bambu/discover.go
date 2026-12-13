@@ -10,9 +10,9 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/layerdeck/cli/internal/printer/driver"
+	"github.com/layerdeck/cli/internal/termsafe"
 )
 
 // Bambu printers announce themselves with SSDP NOTIFY on UDP 2021, which is
@@ -22,7 +22,6 @@ const (
 	discoveryPort   = "2021"
 	announcementMax = 4096
 	printerNT       = "urn:bambulab-com:device:3dprinter"
-	shownMax        = 64 // the longest name or model kept
 )
 
 // serialShape is a serial the bridge accepts (Python's SERIAL_SHAPE).
@@ -81,10 +80,10 @@ func parseAnnouncement(data []byte) (driver.Found, bool) {
 	}
 	return driver.Found{
 		Serial: serial, Address: addr.String(),
-		Model: printable(headers["devmodel.bambu.com"]), Name: printable(headers["devname.bambu.com"]),
+		Model: termsafe.Text(headers["devmodel.bambu.com"]), Name: termsafe.Text(headers["devname.bambu.com"]),
 		Connection: connections[strings.ToLower(headers["devconnect.bambu.com"])],
 		Bound:      bindings[strings.ToLower(headers["devbind.bambu.com"])],
-		Firmware:   printable(headers["devversion.bambu.com"]),
+		Firmware:   termsafe.Text(headers["devversion.bambu.com"]),
 	}, true
 }
 
@@ -98,23 +97,6 @@ var (
 	connections = map[string]string{"lan": "lan", "cloud": "cloud"}
 	bindings    = map[string]string{"occupied": "yes", "free": "no"}
 )
-
-// printable drops the control characters a terminal would act on and the
-// format characters that change how text reads (a right-to-left override,
-// a zero-width space), and shortens what is left: the model and the name
-// come from the network.
-func printable(s string) string {
-	s = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
-			return -1
-		}
-		return r
-	}, s)
-	if r := []rune(s); len(r) > shownMax {
-		s = string(r[:shownMax])
-	}
-	return s
-}
 
 // listener hears announcements on one UDP port.
 type listener struct{ pc net.PacketConn }

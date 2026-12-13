@@ -17,6 +17,7 @@ import (
 
 	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/printer/driver"
+	"github.com/layerdeck/cli/internal/termsafe"
 )
 
 const usage = `usage: layerdeck printers [--seconds N] [--json]
@@ -62,7 +63,7 @@ type Printer struct {
 	// AccessCode is "set" or "not set", never the code.
 	AccessCode string `json:"access_code"`
 
-	caFile bool
+	caFile, codeFile bool
 }
 
 type options struct {
@@ -133,6 +134,9 @@ func Command(ctx context.Context, args []string, discover Discover, stdout, stde
 func Run(ctx context.Context, cfg config.Config, wait time.Duration, asJSON bool, discover Discover, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stderr, "listening for printer announcements for %d s…\n", int(wait.Seconds()))
 	found, listenErr := discover(ctx, wait)
+	for _, serial := range Duplicates(cfg.Printers) {
+		fmt.Fprintf(stderr, "layerdeck printers: %s is listed twice in the config; showing the first\n", serial)
+	}
 	rows := Merge(cfg.Printers, found)
 	if asJSON {
 		if err := writeJSON(stdout, rows); err != nil {
@@ -140,7 +144,7 @@ func Run(ctx context.Context, cfg config.Config, wait time.Duration, asJSON bool
 			return 1
 		}
 	} else {
-		writeText(stdout, rows)
+		writeText(stdout, rows, listenErr == nil)
 	}
 	switch {
 	case listenErr != nil:
@@ -158,41 +162,70 @@ const nothingHeard = `No printer announced itself. Likely causes:
 The printer's own screen also shows whether it is in LAN-only mode (Settings, Network).
 `
 
+// key is a serial as Merge compares it: shown as termsafe.Text shows it,
+// without regard to case. "" for no serial.
+func key(serial string) string { return strings.ToUpper(termsafe.Text(serial)) }
+
+// Duplicates is each configured serial that an earlier entry already has
+// (compared as Merge compares them), as shown.
+func Duplicates(configured []config.Printer) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, c := range configured {
+		k := key(c.Serial)
+		if k != "" && seen[k] {
+			out = append(out, termsafe.Text(c.Serial))
+		}
+		seen[k] = true
+	}
+	return out
+}
+
 // Merge joins the configured printers and the heard ones by serial,
-// compared without regard to case, sorted by serial.
+// compared without regard to case, sorted by serial. A serial listed twice
+// in the config is shown once, from its first entry; each configured
+// printer without a serial is a row of its own. Text from the config passes
+// through termsafe.Text as the announced text does. Address is the
+// config's address for a configured printer, even when empty, and the
+// announced one only for a printer the config does not have.
 func Merge(configured []config.Printer, found []driver.Found) []Printer {
 	byKey := map[string]*Printer{}
 	var keys []string
-	row := func(serial string) *Printer {
-		key := strings.ToUpper(serial)
-		if p, ok := byKey[key]; ok {
+	row := func(k, serial string) *Printer {
+		if p, ok := byKey[k]; ok {
 			return p
 		}
 		p := &Printer{Serial: serial}
-		byKey[key] = p
-		keys = append(keys, key)
+		byKey[k] = p
+		keys = append(keys, k)
 		return p
 	}
-	for _, c := range configured {
-		p := row(c.Serial)
+	for i, c := range configured {
+		k := key(c.Serial)
+		if k == "" {
+			// Sorted first, in config order; never merged.
+			k = fmt.Sprintf("\x00%06d", i)
+		}
+		p := row(k, termsafe.Text(c.Serial))
 		if p.InConfig {
 			continue // a serial listed twice: the first entry is the one shown
 		}
 		p.InConfig = true
-		p.Name, p.Address = c.Name, c.IP
+		p.Name, p.Address = termsafe.Text(c.Name), termsafe.Text(c.IP)
 		p.CertPinned = c.CertSHA256 != ""
 		p.caFile = c.CAFile != ""
+		p.codeFile = c.AccessCode == "" && c.AccessCodeFile != ""
 		p.AccessCode = "not set"
 		if c.AccessCode != "" || c.AccessCodeFile != "" {
 			p.AccessCode = "set"
 		}
 	}
 	for _, f := range found {
-		p := row(f.Serial)
+		p := row(key(f.Serial), termsafe.Text(f.Serial))
 		p.Heard = true
-		p.AnnouncedAddress = f.Address
-		if p.Address == "" {
-			p.Address = f.Address
+		p.AnnouncedAddress = termsafe.Text(f.Address)
+		if !p.InConfig {
+			p.Address = p.AnnouncedAddress
 		}
 		if p.Name == "" {
 			p.Name = f.Name
@@ -232,9 +265,15 @@ func said(p Printer, value string) string {
 	return value
 }
 
-func writeText(w io.Writer, rows []Printer) {
-	if len(rows) == 0 {
+// writeText writes one block per printer; listened is false when the
+// listener did not start.
+func writeText(w io.Writer, rows []Printer, listened bool) {
+	switch {
+	case len(rows) == 0 && listened:
 		fmt.Fprintln(w, "No printers: none in the config, none heard.")
+		return
+	case len(rows) == 0:
+		fmt.Fprintln(w, "No printers in the config, and none could be heard: the listener did not start.")
 		return
 	}
 	for i, p := range rows {
@@ -273,7 +312,11 @@ func writeText(w io.Writer, rows []Printer) {
 				cert = "not pinned (a CA file checks it)"
 			}
 			line("certificate", cert)
-			line("access code", p.AccessCode)
+			code := p.AccessCode
+			if p.codeFile {
+				code = "set (in a file, not checked)"
+			}
+			line("access code", code)
 		}
 	}
 }
@@ -282,8 +325,10 @@ func writeText(w io.Writer, rows []Printer) {
 // differs.
 func address(p Printer) string {
 	switch {
-	case !p.InConfig || p.Address == "" && p.AnnouncedAddress != "":
+	case !p.InConfig:
 		return p.AnnouncedAddress + " (announced)"
+	case p.Address == "" && p.AnnouncedAddress != "":
+		return p.AnnouncedAddress + " (announced; none in the config)"
 	case p.Address == "":
 		return "none in the config"
 	case p.AnnouncedAddress != "" && p.AnnouncedAddress != p.Address:

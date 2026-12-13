@@ -136,7 +136,7 @@ SN3 (in the config, NOT HEARD)
   Bambu account:  not heard
   firmware:       not heard
   certificate:    not pinned (a CA file checks it)
-  access code:    set
+  access code:    set (in a file, not checked)
 `
 	if out != want {
 		t.Errorf("stdout:\n%s\nwant:\n%s", out, want)
@@ -267,6 +267,12 @@ func TestAListenerThatCannotStartStillListsTheConfig(t *testing.T) {
 		if code != 1 || !strings.Contains(out, "sn1") || !strings.Contains(out, "SN3") {
 			t.Errorf("%q: exit %d, stdout %q", args, code, out)
 		}
+		if len(args) > 0 {
+			var rows []Printer
+			if err := json.Unmarshal([]byte(out), &rows); err != nil || len(rows) != 3 {
+				t.Errorf("--json: stdout is not only the array (%v): %q", err, out)
+			}
+		}
 		if !strings.Contains(errOut, failed.Error()) || strings.Contains(errOut, "No printer announced") {
 			t.Errorf("%q: stderr %q", args, errOut)
 		}
@@ -305,5 +311,96 @@ func TestNoSecretIsEverPrinted(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// With nothing configured and no listener, "none heard" would be wrong:
+// nothing could be heard.
+func TestNoListenerAndNoConfigSaysNothingCouldBeHeard(t *testing.T) {
+	useConfig(t, nil)
+	code, out, _ := command(t, fake(nil, errors.New("no listener"), nil))
+	if code != 1 || out != "No printers in the config, and none could be heard: the listener did not start.\n" {
+		t.Errorf("exit %d, stdout %q", code, out)
+	}
+}
+
+// The config is typed by a person but may be pasted from anywhere: its
+// text reaches the terminal as the network's does, without controls.
+func TestConfigTextCannotCarryTerminalControls(t *testing.T) {
+	useConfig(t, []config.Printer{{Serial: "SN\u202e9", Name: "x\x1b]0;pwned\x07y\u202egnp", IP: "192.168.1.5\x1b[2J"}})
+	for _, args := range [][]string{nil, {"--json"}} {
+		_, out, errOut := command(t, fake(testFound, nil, nil), args...)
+		text := out + errOut
+		if len(args) > 0 {
+			var rows []Printer
+			if err := json.Unmarshal([]byte(out), &rows); err != nil {
+				t.Fatal(err)
+			}
+			raw, _ := json.Marshal(rows)
+			text = string(raw)
+		}
+		for _, bad := range []string{"\x1b", "\x07", "\u202e"} {
+			if strings.Contains(text, bad) {
+				t.Errorf("%q: output carries %q: %q", args, bad, text)
+			}
+		}
+		for _, want := range []string{"SN9", "x]0;pwnedygnp", "192.168.1.5[2J"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%q: output lacks %q: %q", args, want, text)
+			}
+		}
+	}
+}
+
+// A configured printer without an address shows the announced one as
+// announced, never as the config's.
+func TestTheAnnouncedAddressIsNeverTheConfigs(t *testing.T) {
+	useConfig(t, []config.Printer{{Serial: "SN1", AccessCode: accessCode}})
+	heard := []driver.Found{{Serial: "SN1", Address: "192.168.1.9"}}
+	_, out, _ := command(t, fake(heard, nil, nil))
+	if !strings.Contains(out, "address:        192.168.1.9 (announced; none in the config)\n") {
+		t.Errorf("stdout %q", out)
+	}
+	_, out, _ = command(t, fake(heard, nil, nil), "--json")
+	var rows []map[string]any
+	if err := json.Unmarshal([]byte(out), &rows); err != nil || len(rows) != 1 {
+		t.Fatalf("%v: %q", err, out)
+	}
+	if rows[0]["address"] != "" || rows[0]["announced_address"] != "192.168.1.9" || rows[0]["in_config"] != true {
+		t.Errorf("row %v", rows[0])
+	}
+}
+
+// A serial listed twice shows the first entry and says so; printers with
+// no serial are each shown, never merged into one.
+func TestDuplicateAndEmptySerials(t *testing.T) {
+	useConfig(t, []config.Printer{
+		{Serial: "SN1", Name: "first"}, {Serial: "sn1", Name: "second"},
+		{Name: "no serial one", IP: "192.168.1.20"}, {Name: "no serial two", IP: "192.168.1.21"},
+	})
+	code, out, errOut := command(t, fake(nil, nil, nil))
+	if code != 0 || !strings.Contains(errOut, "sn1 is listed twice in the config; showing the first") {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+	for _, want := range []string{"name:           first", "no serial one", "no serial two"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("stdout lacks %q: %q", want, out)
+		}
+	}
+	if strings.Contains(out, "second") || strings.Count(out, "(no serial)") != 2 {
+		t.Errorf("stdout %q", out)
+	}
+}
+
+// An access code in a file is not read, so the text does not claim it works.
+func TestAnAccessCodeFileIsSaidToBeUnchecked(t *testing.T) {
+	useConfig(t, testPrinters)
+	_, out, _ := command(t, fake(testFound, nil, nil))
+	if !strings.Contains(out, "access code:    set (in a file, not checked)\n") || !strings.Contains(out, "access code:    set\n") {
+		t.Errorf("stdout %q", out)
+	}
+	_, out, _ = command(t, fake(testFound, nil, nil), "--json")
+	if strings.Contains(out, "in a file") {
+		t.Errorf("--json: %q", out)
 	}
 }
