@@ -143,7 +143,7 @@ func TestSystemdInstallWithoutAUserSessionRefusesAndSaysHowToRunByHand(t *testin
 	f := newFixture(t)
 	f.run.On("systemctl --user show-environment", servicetest.Result{Code: 1, Stderr: "Failed to connect to bus: No medium found"})
 	err := f.manager("linux").Install(context.Background(), service.InstallOptions{})
-	if err == nil || !strings.Contains(err.Error(), "no systemd user session") || !strings.Contains(err.Error(), "my apps/layerdeck' run") {
+	if err == nil || !strings.Contains(err.Error(), "no systemd user session") || !strings.Contains(err.Error(), "keep it running: "+hint.Command("run")) {
 		t.Fatalf("err %v", err)
 	}
 	if _, err := os.Lstat(userUnit(f)); err == nil {
