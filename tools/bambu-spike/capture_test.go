@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/layerdeck/bambu-mqtt/bambutest"
+	ldbambu "github.com/layerdeck/cli/internal/printer/bambu"
 )
 
 const loadDelta = `{"print":{"command":"push_status","ams":{"tray_now":"2"}}}`
@@ -26,7 +27,7 @@ func TestCaptureSortsMessagesAsPythonDoes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if doc.Format != captureFormat || doc.Version != 1 || doc.Seconds != 0.5 {
+	if doc.Format != ldbambu.CaptureFormat || doc.Version != 1 || doc.Seconds != 0.5 {
 		t.Fatalf("header = %+v", doc)
 	}
 	if doc.Pushall == nil || doc.GetVersion == nil {
@@ -65,7 +66,7 @@ func TestTheCaptureFileIsRedactedLikePythons(t *testing.T) {
 	if err := json.Unmarshal(body, &doc); err != nil {
 		t.Fatal(err)
 	}
-	if doc.Format != "layerdeck-ams-capture" || !reflect.DeepEqual(doc.Redacted, redactedList) {
+	if doc.Format != "layerdeck-ams-capture" || !reflect.DeepEqual(doc.Redacted, ldbambu.Redacted) {
 		t.Fatalf("capture header = %+v", doc)
 	}
 }
@@ -108,7 +109,7 @@ func TestACaptureInterruptedAfterItsRecordingWritesNothing(t *testing.T) {
 	prev := recordCapture
 	recordCapture = func(context.Context, target, time.Duration, time.Duration) (captureDoc, error) {
 		cancel()
-		return captureDoc{Format: captureFormat, Version: 1, Deltas: []delta{}}, nil
+		return captureDoc{Format: ldbambu.CaptureFormat, Version: 1, Deltas: []ldbambu.CaptureDelta{}}, nil
 	}
 	t.Cleanup(func() { recordCapture = prev })
 	t.Setenv("LAYERDECK_ACCESS_CODE", "12345678")

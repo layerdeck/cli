@@ -52,7 +52,7 @@ FTPS file checks need a file on the printer's storage. If the spike finds none, 
 build/bambu-spike capture --serial 01P00A000000000 --seconds 600 --out loads.json   # --host 192.168.1.50 if it is not found
 ```
 
-It finds the printer the same way as the spike (`--host`, `--no-discover` and `--discover-seconds` work alike). Start it, then load or swap a spool from the printer's screen. Stopping early (Ctrl-C) discards the recording: the file is written only when the time is up. If the connection to the printer drops, the capture stops with an error and writes nothing. The file is in the Python bridge's capture format, so `layerdeck.pyz ams --replay-loads loads.json` reads it.
+It finds the printer the same way as the spike (`--host`, `--no-discover` and `--discover-seconds` work alike). Start it, then load or swap a spool from the printer's screen. Stopping early (Ctrl-C) discards the recording: the file is written only when the time is up. If the connection to the printer drops, the capture stops with an error and writes nothing. The file is in the Python bridge's capture format, written by the same code as `layerdeck ams --capture`, so `layerdeck ams --replay-loads loads.json` reads it.
 
 | Exit | Meaning |
 | --- | --- |

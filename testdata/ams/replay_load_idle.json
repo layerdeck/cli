@@ -1,0 +1,173 @@
+{
+ "deltas": [
+  {
+   "message": {
+    "print": {
+     "ams_status": 258,
+     "command": "push_status",
+     "stg_cur": 24
+    }
+   },
+   "t": 5.25
+  },
+  {
+   "message": {
+    "print": {
+     "ams": {
+      "tray_now": "255"
+     },
+     "ams_status": 261,
+     "command": "push_status"
+    }
+   },
+   "t": 10.25
+  },
+  {
+   "message": {
+    "print": {
+     "ams": {
+      "tray_now": "1"
+     },
+     "ams_status": 263,
+     "command": "push_status"
+    }
+   },
+   "t": 15.25
+  },
+  {
+   "message": {
+    "print": {
+     "ams_status": 768,
+     "command": "push_status",
+     "stg_cur": 255
+    }
+   },
+   "t": 20.25
+  },
+  {
+   "message": {
+    "print": {
+     "command": "push_status"
+    }
+   },
+   "t": 25.25
+  },
+  {
+   "message": {
+    "print": {
+     "command": "push_status"
+    }
+   },
+   "t": 30.25
+  },
+  {
+   "message": {
+    "print": {
+     "command": "push_status"
+    }
+   },
+   "t": 35.25
+  },
+  {
+   "message": {
+    "print": {
+     "command": "push_status"
+    }
+   },
+   "t": 40.25
+  }
+ ],
+ "format": "layerdeck-ams-capture",
+ "get_version": null,
+ "pushall": {
+  "info": {
+   "command": "get_version",
+   "module": [
+    {
+     "name": "ota",
+     "sw_ver": "01.01.00.00"
+    },
+    {
+     "name": "n3f/0",
+     "sn": "19F06A000000000",
+     "sw_ver": "00.00.07.73"
+    },
+    {
+     "name": "n3s/128",
+     "sn": "19F07B000000000",
+     "sw_ver": "00.00.02.10"
+    }
+   ]
+  },
+  "print": {
+   "ams": {
+    "ams": [
+     {
+      "humidity": "4",
+      "id": "0",
+      "temp": "26.1",
+      "tray": [
+       {
+        "id": "0",
+        "remain": 83,
+        "tag_uid": "1A2B3C4D5E6F7081",
+        "tray_color": "000000FF",
+        "tray_info_idx": "GFA00",
+        "tray_sub_brands": "PLA Basic",
+        "tray_type": "PLA",
+        "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+       },
+       {
+        "id": "1",
+        "remain": -1,
+        "tag_uid": "0000000000000000",
+        "tray_color": "00AE42FF",
+        "tray_info_idx": "GFG99",
+        "tray_sub_brands": "",
+        "tray_type": "PETG",
+        "tray_uuid": "00000000000000000000000000000000"
+       },
+       {
+        "id": "2"
+       },
+       {
+        "id": "3",
+        "tray_color": "00000000",
+        "tray_info_idx": "",
+        "tray_type": ""
+       }
+      ]
+     },
+     {
+      "id": "128",
+      "tray": [
+       {
+        "id": "0",
+        "remain": 40,
+        "tag_uid": "8877665544332211",
+        "tray_color": "333333FF",
+        "tray_info_idx": "GFN03",
+        "tray_sub_brands": "PAHT-CF",
+        "tray_type": "PA-CF",
+        "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+       }
+      ]
+     }
+    ],
+    "tray_exist_bits": "b",
+    "tray_now": "255"
+   },
+   "ams_status": 0,
+   "command": "push_status",
+   "gcode_state": "IDLE",
+   "stg_cur": 255,
+   "vt_tray": {
+    "id": "254",
+    "tray_color": "FFFFFFFF",
+    "tray_type": "TPU"
+   }
+  }
+ },
+ "seconds": 60,
+ "version": 1
+}

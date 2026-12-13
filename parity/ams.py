@@ -7,6 +7,13 @@ into an AmsState, the slots the server answered, and --push-k. For each,
 testdata/golden/ams/push.json records what pushes_for writes, as [slot,
 command] pairs. testdata/golden/ams/refusals.json records what
 report_refusals says for each reply of REPLIES ("" for nothing).
+
+testdata/golden/ams/redact.json is redact() of testdata/ams/redact_in.json,
+a hand-made capture, with REDACT's serial, address and access code.
+testdata/ams/replay_<case>.json are captures made from the load cases of
+testdata/bridge (the first report is the full one, each next one a change
+STEP seconds and a quarter later); testdata/golden/ams/replay_<case>.json
+is what replay_loads finds in each.
 """
 
 import contextlib
@@ -86,6 +93,25 @@ REPLIES = [
 ]
 
 
+REDACT = {"serial": "01P00A391800123", "ips": ["192.168.1.50"], "access_code": "28461937"}
+
+REPLAYS = ["load_idle", "load_swap", "load_job_claims", "load_unload_load", "load_external_and_ht",
+           "load_mid_change", "load_snow", "load_repeated", "load_without_stage"]  # fmt: skip
+
+
+def capture_of(case):
+    data = json.loads((ROOT / "testdata" / "bridge" / f"{case}.json").read_text())
+    reports, step = data["reports"], data["step_seconds"]
+    return {
+        "format": ams.CAPTURE_FORMAT,
+        "version": 1,
+        "seconds": 60,
+        "pushall": reports[0],
+        "get_version": None,
+        "deltas": [{"t": step * n + 0.25, "message": msg} for n, msg in enumerate(reports[1:], 1)],
+    }
+
+
 def pushes(reports, slots, push_k):
     st = ams.AmsState()
     for msg in reports:
@@ -112,6 +138,14 @@ def main():
     golden = ROOT / "testdata" / "golden" / "ams"
     write(golden / "push.json", [{"name": n, "pushes": pushes(r, s, k)} for n, r, s, k in PUSH])
     write(golden / "refusals.json", [refusal(m) for m in REPLIES])
+    raw = json.loads((ROOT / "testdata" / "ams" / "redact_in.json").read_text())
+    write(golden / "redact.json", {"case": REDACT, "redacted": ams.redact(raw, **REDACT)})
+    for old in (ROOT / "testdata" / "ams").glob("replay_*.json"):
+        old.unlink()
+    for case in REPLAYS:
+        capture = capture_of(case)
+        write(ROOT / "testdata" / "ams" / f"replay_{case}.json", capture)
+        write(golden / f"replay_{case}.json", ams.replay_loads(copy.deepcopy(capture)))
 
 
 if __name__ == "__main__":

@@ -1,52 +1,32 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"math"
 	"sync"
 	"time"
 
 	"github.com/layerdeck/bambu-mqtt/mqtt"
 
+	ldbambu "github.com/layerdeck/cli/internal/printer/bambu"
 	"github.com/layerdeck/cli/internal/version"
 )
 
-// Python's capture (layerdeck_ams.py 1.6.12: CAPTURE_FORMAT,
-// CAPTURE_SECONDS, MAX_CAPTURE_SECONDS, CONNECT_TIMEOUT and record()).
+// Python's capture (layerdeck_ams.py 1.6.12: CAPTURE_SECONDS,
+// MAX_CAPTURE_SECONDS, CONNECT_TIMEOUT and record()). The format, the
+// sorting and the redaction are layerdeck ams --capture's
+// (internal/printer/bambu).
 const (
-	captureFormat         = "layerdeck-ams-capture"
 	defaultCaptureSeconds = 60
 	maxCaptureSeconds     = 1800
 	connectWait           = 20 * time.Second
 )
 
-type delta struct {
-	T       float64         `json:"t"`
-	Message json.RawMessage `json:"message"`
-}
-
-type captureDoc struct {
-	Format        string          `json:"format"`
-	Version       int             `json:"version"`
-	ScriptVersion string          `json:"script_version"`
-	CapturedAt    string          `json:"captured_at"`
-	Seconds       float64         `json:"seconds"`
-	Pushall       json.RawMessage `json:"pushall"`
-	GetVersion    json.RawMessage `json:"get_version"`
-	Deltas        []delta         `json:"deltas"`
-}
-
-type timed struct {
-	at      time.Duration
-	payload []byte
-	msg     map[string]any
-}
+type captureDoc = ldbambu.Capture
 
 // record connects as a sync does and keeps every message: it waits for the
 // full report (up to wait), then for seconds more. The first get_version
@@ -55,7 +35,7 @@ type timed struct {
 func record(ctx context.Context, t target, seconds, wait time.Duration) (captureDoc, error) {
 	var (
 		mu   sync.Mutex
-		msgs []timed
+		msgs []ldbambu.TimedReport
 		full bool
 	)
 	var started time.Time // set under mu once the topic is subscribed, as Python starts its clock after connecting
@@ -92,7 +72,7 @@ func record(ctx context.Context, t target, seconds, wait time.Duration) (capture
 			if !started.IsZero() { // a report that beats the ready signal counts as time 0
 				at = time.Since(started)
 			}
-			msgs = append(msgs, timed{at, append([]byte(nil), p...), msg})
+			msgs = append(msgs, ldbambu.TimedReport{After: at, Raw: append([]byte(nil), p...), Msg: msg})
 			if isFullReport(msg) {
 				full = true
 			}
@@ -159,24 +139,7 @@ func record(ctx context.Context, t target, seconds, wait time.Duration) (capture
 
 	mu.Lock()
 	defer mu.Unlock()
-	doc := captureDoc{
-		Format: captureFormat, Version: 1,
-		ScriptVersion: "bambu-spike " + version.Version,
-		CapturedAt:    time.Now().UTC().Format("2006-01-02T15:04:05Z"),
-		Seconds:       seconds.Seconds(),
-		Deltas:        []delta{},
-	}
-	for _, m := range msgs {
-		switch {
-		case doc.GetVersion == nil && isVersionReply(m.msg):
-			doc.GetVersion = m.payload
-		case doc.Pushall == nil && isFullReport(m.msg):
-			doc.Pushall = m.payload
-		default:
-			doc.Deltas = append(doc.Deltas, delta{T: math.Round(m.at.Seconds()*1000) / 1000, Message: m.payload})
-		}
-	}
-	return doc, nil
+	return ldbambu.NewCapture("bambu-spike "+version.Version, seconds, time.Now(), msgs), nil
 }
 
 // recordCapture is record; a test replaces it to place a Ctrl-C exactly.
@@ -217,18 +180,7 @@ func runCapture(ctx context.Context, args []string, _, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "bambu-spike capture: %v\n", err)
 		return 1
 	}
-	raw, err := json.Marshal(doc)
-	if err == nil {
-		raw, err = redactDocument(raw, t.Serial, []string{t.Host}, t.AccessCode)
-	}
-	var pretty bytes.Buffer
-	if err == nil {
-		err = json.Indent(&pretty, raw, "", "  ")
-	}
-	if err == nil {
-		pretty.WriteByte('\n')
-		err = writePrivate(*out, pretty.Bytes())
-	}
+	err = ldbambu.WriteCapture(*out, doc, ldbambu.Redaction{Serial: t.Serial, IPs: []string{t.Host}, AccessCode: t.AccessCode})
 	if err != nil {
 		fmt.Fprintf(stderr, "bambu-spike capture: %v\n", err)
 		return 1

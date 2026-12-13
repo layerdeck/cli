@@ -1,0 +1,17 @@
+[
+ {
+  "ams_unit": 0,
+  "extruder": 0,
+  "load_key": "1@2833333",
+  "occurred_at": "2023-11-14T22:13:35Z",
+  "slot": 1,
+  "tray": {
+   "colour_hex": "00AE42FF",
+   "filament_id": "GFG99",
+   "material": "PETG",
+   "name": "",
+   "tag_uid": "0000000000000000",
+   "tray_uuid": "00000000000000000000000000000000"
+  }
+ }
+]

@@ -126,6 +126,10 @@ func (c *Conn) report(payload []byte) {
 // Messages gives every report, in the order the printer sent them.
 func (c *Conn) Messages() <-chan Message { return c.msgs }
 
+// ReportWait is how long a full report may take to come: the connect
+// timeout.
+func (c *Conn) ReportWait() time.Duration { return c.wait }
+
 // Lost gives the connection's end, once.
 func (c *Conn) Lost() <-chan error { return c.lost }
 

@@ -1,0 +1,32 @@
+[
+ {
+  "ams_unit": 0,
+  "extruder": 0,
+  "load_key": "0@2833333",
+  "occurred_at": "2023-11-14T22:13:35Z",
+  "slot": 0,
+  "tray": {
+   "colour_hex": "000000FF",
+   "filament_id": "GFA00",
+   "material": "PLA",
+   "name": "PLA Basic",
+   "tag_uid": "1A2B3C4D5E6F7081",
+   "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+  }
+ },
+ {
+  "ams_unit": 0,
+  "extruder": 0,
+  "load_key": "1@2833333",
+  "occurred_at": "2023-11-14T22:14:10Z",
+  "slot": 1,
+  "tray": {
+   "colour_hex": "00AE42FF",
+   "filament_id": "GFG99",
+   "material": "PETG",
+   "name": "",
+   "tag_uid": "0000000000000000",
+   "tray_uuid": "00000000000000000000000000000000"
+  }
+ }
+]

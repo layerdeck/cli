@@ -1,0 +1,31 @@
+[
+ {
+  "extruder": 0,
+  "load_key": "254@2833333",
+  "occurred_at": "2023-11-14T22:13:35Z",
+  "slot": 254,
+  "tray": {
+   "colour_hex": "FFFFFFFF",
+   "filament_id": "",
+   "material": "TPU",
+   "name": "",
+   "tag_uid": "",
+   "tray_uuid": ""
+  }
+ },
+ {
+  "ams_unit": 128,
+  "extruder": 0,
+  "load_key": "16@2833333",
+  "occurred_at": "2023-11-14T22:14:30Z",
+  "slot": 16,
+  "tray": {
+   "colour_hex": "333333FF",
+   "filament_id": "GFN03",
+   "material": "PA-CF",
+   "name": "PAHT-CF",
+   "tag_uid": "8877665544332211",
+   "tray_uuid": "0F1E2D3C4B5A69788796A5B4C3D2E1F0"
+  }
+ }
+]

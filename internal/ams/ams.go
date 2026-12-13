@@ -41,6 +41,9 @@ this command uses a printer, a running daemon steps aside.
     layerdeck ams --push               # also set each tray to its spool's filament
     layerdeck ams --dry-run            # print what would be sent, send nothing
     layerdeck ams --from-file r.json --serial SN   # a saved report instead
+    layerdeck ams --serial SN --capture r.json     # record a redacted report to share
+    layerdeck ams --serial SN --capture r.json --capture-seconds 300   # ... while you load a spool
+    layerdeck ams --replay-loads r.json            # the filament loads a capture holds
 
 Options:
   --serial SN          the printer's serial; selects one printer
@@ -55,6 +58,9 @@ Options:
   --push-k             experimental: also set your tuned pressure advance (implies --push)
   --from-file FILE     read a saved full report or a capture instead of the printer (needs --serial)
   --dry-run            print what would be sent, send nothing
+  --capture FILE       record the printer's full report and 60 s of changes to FILE, redacted, to share
+  --capture-seconds N  with --capture: record N seconds of changes (up to 1800), e.g. while you load a spool
+  --replay-loads FILE  list the filament loads the daemon would report from a --capture file; sends nothing
   -v, --verbose        say what the server did with every slot
 `
 
@@ -96,9 +102,11 @@ type Env struct {
 type options struct {
 	serial, printerIP, printerID, amsModel string
 	caFile, trustNewCert                   string
-	fromFile                               string
-	repin, ask, push, pushK, dryRun        bool
-	verbose                                bool
+	fromFile, capture, replayLoads         string
+	// captureSeconds is --capture-seconds, -1 when not given.
+	captureSeconds                  int
+	repin, ask, push, pushK, dryRun bool
+	verbose                         bool
 }
 
 // usageError is a wrong use of the options: exit 2.
@@ -145,6 +153,9 @@ func parse(args []string) (options, error) {
 	fs.BoolVar(&o.push, "push", false, "")
 	fs.BoolVar(&o.pushK, "push-k", false, "")
 	fs.StringVar(&o.fromFile, "from-file", "", "")
+	fs.StringVar(&o.capture, "capture", "", "")
+	fs.IntVar(&o.captureSeconds, "capture-seconds", -1, "")
+	fs.StringVar(&o.replayLoads, "replay-loads", "", "")
 	fs.BoolVar(&o.dryRun, "dry-run", false, "")
 	fs.BoolVar(&o.verbose, "v", false, "")
 	fs.BoolVar(&o.verbose, "verbose", false, "")
@@ -200,12 +211,19 @@ type runner struct {
 func (r *runner) say(format string, args ...any) { fmt.Fprintf(r.env.Stderr, format+"\n", args...) }
 
 func (r *runner) run(ctx context.Context) int {
+	o := r.o
+	if o.replayLoads != "" {
+		return r.replayLoads()
+	}
+	if o.captureSeconds != -1 && (o.capture == "" || o.captureSeconds < 1 || o.captureSeconds > maxCaptureSeconds) {
+		r.say("layerdeck ams: --capture-seconds goes with --capture and is 1 to %d", maxCaptureSeconds)
+		return 2
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		r.say("layerdeck ams: %v; fix the config, then run: %s", err, hint.Command("ams"))
 		return 1
 	}
-	o := r.o
 	if o.serial != "" && (o.printerIP != "" || o.printerID != "" || o.amsModel != "") {
 		if o.printerID != "" {
 			id, ok := normalUUID(o.printerID)
@@ -233,6 +251,10 @@ func (r *runner) run(ctx context.Context) int {
 		return 2
 	}
 	selected, entries := r.selected(cfg)
+	if o.capture != "" && (len(selected) != 1 || o.fromFile != "") {
+		r.say("layerdeck ams: --capture records one printer: pass --serial, without --from-file")
+		return 2
+	}
 	for _, serial := range selected {
 		if why := r.notConfigured(serial, entries[serial]); why != "" {
 			r.say("layerdeck ams: %s", why)
@@ -284,7 +306,7 @@ func (r *runner) selected(cfg config.Config) ([]string, map[string]config.Printe
 // to add it; "" when nothing.
 func (r *runner) notConfigured(serial string, p config.Printer) string {
 	var missing, words []string
-	if p.PrinterID == "" {
+	if p.PrinterID == "" && r.o.capture == "" { // a capture sends nothing to the server
 		missing = append(missing, "its id on Layerdeck")
 		words = append(words, "--printer-id", "UUID")
 	}
@@ -337,6 +359,15 @@ func (r *runner) saveEntry(ctx context.Context, o options) error {
 func (r *runner) one(ctx context.Context, p config.Printer) error {
 	if r.o.fromFile != "" {
 		return r.fromFile(ctx, p)
+	}
+	if r.o.capture != "" {
+		seconds := captureSeconds
+		if r.o.captureSeconds > 0 {
+			seconds = r.o.captureSeconds
+		}
+		release := r.pause(ctx, p.Serial, time.Duration(seconds+30)*time.Second)
+		defer release()
+		return r.capture(ctx, p, time.Duration(seconds)*time.Second)
 	}
 	release := r.pause(ctx, p.Serial, pauseLease)
 	defer release()

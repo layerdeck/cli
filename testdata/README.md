@@ -31,5 +31,8 @@ frozen bridge's own test shapes, with every member stored and a fixed date,
 so the same bytes come out each time. Their goldens are in `golden/preview`.
 
 `ams/*.json` are written by `parity/ams.py` too: the tray writes of
-`layerdeck ams --push` (cases built on `bridge/ams2pro_pushall.json`) and the
-printer replies that refuse one. Their goldens are in `golden/ams`.
+`layerdeck ams --push` (cases built on `bridge/ams2pro_pushall.json`), the
+printer replies that refuse one, and captures made from the load cases of
+`bridge/` for `--replay-loads`. `ams/redact_in.json` is a hand-made capture
+for the redaction (it was the bambu spike's). Their goldens are in
+`golden/ams`.

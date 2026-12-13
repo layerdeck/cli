@@ -13,6 +13,8 @@ import (
 
 	bambu "github.com/layerdeck/bambu-mqtt"
 	"github.com/layerdeck/bambu-mqtt/mqtt"
+
+	ldbambu "github.com/layerdeck/cli/internal/printer/bambu"
 )
 
 // getVersion is what Python's ask_full_state sends first (sequence ids
@@ -230,49 +232,12 @@ func isStatus(msg map[string]any) bool {
 	return ok
 }
 
-func isVersionReply(msg map[string]any) bool {
-	inf, _ := msg["info"].(map[string]any)
-	return inf["command"] == "get_version"
-}
-
-// isFullReport is Python's is_full_report and AmsState._is_full: presence
-// bits, and every unit listing its trays with their filament fields (or
-// bare, when empty). A delta carries only the keys that changed.
-func isFullReport(msg map[string]any) bool {
-	ams, _ := printSection(msg)["ams"].(map[string]any)
-	units, ok := ams["ams"].([]any)
-	if !ok || len(units) == 0 {
-		return false
-	}
-	if _, ok := ams["tray_exist_bits"]; !ok {
-		return false
-	}
-	for _, u := range units {
-		unit, ok := u.(map[string]any)
-		if !ok {
-			return false
-		}
-		trays, ok := unit["tray"].([]any)
-		if !ok || len(trays) == 0 {
-			return false
-		}
-		for _, tr := range trays {
-			tray, ok := tr.(map[string]any)
-			if !ok {
-				return false
-			}
-			if _, typed := tray["tray_type"]; typed {
-				continue
-			}
-			for k := range tray {
-				if k != "id" && k != "state" {
-					return false
-				}
-			}
-		}
-	}
-	return true
-}
+// isVersionReply and isFullReport are the capture's own (Python's
+// is_full_report and AmsState._is_full).
+var (
+	isVersionReply = ldbambu.IsVersionReply
+	isFullReport   = ldbambu.IsFullReport
+)
 
 func fieldsDetail(status map[string]any) string {
 	pr := printSection(status)
