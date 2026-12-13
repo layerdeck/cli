@@ -29,7 +29,11 @@ every AMS slot holds, each filament load from the printer's screen
 outside a print, and the printer's firmware version), and takes each
 slice from the hook through a
 control socket only your user can open. It never shows or logs a
-printer's access code. Run it under your own supervisor
+printer's access code. It also reads each job's plate image and the grams
+of filament it uses from the printer over FTPS, and sends them after the
+job's start; `"ams_preview": false` in the config turns that off. This is
+not tried on a printer yet: the one we have, a P2S, shows no file over FTPS.
+Run it under your own supervisor
 for now; a later pre-release installs it as a service. `layerdeck status`
 says what it does and what is wrong, with the fix; `layerdeck doctor`
 checks the whole setup and changes nothing. Neither ever shows a token.

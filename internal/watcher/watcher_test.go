@@ -33,6 +33,9 @@ type fakeDriver struct {
 	errs     []error // returned by the next Connects, in order
 	refuse   string  // an access code the printer refuses
 	sessions chan *fakeSession
+	// preview, when set, makes each session a driver.Previewer that
+	// answers with it.
+	preview func(ctx context.Context, job driver.Job) (driver.Preview, error)
 }
 
 func newFakeDriver() *fakeDriver { return &fakeDriver{sessions: make(chan *fakeSession, 4)} }
@@ -52,7 +55,7 @@ func (d *fakeDriver) Connect(_ context.Context, p driver.Printer) (driver.Sessio
 		d.mu.Unlock()
 		return nil, err
 	}
-	refuse := d.refuse
+	refuse, preview := d.refuse, d.preview
 	d.mu.Unlock()
 	if p.Address == "" {
 		return nil, driver.ErrNoAddress
@@ -70,6 +73,9 @@ func (d *fakeDriver) Connect(_ context.Context, p driver.Printer) (driver.Sessio
 	}
 	s := &fakeSession{events: make(chan driver.Event, 16)}
 	d.sessions <- s
+	if preview != nil {
+		return &previewSession{fakeSession: s, preview: preview}, nil
+	}
 	return s, nil
 }
 

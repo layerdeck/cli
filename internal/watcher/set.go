@@ -25,7 +25,12 @@ type Set struct {
 var _ daemon.WatcherSet = (*Set)(nil)
 
 // Workers is one watcher per followed printer, in the config's order.
+// "ams_preview": false turns previews off for every one.
 func (s *Set) Workers(cfg config.Config) []daemon.Worker {
+	deps := s.Deps
+	if cfg.AMSPreview != nil && !*cfg.AMSPreview {
+		deps.NoPreviews = true
+	}
 	seen := map[string]bool{}
 	var out []daemon.Worker
 	for _, p := range cfg.Printers {
@@ -33,7 +38,7 @@ func (s *Set) Workers(cfg config.Config) []daemon.Worker {
 			continue
 		}
 		seen[p.Serial] = true
-		out = append(out, New(s.Driver, p, s.Deps))
+		out = append(out, New(s.Driver, p, deps))
 	}
 	return out
 }

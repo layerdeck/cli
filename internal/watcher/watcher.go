@@ -81,6 +81,9 @@ type Deps struct {
 	// Host and Instance go in every tray report's "bridge": this computer
 	// and this run, so the website can count who watches a printer.
 	Host, Instance string
+	// NoPreviews turns off reading each job's plate preview
+	// ("ams_preview": false).
+	NoPreviews bool
 }
 
 // NewInstance is a fresh id for one run of the daemon, for Deps.Instance:
@@ -100,8 +103,13 @@ type Watcher struct {
 
 	tracker Tracker
 	pending []JobEvent // events not yet saved in the outbox
-	pacer   pacer
-	mu      sync.Mutex // pacer, between the loop and the progress sender
+	// previews fetches each job's plate preview and keeps it until it is
+	// saved; like the tracker, it outlives a session. previewer is the
+	// open session's, nil while none is open or previews are off.
+	previews  *previewFetcher
+	previewer driver.Previewer
+	pacer     pacer
+	mu        sync.Mutex // pacer, between the loop and the progress sender
 
 	emptied   map[int]bool
 	trays     driver.TrayReport
@@ -135,17 +143,25 @@ func New(drv driver.Driver, p config.Printer, d Deps) *Watcher {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
-	return &Watcher{drv: drv, printer: p, deps: d, emptied: map[int]bool{}, tick: tick, filePoll: filePoll}
+	return &Watcher{
+		drv: drv, printer: p, deps: d, emptied: map[int]bool{}, tick: tick, filePoll: filePoll,
+		previews: newPreviewFetcher(p.Serial),
+	}
 }
 
 // Name is "printer/<serial>", unique among the daemon's workers.
 func (w *Watcher) Name() string { return "printer/" + w.printer.Serial }
 
-// Fingerprint changes when the printer's settings change, which restarts
-// the watcher. It is a hash: the settings hold the access code.
+// Fingerprint changes when the printer's settings change, or previews are
+// turned on or off, which restarts the watcher. It is a hash: the settings
+// hold the access code.
 func (w *Watcher) Fingerprint() string {
 	data, _ := json.Marshal(w.printer)
-	sum := sha256.Sum256(append([]byte(w.drv.Family()+"\n"), data...))
+	head := w.drv.Family() + "\n"
+	if w.deps.NoPreviews {
+		head += "no previews\n"
+	}
+	sum := sha256.Sum256(append([]byte(head), data...))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -330,6 +346,10 @@ func (w *Watcher) follow(ctx context.Context, sess driver.Session) error {
 	// A new connection's first report is the driver's baseline; a load
 	// still settling from the last one is forgotten, as Python forgets it.
 	w.loads.reset()
+	if pv, ok := sess.(driver.Previewer); ok && !w.deps.NoPreviews {
+		w.previewer = pv
+		defer func() { w.previewer = nil }()
+	}
 	ticker := time.NewTicker(w.tick)
 	defer ticker.Stop()
 	events := sess.Events()
@@ -369,8 +389,10 @@ func (w *Watcher) handle(ctx context.Context, ev driver.Event, progress chan pro
 	for _, e := range w.tracker.Observe(ev.Job, ev.At) {
 		logx.Infof("%s: print %s %s", w.printer.Serial, e.TaskID, e.State)
 		w.pending = append(w.pending, e)
+		w.schedulePreview(ctx, e)
 	}
 	w.savePending(ctx)
+	w.flushPreviews(ctx)
 	w.saveLoads(ctx, w.loads.observe(ev.Loads, w.deps.Now()))
 	if ev.Snapshot {
 		if err := w.sync(ctx); err != nil {
@@ -383,6 +405,7 @@ func (w *Watcher) handle(ctx context.Context, ev driver.Event, progress chan pro
 
 func (w *Watcher) timers(ctx context.Context, progress chan progressItem) error {
 	w.savePending(ctx)
+	w.flushPreviews(ctx)
 	w.offerProgress(progress)
 	now := w.deps.Now()
 	w.saveLoads(ctx, w.loads.tick(now, w.inJob))
