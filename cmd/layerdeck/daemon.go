@@ -106,6 +106,8 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 	// it gives no token while the server refuses it, as the outbox loop
 	// sees it, and it is safe to call from every watcher at once.
 	var d *daemon.Daemon
+	auto := &update.Auto{Current: version.Version, Source: updateSource,
+		Installer: update.Installer{Exe: hint.Program(), GOOS: updateGOOS, GOARCH: updateGOARCH, Aside: updateAside}}
 	watchers := &watcher.Set{Driver: printerDriver(), Deps: watcher.Deps{
 		Client: client, Store: store,
 		Settings: func() (string, string) { return d.Settings() },
@@ -120,8 +122,9 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 		Account: func(ctx context.Context, server, token string) ([]account.Remote, error) {
 			return account.Fetch(ctx, client, server, token)
 		},
-		Update: (&update.Auto{Current: version.Version, Source: updateSource,
-			Installer: update.Installer{Exe: hint.Program(), GOOS: updateGOOS, GOARCH: updateGOARCH, Aside: updateAside}}).Check,
+		Update:  auto.Run,
+		Remote:  auto.InstallNow,
+		Service: serviceStatus,
 		OnReady: func() {
 			started = true
 			e.Info(fmt.Sprintf("%s %s daemon running (run %s). Ctrl-C to stop", printhook.ScriptName, version.Version, d.RunID()))

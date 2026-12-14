@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math/rand/v2"
 	"os"
 	"slices"
 	"strings"
@@ -74,8 +75,22 @@ type Options struct {
 	// installs one once quiet says a restart loses nothing, and returns
 	// its version; the daemon then restarts. It runs while the config's
 	// auto_update is true; nil runs no update part.
-	Update      func(ctx context.Context, quiet func() bool) (string, error)
+	Update      func(ctx context.Context, l update.LookOptions) (string, error)
 	UpdateEvery time.Duration // between looks: update.LookEvery
+
+	// Remote is the install the website asks for with the event stream's
+	// update event (update.Auto.InstallNow): it returns the version it
+	// installed, "" when this one is the newest, and the daemon then
+	// restarts. nil, or remote_update off, refuses every request.
+	Remote func(ctx context.Context, step update.Step) (string, error)
+	// Rand is a random number in [0, n), for the wait after a release
+	// event (rand.Int64N). AfterFunc runs f after d and returns what
+	// stops it (time.AfterFunc). Tests swap both.
+	Rand      func(n int64) int64
+	AfterFunc func(d time.Duration, f func()) (stop func() bool)
+	// Service is the background service as its manager reports it, for
+	// the settings a health report gives; nil reports none.
+	Service func(ctx context.Context) control.Service
 
 	// HealthTick is how often the health part looks at the daemon's
 	// health: 5 s. HealthDebounce, HealthEvery and HealthRetry override
@@ -131,6 +146,29 @@ type Daemon struct {
 	clientID string
 	// reports is the health part's schedule and outcomes (health.go).
 	reports reporting
+	// postMu lets one health report go at a time: the health part's and
+	// one an update's state sends at once.
+	postMu sync.Mutex
+	// runCtx is Run's context, for an update the website asks for.
+	runCtx context.Context
+	// attempt is the last update, as the health report gives it
+	// (remote.go); attemptOK says there is one.
+	attempt   update.Attempt
+	attemptOK bool
+	// remoteRunning is set while an update the website asked for runs,
+	// remoteID the newest request id it answers.
+	remoteRunning bool
+	remoteID      string
+	// releaseHint is the newest version a release event named, and
+	// releaseStop stops the wait before the look it starts (nil while
+	// none waits). updateHint hands the update part that version.
+	releaseHint string
+	releaseStop func() bool
+	updateHint  chan string
+	// svc is the background service as its manager last said, at svcAt.
+	svc      control.Service
+	svcAt    time.Time
+	svcKnown bool
 }
 
 // New is a daemon with o's defaults filled in. Nothing runs until Run.
@@ -174,10 +212,16 @@ func New(o Options) *Daemon {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
+	if o.Rand == nil {
+		o.Rand = rand.Int64N
+	}
+	if o.AfterFunc == nil {
+		o.AfterFunc = func(d time.Duration, f func()) func() bool { return time.AfterFunc(d, f).Stop }
+	}
 	return &Daemon{o: o, runID: control.NewRunID(), started: time.Now(),
 		sup:  NewSupervisor(o.RestartFirst, o.RestartMax),
 		wake: make(chan struct{}, 1), reload: make(chan struct{}, 1), restart: make(chan struct{}, 1),
-		accountWake: make(chan struct{}, 1), stopped: make(chan struct{})}
+		accountWake: make(chan struct{}, 1), stopped: make(chan struct{}), updateHint: make(chan string, 1), runCtx: context.Background()}
 }
 
 // RunID names this run on the socket, in status and in the log.
@@ -194,6 +238,11 @@ func (d *Daemon) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer close(d.stopped)
+	d.mu.Lock()
+	d.runCtx = ctx
+	d.mu.Unlock()
+	defer d.stopReleaseWait()
+	d.loadAttempt()
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ctx) }()
 	stop := func() {
@@ -233,6 +282,16 @@ func (d *Daemon) Run(ctx context.Context) error {
 			d.sup.Reconcile(ctx, d.workers())
 			d.Poke()
 		}
+	}
+}
+
+// stopReleaseWait stops the wait a release event started.
+func (d *Daemon) stopReleaseWait() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.releaseStop != nil {
+		d.releaseStop()
+		d.releaseStop = nil
 	}
 }
 

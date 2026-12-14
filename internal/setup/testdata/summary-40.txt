@@ -12,7 +12,8 @@ Summary
 ○ Slicer      the line is shown on step
               4, nothing to apply
 ○ Updates     auto-update on, stable
-              channel, crash reports on
+              channel, crash reports on,
+              remote update on
 ○ Config      saved to the config
 
 Enter applies these: it writes the
@@ -21,7 +22,6 @@ daemon, waits for each printer to
 connect and for a Test from the website.
 A step that fails says its fix and
 leaves the others in place.
-
 
 
 

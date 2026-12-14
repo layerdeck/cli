@@ -17,6 +17,19 @@ type UpdateStatus struct {
 	Error      string           `json:"error,omitempty"`
 	Site       string           `json:"site,omitempty"`
 	Channels   []ChannelRelease `json:"channels,omitempty"`
+	// Remote is the last update started from the website, nil for none.
+	Remote *RemoteUpdate `json:"remote,omitempty"`
+}
+
+// RemoteUpdate is an update started from the website: when (RFC 3339),
+// its state (checking, downloading, installing, restarting, done, failed,
+// refused or up_to_date), the versions, and the error when it failed.
+type RemoteUpdate struct {
+	StartedAt string `json:"started_at"`
+	State     string `json:"state"`
+	From      string `json:"from,omitempty"`
+	To        string `json:"to,omitempty"`
+	Error     string `json:"error,omitempty"`
 }
 
 // ChannelRelease is what the website last said of one channel. Latest

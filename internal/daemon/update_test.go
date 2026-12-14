@@ -46,7 +46,7 @@ func TestTheUpdatePartRunsOnlyWithAutoUpdateOn(t *testing.T) {
 	ownConfig(t)
 	save(t, config.Config{Server: "https://api.example"})
 	calls := make(chan struct{}, 10)
-	fake := func(context.Context, func() bool) (string, error) { calls <- struct{}{}; return "", nil }
+	fake := func(context.Context, update.LookOptions) (string, error) { calls <- struct{}{}; return "", nil }
 	r := start(t, filepath.Join(t.TempDir(), "outbox"), func(o *Options) { o.Update = fake })
 	if slices.Contains(partNames(r.d), UpdateName) {
 		t.Errorf("an update part runs with auto_update unset: %v", partNames(r.d))
@@ -70,7 +70,8 @@ func TestAnUpdateWaitsForQuiet(t *testing.T) {
 	start(t, dir, func(o *Options) {
 		o.Watchers = holderSet{held: &held}
 		o.UpdateEvery = time.Hour
-		o.Update = func(_ context.Context, q func() bool) (string, error) {
+		o.Update = func(_ context.Context, l update.LookOptions) (string, error) {
+			q := l.Quiet
 			select {
 			case quiet <- q:
 			default:

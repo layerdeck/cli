@@ -235,7 +235,7 @@ func (s *Source) Manifest(ctx context.Context, channel string) (release.Manifest
 	}
 	m, err := release.Verify(doc, s.Key)
 	if err != nil {
-		return release.Manifest{}, fmt.Errorf("the manifest %s is not trusted: %w", from, err)
+		return release.Manifest{}, &UntrustedError{fmt.Errorf("the manifest %s is not trusted: %w", from, err)}
 	}
 	switch {
 	case m.Name != "layerdeck":
@@ -328,10 +328,24 @@ func (s *Source) Download(ctx context.Context, v, name, want string, w io.Writer
 		return fmt.Errorf("%s is larger than %d MB, so it is not a layerdeck binary", from, limit>>20)
 	}
 	if got := hex.EncodeToString(h.Sum(nil)); got != want {
-		return fmt.Errorf("%s does not match the signed manifest: its SHA-256 is %s, the manifest says %s", from, got, want)
+		return &ChecksumError{fmt.Errorf("%s does not match the signed manifest: its SHA-256 is %s, the manifest says %s", from, got, want)}
 	}
 	return nil
 }
+
+// UntrustedError is a channel manifest whose signature does not check
+// out with the pinned key.
+type UntrustedError struct{ Err error }
+
+func (e *UntrustedError) Error() string { return e.Err.Error() }
+func (e *UntrustedError) Unwrap() error { return e.Err }
+
+// ChecksumError is a downloaded file whose SHA-256 is not the signed
+// manifest's.
+type ChecksumError struct{ Err error }
+
+func (e *ChecksumError) Error() string { return e.Err.Error() }
+func (e *ChecksumError) Unwrap() error { return e.Err }
 
 // Expecter is a download's writer that is told the file's size first:
 // bytes, -1 when the host does not say.

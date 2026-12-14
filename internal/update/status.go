@@ -20,6 +20,7 @@ func StatusOf(cfg config.Config, current string) control.UpdateStatus {
 	st := control.UpdateStatus{AutoUpdate: cfg.AutoUpdate != nil && *cfg.AutoUpdate,
 		Channel: ChannelOf(cfg, current), Tested: []string{}}
 	st = WithLooks(st, cfg)
+	st.Remote = RemoteOf(ReadAttempt())
 	rec, err := ReadRecord()
 	if err != nil {
 		st.Error = err.Error()

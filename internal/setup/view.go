@@ -477,7 +477,11 @@ func (m Model) updatesBody(w int) ([]string, int) {
 	if u.Crashes {
 		crashes = "yes, send them"
 	}
-	t.Rows = [][]string{{"Auto-update", auto}, {"Channel", u.Channel}, {"Crash reports", crashes}}
+	remote := "no, only from here"
+	if u.Remote {
+		remote = "yes, the website can start one"
+	}
+	t.Rows = [][]string{{"Auto-update", auto}, {"Channel", u.Channel}, {"Crash reports", crashes}, {"Remote update", remote}}
 	lines, focus := t.Lines(m.s, w)
 	off := len(out)
 	out = append(out, lines...)
@@ -490,6 +494,11 @@ func (m Model) updatesBody(w int) ([]string, int) {
 		help = "Crash reports are on. Space turns them off. " + hint.CrashReports
 		if !u.Crashes {
 			help = "Crash reports are off. Space turns them on. " + hint.CrashReports
+		}
+	case 3:
+		help = "The website can start an update of this computer. Space turns that off. " + hint.RemoteUpdate
+		if !u.Remote {
+			help = "Only this computer starts an update. Space lets the website start one. " + hint.RemoteUpdate
 		}
 	}
 	out = append(out, para(m.s.Dim.Render(help), w, "")...)
@@ -552,7 +561,11 @@ func (m Model) summary(w int) []string {
 	if st.Updates.Crashes {
 		crashes = "on"
 	}
-	line(StepUpdates, style.Info, "auto-update "+auto+", "+st.Updates.Channel+" channel, crash reports "+crashes)
+	remote := "off"
+	if st.Updates.Remote {
+		remote = "on"
+	}
+	line(StepUpdates, style.Info, "auto-update "+auto+", "+st.Updates.Channel+" channel, crash reports "+crashes+", remote update "+remote)
 	cfg := "saved to the config"
 	if st.ReadOnly != "" {
 		cfg = "the config is read-only (" + st.ReadOnly + "): apply shows the lines to put in it"

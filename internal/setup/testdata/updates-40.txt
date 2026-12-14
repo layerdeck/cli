@@ -7,12 +7,12 @@ Updates
 [7m▸ Auto-update    on[m
   Channel        stable
   Crash reports  yes, send them
+  Remote update  yes, the website can s…
 
 With auto-update on, the daemon installs
 a new signed release of its channel by
 itself, at most every 6 hours, never in
 the middle of sending a print.
-
 
 
 

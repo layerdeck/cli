@@ -71,7 +71,10 @@ type Config struct {
 	// CrashReports turns crash reports off when false (internal/telemetry).
 	// Unset is on: reports are sent until a person turns them off, and an
 	// explicit false is that person's choice, kept by every later write.
-	CrashReports *bool                      `json:"crash_reports,omitempty"`
+	CrashReports *bool `json:"crash_reports,omitempty"`
+	// RemoteUpdate lets the website start an update of this computer
+	// (the listen stream's update event) unless false. Unset is on.
+	RemoteUpdate *bool                      `json:"remote_update,omitempty"`
 	Printers     []Printer                  `json:"printers,omitempty"`
 	ImportedFrom string                     `json:"imported_from,omitempty"`
 	Extra        map[string]json.RawMessage `json:"-"`
@@ -80,6 +83,10 @@ type Config struct {
 // CrashReportsOn is whether crash reports are sent: unless crash_reports
 // is false.
 func (c Config) CrashReportsOn() bool { return c.CrashReports == nil || *c.CrashReports }
+
+// RemoteUpdateOn is whether the website may start an update: unless
+// remote_update is false.
+func (c Config) RemoteUpdateOn() bool { return c.RemoteUpdate == nil || *c.RemoteUpdate }
 
 // ServerOrDefault is the saved API address, or the public one.
 func (c Config) ServerOrDefault() string {

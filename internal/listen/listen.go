@@ -74,6 +74,14 @@ type Listener struct {
 	OnTest  func() // called after each answered test; nil for none
 	// OnClient, when set, hears the client id each hello gives.
 	OnClient func(id string)
+	// OnRelease, when set, hears the release event: a newer signed release
+	// is out on channel. It is a hint only: what is installed always comes
+	// from the signed manifest the client reads itself.
+	OnRelease func(channel, version string)
+	// OnUpdate, when set, hears the update event: the website asks this
+	// computer to update now, under requestID. The event names no version,
+	// address or command, and none is ever taken from it.
+	OnUpdate func(requestID string)
 	// OnState, when set, hears each change of the stream's state (a State*
 	// name) with a detail a person can read. The daemon shows it.
 	OnState func(state, detail string)
@@ -327,7 +335,18 @@ func (l *Listener) session(ctx context.Context, server, token string, wake chan<
 					l.OnTest()
 				}
 			}
+		case "release":
+			channel, ver := stringOf(payload["channel"]), stringOf(payload["version"])
+			if l.OnRelease != nil && channel != "" && ver != "" {
+				l.OnRelease(channel, ver)
+			}
+		case "update":
+			if l.OnUpdate != nil {
+				l.OnUpdate(stringOf(payload["request_id"]))
+			}
 		}
+		// Any other event name is ignored: a newer server's event never
+		// stops an older client.
 		return true
 	})
 	if result != nil {

@@ -157,6 +157,7 @@ macOS, or in `%LOCALAPPDATA%\Layerdeck` on Windows.
 | `update_channel` | `stable` or `pre-release` |
 | `ams_preview` | Read plate images and grams over FTPS |
 | `crash_reports` | Send a report when a part of the client crashes (on unless you turn it off) |
+| `remote_update` | Let the website start an update of this computer (on unless you turn it off) |
 | `token_file` | Read the token from a file instead of the config |
 | `printers.SERIAL.ip` | A printer's address |
 | `printers.SERIAL.access_code_file` | Read a printer's access code from a file |
@@ -177,6 +178,18 @@ this version, the problems `layerdeck status` shows (by code, such as
 and how often it was started again. Never a message, a path, a host name,
 a serial or an address. A server too old to take it (HTTP 404) gets none
 until the daemon starts again.
+
+A report also holds these settings, so the website can show them:
+`auto_update`, `update_channel`, `crash_reports`, `remote_update`, the
+kind of background service that runs the daemon (`systemd-user`,
+`launchd`, `schtasks`, `none` or `other`) and whether Layerdeck installed
+it or it is managed from outside, and how many printers the daemon
+follows. And the state of the last update: `checking`, `downloading`,
+`installing`, `restarting`, `done`, `failed`, `refused` or `up_to_date`,
+the versions it went from and to, the website's request id when the
+website started it, and a reason code when it failed (such as
+`signature_mismatch`), never the error text. A report goes at once each
+time that state changes.
 
 **Crash reports, unless you turn them off.** `crash_reports` is on until
 you turn it off in `layerdeck init` (or `layerdeck init --no-crash-reports`),
@@ -230,7 +243,25 @@ process, so `systemctl --user status layerdeck` keeps its old start time;
 an older version than the binary on disk (it was replaced by hand or by
 the install script), `status` and `doctor` say so, with the fix.
 
-With `"auto_update": true` the daemon does the same by itself.
+With `"auto_update": true` the daemon does the same by itself. It looks
+at most every 6 hours. When the website sees a newer release on your
+channel, it tells a connected daemon, which then looks within a random
+0 to 10 minutes instead of waiting for its next look. That message is
+only a hint: the daemon still reads and checks the signed manifest, and
+installs only what it names.
+
+The website can also start an update of a connected computer (its
+Update button). The daemon then runs the same install as
+`layerdeck update` at once, the newest signed release of its own
+channel, and restarts. The website never names a version, an address or
+a command. Turn this off with `layerdeck config set remote_update false`
+(or on the Settings tab, or in `layerdeck init`); a request then gets
+`refused`. The Updates line says when the website started one:
+
+```
+● Updates    auto-update on, pre-release channel
+             Update started from the website at 16:02, now 2.0.0-alpha.6
+```
 
 The status screen's Overview, `layerdeck status`, `layerdeck doctor` and
 `layerdeck update --check` show the newest release of each channel, the

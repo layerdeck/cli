@@ -57,6 +57,10 @@ settings, so it also repairs a setup.
                            Never a token, an access code, a path, a serial
                            or file contents
   --no-crash-reports       turn crash reports off
+  --remote-update          let the website start an update of this computer
+                           (the default): the newest signed release of its
+                           channel, as layerdeck update installs it
+  --no-remote-update       only this computer starts an update
   --wait-test SECONDS      wait this long for a Test from the website (0)
 
 A setting no flag names keeps its value in the config.
@@ -81,7 +85,10 @@ type Options struct {
 	Channel string
 	// Crashes is --crash-reports (true) or --no-crash-reports (false);
 	// nil keeps the config's value.
-	Crashes  *bool
+	Crashes *bool
+	// Remote is --remote-update (true) or --no-remote-update (false);
+	// nil keeps the config's value.
+	Remote   *bool
 	WaitTest time.Duration
 }
 
@@ -148,6 +155,12 @@ func ParseArgs(args []string) (o Options, help bool, err error) {
 				return o, false, errors.New("--crash-reports and --no-crash-reports cannot both be given")
 			}
 			o.Crashes = &on
+		case "--remote-update", "--no-remote-update":
+			on := name == "--remote-update"
+			if o.Remote != nil && *o.Remote != on {
+				return o, false, errors.New("--remote-update and --no-remote-update cannot both be given")
+			}
+			o.Remote = &on
 		case "--skip":
 			v, err := takes()
 			if err != nil {
@@ -248,6 +261,10 @@ func Headless(ctx context.Context, d Deps, o Options, p *out.Out, w Waits) int {
 	st.Updates.KeepCrashes = o.Crashes == nil
 	if o.Crashes != nil {
 		st.Updates.Crashes = *o.Crashes
+	}
+	st.Updates.KeepRemote = o.Remote == nil
+	if o.Remote != nil {
+		st.Updates.Remote = *o.Remote
 	}
 	st.Background.Install, st.Background.Linger = !o.NoService, o.Linger
 	if d.Service != nil {
@@ -364,6 +381,11 @@ func Headless(ctx context.Context, d Deps, o Options, p *out.Out, w Waits) int {
 			how = " (--no-crash-reports turns them off)"
 		}
 		say("  crash reports %s%s", crashes, how)
+		if st.Updates.Remote {
+			say("  remote update on, the website can start an update of this computer (--no-remote-update turns it off)")
+		} else {
+			say("  remote update off, only this computer starts an update (--remote-update turns it on)")
+		}
 	}
 
 	heading("6. Apply")

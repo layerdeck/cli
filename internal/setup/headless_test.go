@@ -451,3 +451,22 @@ func TestHeadlessLinksAgainWhenTheAccountIsGone(t *testing.T) {
 		t.Errorf("%d links started", f.started)
 	}
 }
+
+// Remote update is on without --no-remote-update, which writes false, and
+// the line says what it lets the website do.
+func TestHeadlessRemoteUpdateIsOnUnlessTurnedOff(t *testing.T) {
+	f := newFake()
+	out, _ := headless(t, f, "--non-interactive", "--skip", "printers", "--no-service")
+	if f.cfg.RemoteUpdate != nil || !f.cfg.RemoteUpdateOn() {
+		t.Errorf("remote_update %v", f.cfg.RemoteUpdate)
+	}
+	contains(t, out, "remote update on, the website can start an update of this computer (--no-remote-update turns it off)")
+	out, _ = headless(t, f, "--non-interactive", "--skip", "printers", "--no-service", "--no-remote-update")
+	if f.cfg.RemoteUpdate == nil || *f.cfg.RemoteUpdate {
+		t.Errorf("--no-remote-update: %v", f.cfg.RemoteUpdate)
+	}
+	contains(t, out, "remote update off, only this computer starts an update (--remote-update turns it on)")
+	if _, _, err := ParseArgs([]string{"--remote-update", "--no-remote-update"}); err == nil {
+		t.Error("--remote-update with --no-remote-update: no error")
+	}
+}

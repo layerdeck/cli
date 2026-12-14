@@ -16,6 +16,7 @@ import (
 	"github.com/layerdeck/cli/internal/logx"
 	"github.com/layerdeck/cli/internal/netx"
 	"github.com/layerdeck/cli/internal/outbox"
+	"github.com/layerdeck/cli/internal/update"
 )
 
 // runDaemon runs a daemon whose Run is expected to end by itself; done
@@ -144,7 +145,7 @@ func TestAnAutomaticUpdateRestartsOnlyWhenQuiet(t *testing.T) {
 	_, done := runDaemon(t, func(o *Options) {
 		o.Watchers = busy
 		o.QuietWait = time.Millisecond // daemon.restart's bound, not the update's
-		o.Update = func(context.Context, func() bool) (string, error) { return "2.0.0-alpha.3", nil }
+		o.Update = func(context.Context, update.LookOptions) (string, error) { return "2.0.0-alpha.3", nil }
 		save(t, config.Config{Server: "https://api.example", AutoUpdate: on()})
 	})
 	if err := <-done; !errors.Is(err, ErrRestart) || !busy.released.Load() {

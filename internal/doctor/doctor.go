@@ -127,6 +127,13 @@ func updateChecks(cfg config.Config, cfgErr error, st control.Status, daemonRuns
 	}
 	u := status.Updates(st, time.Now())
 	out := []Check{{Name: "updates", Level: OK, Detail: u.Setting}}
+	if u.Remote != "" {
+		lv := OK
+		if u.RemoteLevel == style.Warn || u.RemoteLevel == style.Bad {
+			lv = Note
+		}
+		out = append(out, Check{Name: "updates", Level: lv, Detail: u.Remote})
+	}
 	for _, l := range u.Lines {
 		lv := OK
 		if l.Failed || l.Level == style.Warn {

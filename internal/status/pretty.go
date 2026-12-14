@@ -90,6 +90,9 @@ func Pretty(st control.Status, now time.Time, s style.Style) string {
 	if st.Update.Channel != "" { // a report without it names no channel
 		u := Updates(st, now)
 		row(u.Level, "Updates", u.Setting)
+		if u.Remote != "" {
+			b.WriteString(strings.Repeat(" ", labelWidth+2) + s.Tone(u.RemoteLevel, u.Remote) + "\n")
+		}
 		for _, l := range u.Lines {
 			text := l.Text
 			switch {

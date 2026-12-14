@@ -169,6 +169,9 @@ func (m Model) updates(w int) []string {
 		Now: m.d.Now(), Command: m.d.Command})
 	out := m.kv(r.Level, "Updates", r.Setting, w)
 	const indent = 12
+	if r.Remote != "" {
+		out = append(out, hanging(strings.Repeat(" ", indent), m.s.Tone(r.RemoteLevel, r.Remote), w)...)
+	}
 	for _, l := range r.Lines {
 		text := l.Text
 		if m.looking && !l.Failed && text == update.NotChecked {
@@ -525,6 +528,10 @@ func (m Model) settings() []setting {
 	if c.CrashReportsOn() {
 		crashes = "on"
 	}
+	remote := "off"
+	if c.RemoteUpdateOn() {
+		remote = "on"
+	}
 	other := map[string]string{"stable": "pre-release", "pre-release": "stable"}[m.channel(c)]
 	if other == "" {
 		other = "stable"
@@ -543,9 +550,16 @@ func (m Model) settings() []setting {
 		{"channel", "Channel", m.channel(c), "Enter switches to the " + other + " channel."},
 		{"ams_preview", "Previews", previews, "Enter turns plate previews " + onOff[previews] + " for every printer."},
 		{"crash_reports", "Crash reports", crashes, "Enter turns crash reports " + onOff[crashes] + ". " + hint.CrashReports},
+		{"remote_update", "Remote update", remote, remoteHelp[remote] + " " + hint.RemoteUpdate},
 		{"listener", "Listener", status.Words(st.Listener.State), "The listener answers the website's Test button. It runs with the daemon."},
 		{"config", "Config", cfgValue, "The settings file. " + readOnlyText(m.data.readOnly)},
 	}
+}
+
+// remoteHelp is the Remote update row's help for its value.
+var remoteHelp = map[string]string{
+	"on":  "The website can start an update of this computer. Enter turns that off.",
+	"off": "Only this computer starts an update. Enter lets the website start one.",
 }
 
 func readOnlyText(why string) string {

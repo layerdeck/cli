@@ -425,7 +425,7 @@ func (m Model) rows() int {
 	case StepBackground:
 		return len(m.backgroundRows())
 	case StepUpdates:
-		return 3
+		return 4
 	}
 	return 0
 }
@@ -740,6 +740,8 @@ func (m Model) updatesKey(key string) (tea.Model, tea.Cmd) {
 			m.st.Updates.Auto = !m.st.Updates.Auto
 		case m.cursor[StepUpdates] == 2:
 			m.st.Updates.Crashes = !m.st.Updates.Crashes
+		case m.cursor[StepUpdates] == 3:
+			m.st.Updates.Remote = !m.st.Updates.Remote
 		case m.st.Updates.Channel == "pre-release":
 			m.st.Updates.Channel = "stable"
 		default:

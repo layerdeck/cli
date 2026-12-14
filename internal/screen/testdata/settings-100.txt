@@ -10,11 +10,11 @@ Layerdeck 2.0.0-test  ● daemon running
   Channel        pre-release
   Previews       on
   Crash reports  on
+  Remote update  on
   Listener       connected
   Config         /home/me/.config/layerdeck/config.v2.json
 
 Enter links this computer to another server. Its saved items and history for this one are cleared.
-
 
 
 

@@ -3,6 +3,8 @@ package daemon
 import (
 	"context"
 	"time"
+
+	"github.com/layerdeck/cli/internal/update"
 )
 
 // UpdateName is the update part's name in the supervisor.
@@ -35,7 +37,8 @@ func (d *Daemon) quiet() bool {
 
 // updateWorker runs the automatic update while the config turns it on:
 // a look every UpdateEvery (Options.Update decides whether one is due),
-// and a restart once it installed a release and the daemon is quiet.
+// one when a release event's random wait ends, and a restart once it
+// installed a release and the daemon is quiet.
 type updateWorker struct{ d *Daemon }
 
 func (w *updateWorker) Name() string        { return UpdateName }
@@ -45,8 +48,13 @@ func (w *updateWorker) Run(ctx context.Context, report func(state, detail string
 	d := w.d
 	tick := time.NewTicker(d.o.UpdateEvery)
 	defer tick.Stop()
+	hint := ""
 	for {
-		applied, err := d.o.Update(ctx, d.quiet)
+		applied, err := d.o.Update(ctx, update.LookOptions{Quiet: d.quiet, Hint: hint, Step: d.autoStep(ctx)})
+		hint = ""
+		if ctx.Err() == nil {
+			d.autoEnded(ctx, applied, err)
+		}
 		switch {
 		case applied != "":
 			// The download may have taken minutes: quiet is asked again
@@ -64,6 +72,9 @@ func (w *updateWorker) Run(ctx context.Context, report func(state, detail string
 		case <-ctx.Done():
 			return nil
 		case <-tick.C:
+		case hint = <-d.updateHint:
+			// A release event's wait ended: look now, past the last
+			// look's CheckEvery when it did not find that version.
 		}
 	}
 }

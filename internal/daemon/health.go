@@ -71,44 +71,69 @@ func (w *healthWorker) round(ctx context.Context) {
 		return
 	}
 	now := d.o.Now()
+	d.refreshService(ctx, now)
+	d.postHealth(ctx, server, token, false)
+	w.crashes(ctx, server, token, now)
+}
+
+// reportNow sends a health report at once, past the debounce: an
+// update's state changed. A 404 or a 429's wait still holds it.
+func (d *Daemon) reportNow(ctx context.Context) {
+	server, token, _ := d.settings()
+	if token == "" {
+		return
+	}
+	d.postHealth(ctx, server, token, true)
+}
+
+// postHealth sends the health report when the schedule says it is due,
+// or, urgent, whenever the server takes one now. One goes at a time.
+func (d *Daemon) postHealth(ctx context.Context, server, token string, urgent bool) {
+	d.postMu.Lock()
+	defer d.postMu.Unlock()
+	now := d.o.Now()
 	d.mu.Lock()
 	if d.reports.server != server {
-		d.reports = reporting{server: server, health: w.schedule()}
+		d.reports = reporting{server: server, health: d.schedule()}
 	}
 	sched := d.reports.health
 	d.mu.Unlock()
 
 	h := d.healthReport(now)
 	fp := telemetry.Fingerprint(h)
-	if sched.Due(now, fp) {
-		o := telemetry.PostHealth(ctx, d.o.Client, server, token, h)
-		if ctx.Err() != nil {
-			return
-		}
-		sched.Done(now, fp, o)
-		d.mu.Lock()
-		d.reports.outcome, d.reports.outcomeAt = o.Kind, now
-		d.mu.Unlock()
-		switch o.Kind {
-		case telemetry.TooOld:
-			logx.Infof("the server %s does not take health reports (HTTP 404); none is sent until the daemon starts again", api.Shown(server))
-		case telemetry.Limited:
-			logx.Infof("the server asked to wait %s before the next health report", o.RetryAfter)
-		}
+	due := sched.Due(now, fp)
+	if urgent {
+		due = sched.Open(now)
 	}
-	w.crashes(ctx, server, token, now)
+	if !due {
+		return
+	}
+	o := telemetry.PostHealth(ctx, d.o.Client, server, token, h)
+	if ctx.Err() != nil {
+		return
+	}
+	sched.Done(now, fp, o)
+	d.mu.Lock()
+	d.reports.outcome, d.reports.outcomeAt = o.Kind, now
+	d.mu.Unlock()
+	switch o.Kind {
+	case telemetry.TooOld:
+		logx.Infof("the server %s does not take health reports (HTTP 404); none is sent until the daemon starts again", api.Shown(server))
+	case telemetry.Limited:
+		logx.Infof("the server asked to wait %s before the next health report", o.RetryAfter)
+	}
 }
 
-func (w *healthWorker) schedule() *telemetry.Schedule {
+func (d *Daemon) schedule() *telemetry.Schedule {
 	s := telemetry.NewSchedule()
-	if w.d.o.HealthDebounce > 0 {
-		s.Debounce = w.d.o.HealthDebounce
+	if d.o.HealthDebounce > 0 {
+		s.Debounce = d.o.HealthDebounce
 	}
-	if w.d.o.HealthEvery > 0 {
-		s.Heartbeat = w.d.o.HealthEvery
+	if d.o.HealthEvery > 0 {
+		s.Heartbeat = d.o.HealthEvery
 	}
-	if w.d.o.HealthRetry > 0 {
-		s.Retry = w.d.o.HealthRetry
+	if d.o.HealthRetry > 0 {
+		s.Retry = d.o.HealthRetry
 	}
 	return s
 }
@@ -178,9 +203,11 @@ func (d *Daemon) healthReport(now time.Time) telemetry.Health {
 	d.mu.Lock()
 	clientID, cfg := d.clientID, d.good
 	d.mu.Unlock()
+	parts := d.sup.Health()
 	return telemetry.Clean(telemetry.Health{
 		ClientID: clientID, Version: d.o.Version, Problems: ids,
-		Workers: healthWorkers(d.sup.Health(), cfg), SentAt: now.UTC().Format(time.RFC3339),
+		Workers: healthWorkers(parts, cfg), Settings: d.settingsReport(cfg, parts), Update: d.updateReport(),
+		SentAt: now.UTC().Format(time.RFC3339),
 	})
 }
 

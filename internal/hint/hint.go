@@ -159,6 +159,10 @@ func JoinWindows(argv []string) string {
 	return b.String()
 }
 
+// RemoteUpdate says what an update started from the website does.
+const RemoteUpdate = "It installs the newest signed release of this computer's channel, checked as layerdeck update checks it. " +
+	"The website names no version, address or command."
+
 // CrashReports says what a crash report holds, where a person turns them
 // off: layerdeck init, the status screen's Settings, and config --help.
 const CrashReports = "A crash report holds this version, the system (Linux, macOS or Windows, and the processor), which part crashed, " +

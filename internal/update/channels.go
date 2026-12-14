@@ -217,6 +217,10 @@ type Report struct {
 	Level   style.Level
 	Setting string
 	Lines   []ChannelLine
+	// Remote is the line of an update started from the website, ""
+	// when there is none to show, and RemoteLevel how it went.
+	Remote      string
+	RemoteLevel style.Level
 }
 
 // Facts is what the Updates lines are made of. Status is the update part
@@ -244,6 +248,7 @@ func Describe(f Facts) Report {
 		auto = "on"
 	}
 	r := Report{Level: style.Info, Setting: "auto-update " + auto + ", " + u.Channel + " channel"}
+	r.Remote, r.RemoteLevel = f.remoteText()
 	order := []string{u.Channel}
 	for _, ch := range Channels {
 		if ch != u.Channel {
@@ -329,6 +334,57 @@ func (f Facts) nextLook() time.Duration {
 	return wait.Round(time.Minute)
 }
 
+// RemoteShownFor is how long the line of an update started from the
+// website stays once it ended.
+const RemoteShownFor = 24 * time.Hour
+
+// remoteText is the line of an update started from the website, and how
+// it went: "" while there is none, or it ended over RemoteShownFor ago.
+func (f Facts) remoteText() (string, style.Level) {
+	u := f.Status.Remote
+	if u == nil {
+		return "", style.Info
+	}
+	at, err := time.Parse(time.RFC3339, u.StartedAt)
+	if err != nil || (Ended(u.State) && f.Now.Sub(at) > RemoteShownFor) {
+		return "", style.Info
+	}
+	head := "Update started from the website at " + clock(at, f.Now)
+	switch u.State {
+	case StateChecking:
+		return head + ", checking the signed release", style.Info
+	case StateDownloading:
+		return head + ", downloading " + u.To, style.Info
+	case StateInstalling:
+		return head + ", installing " + u.To, style.Info
+	case StateRestarting:
+		return head + ", restarting with " + u.To, style.Info
+	case StateDone:
+		return head + ", now " + u.To, style.Good
+	case StateUpToDate:
+		return head + ", " + u.From + " is the newest", style.Good
+	case StateRefused:
+		return "Update asked for from the website at " + clock(at, f.Now) + " was refused, remote_update is off. Turn it on with " +
+			f.Command("config", "set", "remote_update", "true"), style.Warn
+	case StateFailed:
+		if u.Error != "" {
+			return head + ", failed: " + u.Error, style.Bad
+		}
+		return head + ", failed", style.Bad
+	}
+	return head, style.Info
+}
+
+// clock is t as a person reads it beside now: 16:02 on the same day,
+// else Dec 13 16:02, in local time.
+func clock(t, now time.Time) string {
+	t, now = t.Local(), now.Local()
+	if t.Year() == now.Year() && t.YearDay() == now.YearDay() {
+		return t.Format("15:04")
+	}
+	return t.Format("Jan 2 15:04")
+}
+
 // siteHost is a website without its scheme, as the screen names a server.
 func siteHost(site string) string {
 	if site == "" {
@@ -340,7 +396,11 @@ func siteHost(site string) string {
 // Plain is r as text lines for a pipe or a log: the setting, then each
 // channel padded to one column.
 func (r Report) Plain() []string {
-	return append([]string{r.Setting}, r.ChannelLines()...)
+	out := []string{r.Setting}
+	if r.Remote != "" {
+		out = append(out, r.Remote)
+	}
+	return append(out, r.ChannelLines()...)
 }
 
 // ChannelLines is r's channel lines as text, without the setting: each

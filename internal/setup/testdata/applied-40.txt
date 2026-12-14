@@ -12,7 +12,8 @@ Summary
 ○ Slicer      the line is shown on step
               4, nothing to apply
 ○ Updates     auto-update on, stable
-              channel, crash reports on
+              channel, crash reports on,
+              remote update on
 ○ Config      saved to the config
 
 Apply
@@ -37,7 +38,6 @@ Apply
 
 Done. q quits. 1-5 change a step, then
 apply again.
-
 
 
 

@@ -42,6 +42,9 @@ func updatesReport(o *out.Out, head string, r update.Report, setting bool) {
 	fmt.Fprintf(o.Writer(), "%s %s\n", s.Bold("layerdeck"), s.Dim(head))
 	if setting {
 		fmt.Fprintf(o.Writer(), "%s %s\n", s.Check(style.Info), r.Setting)
+		if r.Remote != "" {
+			fmt.Fprintf(o.Writer(), "%s %s\n", s.Check(r.RemoteLevel), s.Tone(r.RemoteLevel, r.Remote))
+		}
 	}
 	width := 0
 	for _, l := range r.Lines {

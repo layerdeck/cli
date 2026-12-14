@@ -58,6 +58,11 @@ func (s *Schedule) Due(now time.Time, fp string) bool {
 	return !now.Before(s.lastAt.Add(s.Heartbeat))
 }
 
+// Open says whether the server takes a report at now: not after a 404,
+// nor within a hold. A report sent at once (an update's state changed)
+// asks it instead of Due.
+func (s *Schedule) Open(now time.Time) bool { return !s.gone && !now.Before(s.hold) }
+
 // Done records how the report with fingerprint fp, sent at now, went.
 func (s *Schedule) Done(now time.Time, fp string, o Outcome) {
 	switch o.Kind {

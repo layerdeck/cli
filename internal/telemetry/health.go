@@ -48,14 +48,61 @@ type Worker struct {
 	LastFailureAt string `json:"last_failure_at,omitempty"`
 }
 
-// Health is POST /v1/bridge/health's body.
+// Health is POST /v1/bridge/health's body. Settings and Update are the
+// remote update contract's additions: nil leaves them out.
 type Health struct {
-	ClientID string   `json:"client_id"`
-	Version  string   `json:"version"`
-	Problems []string `json:"problems"`
-	Workers  []Worker `json:"workers"`
-	SentAt   string   `json:"sent_at"`
+	ClientID string        `json:"client_id"`
+	Version  string        `json:"version"`
+	Problems []string      `json:"problems"`
+	Workers  []Worker      `json:"workers"`
+	Settings *Settings     `json:"settings,omitempty"`
+	Update   *UpdateReport `json:"update,omitempty"`
+	SentAt   string        `json:"sent_at"`
 }
+
+// Settings are the config's allow-listed values a health report gives:
+// the update settings, the background service that runs the daemon (one
+// of Services) and who manages it (layerdeck or outside, "" with no
+// service), and how many printers the daemon follows.
+type Settings struct {
+	AutoUpdate       bool   `json:"auto_update"`
+	UpdateChannel    string `json:"update_channel"`
+	CrashReports     bool   `json:"crash_reports"`
+	RemoteUpdate     bool   `json:"remote_update"`
+	Service          string `json:"service"`
+	ServiceManaged   string `json:"service_managed,omitempty"`
+	PrintersFollowed int    `json:"printers_followed"`
+}
+
+// The service kinds a report names, and who manages one.
+const (
+	ServiceSystemdUser   = "systemd-user"
+	ServiceSystemdSystem = "systemd-system"
+	ServiceLaunchd       = "launchd"
+	ServiceSchtasks      = "schtasks"
+	ServiceNone          = "none"
+	ServiceOther         = "other"
+	ManagedByLayerdeck   = "layerdeck"
+	ManagedOutside       = "outside"
+)
+
+// Services is every service kind a report may name.
+var Services = []string{ServiceSystemdUser, ServiceSystemdSystem, ServiceLaunchd, ServiceSchtasks, ServiceNone, ServiceOther}
+
+// UpdateReport is the last update's state: the website's request id ("" for
+// an automatic update), one of UpdateStates, the versions, a reason code
+// with failed and refused, and when the state last changed.
+type UpdateReport struct {
+	RequestID string `json:"request_id"`
+	State     string `json:"state"`
+	From      string `json:"from,omitempty"`
+	To        string `json:"to,omitempty"`
+	Reason    string `json:"reason,omitempty"`
+	At        string `json:"at"`
+}
+
+// UpdateStates is every state an update report may give.
+var UpdateStates = []string{"checking", "downloading", "installing", "restarting", "done", "failed", "refused", "up_to_date"}
 
 var (
 	// ProblemRE is a problem code.
@@ -80,16 +127,31 @@ var Unpostable = map[string]bool{
 // healthKeys is every key a health report may hold, with the form of its
 // values. Anything else is free text the contract does not allow.
 var healthKeys = map[string]*regexp.Regexp{
-	"client_id":                 ClientIDRE,
-	"version":                   VersionRE,
-	"problems[]":                ProblemRE,
-	"sent_at":                   regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$`),
-	"workers[].name":            NameRE,
-	"workers[].state":           regexp.MustCompile(`^(running|restarting|stopped|failed)$`),
-	"workers[].printer_id":      UUIDRE,
-	"workers[].restarts":        regexp.MustCompile(`^\d+$`),
-	"workers[].last_failure_at": regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$`),
+	"client_id":                  ClientIDRE,
+	"version":                    VersionRE,
+	"problems[]":                 ProblemRE,
+	"sent_at":                    regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$`),
+	"workers[].name":             NameRE,
+	"workers[].state":            regexp.MustCompile(`^(running|restarting|stopped|failed)$`),
+	"workers[].printer_id":       UUIDRE,
+	"workers[].restarts":         regexp.MustCompile(`^\d+$`),
+	"workers[].last_failure_at":  regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$`),
+	"settings.auto_update":       boolRE,
+	"settings.update_channel":    regexp.MustCompile(`^(stable|pre-release)$`),
+	"settings.crash_reports":     boolRE,
+	"settings.remote_update":     boolRE,
+	"settings.service":           regexp.MustCompile(`^(systemd-user|systemd-system|launchd|schtasks|none|other)$`),
+	"settings.service_managed":   regexp.MustCompile(`^(layerdeck|outside)$`),
+	"settings.printers_followed": regexp.MustCompile(`^\d{1,4}$`),
+	"update.request_id":          regexp.MustCompile(`^(|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$`),
+	"update.state":               regexp.MustCompile(`^(checking|downloading|installing|restarting|done|failed|refused|up_to_date)$`),
+	"update.from":                VersionRE,
+	"update.to":                  VersionRE,
+	"update.reason":              ProblemRE,
+	"update.at":                  regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$`),
 }
+
+var boolRE = regexp.MustCompile(`^(true|false)$`)
 
 // FreeText walks a health report's JSON and lists every key outside the
 // contract and every value that does not have its key's form: the daemon
@@ -183,10 +245,63 @@ func Clean(h Health) Health {
 		}
 	}
 	h.Workers = ws
+	h.Settings = cleanSettings(h.Settings)
+	h.Update = cleanUpdate(h.Update)
 	if _, err := time.Parse(time.RFC3339, h.SentAt); err != nil {
 		h.SentAt = ""
 	}
 	return h
+}
+
+// cleanSettings is s with a value outside the allow-list left out: an
+// unknown channel or service kind is dropped, as the server drops it.
+func cleanSettings(s *Settings) *Settings {
+	if s == nil {
+		return nil
+	}
+	c := *s
+	if !healthKeys["settings.update_channel"].MatchString(c.UpdateChannel) {
+		c.UpdateChannel = ""
+	}
+	if !slices.Contains(Services, c.Service) {
+		c.Service = ServiceOther
+	}
+	if c.ServiceManaged != ManagedByLayerdeck && c.ServiceManaged != ManagedOutside {
+		c.ServiceManaged = ""
+	}
+	c.PrintersFollowed = min(max(0, c.PrintersFollowed), 9999)
+	if c.UpdateChannel == "" {
+		return nil // a report never names a channel it does not know
+	}
+	return &c
+}
+
+// cleanUpdate is u with what does not have its form left out, and nil
+// when its state is not one of UpdateStates. A reason goes only with
+// failed and refused.
+func cleanUpdate(u *UpdateReport) *UpdateReport {
+	if u == nil || !slices.Contains(UpdateStates, u.State) {
+		return nil
+	}
+	c := *u
+	if !healthKeys["update.request_id"].MatchString(c.RequestID) {
+		c.RequestID = ""
+	}
+	if !VersionRE.MatchString(c.From) {
+		c.From = ""
+	}
+	if !VersionRE.MatchString(c.To) {
+		c.To = ""
+	}
+	if !ProblemRE.MatchString(c.Reason) || (c.State != "failed" && c.State != "refused") {
+		c.Reason = ""
+	}
+	t, err := time.Parse(time.RFC3339, c.At)
+	if err != nil {
+		return nil
+	}
+	c.At = t.UTC().Format(time.RFC3339)
+	return &c
 }
 
 // Fingerprint is what a change of health is measured by: the client id
@@ -198,6 +313,13 @@ func Fingerprint(h Health) string {
 	b.WriteString(h.ClientID + "|" + strings.Join(h.Problems, ","))
 	for _, w := range h.Workers {
 		b.WriteString("|" + w.Name + "/" + w.PrinterID + "=" + w.State + "#" + strconv.Itoa(w.Restarts))
+	}
+	if st := h.Settings; st != nil {
+		fmt.Fprintf(&b, "|settings=%t,%s,%t,%t,%s,%s,%d", st.AutoUpdate, st.UpdateChannel, st.CrashReports, st.RemoteUpdate,
+			st.Service, st.ServiceManaged, st.PrintersFollowed)
+	}
+	if u := h.Update; u != nil {
+		b.WriteString("|update=" + u.RequestID + "," + u.State + "," + u.From + "," + u.To + "," + u.Reason)
 	}
 	return b.String()
 }
