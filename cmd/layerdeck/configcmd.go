@@ -37,8 +37,9 @@ administrator) is not changed: set prints the line to put in it.
   auto_update                true or false: the daemon updates itself
   update_channel             stable or pre-release
   ams_preview                true or false: send each job's plate image
-  crash_reports              true or false (default): send a report when a
-                             part of the client crashes. It holds this
+  crash_reports              true (default) or false: send a report when a
+                             part of the client crashes. On unless set to
+                             false. It holds this
                              version, the system, which part crashed, the Go
                              error text for a runtime error, and function
                              names with line numbers. Never a token, an
@@ -136,7 +137,7 @@ var settings = map[string]setting{
 		},
 	},
 	"ams_preview":   flagSetting(func(c *config.Config) **bool { return &c.AMSPreview }, true),
-	"crash_reports": flagSetting(func(c *config.Config) **bool { return &c.CrashReports }, false),
+	"crash_reports": flagSetting(func(c *config.Config) **bool { return &c.CrashReports }, true),
 	"token_file": {
 		get: func(c config.Config) string { return c.TokenFile },
 		set: func(c *config.Config, v string) error { c.TokenFile = v; return nil },

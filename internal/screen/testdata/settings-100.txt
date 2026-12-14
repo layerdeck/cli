@@ -9,7 +9,7 @@ Layerdeck 2.0.0-test  ● daemon running
   Auto-update    off
   Channel        pre-release
   Previews       on
-  Crash reports  off
+  Crash reports  on
   Listener       connected
   Config         /home/me/.config/layerdeck/config.v2.json
 

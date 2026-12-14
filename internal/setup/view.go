@@ -487,7 +487,10 @@ func (m Model) updatesBody(w int) ([]string, int) {
 	case 1:
 		help = "Stable gets tested releases. Pre-release gets new ones first, and they may have problems."
 	case 2:
-		help = "Send a report to Layerdeck when a part of the client crashes? Space changes the answer. " + hint.CrashReports
+		help = "Crash reports are on. Space turns them off. " + hint.CrashReports
+		if !u.Crashes {
+			help = "Crash reports are off. Space turns them on. " + hint.CrashReports
+		}
 	}
 	out = append(out, para(m.s.Dim.Render(help), w, "")...)
 	return out, focus + off

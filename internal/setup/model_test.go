@@ -308,34 +308,38 @@ func TestTheUpdatesStep(t *testing.T) {
 	w.has("Auto-update off")
 }
 
-// Step 5 asks about crash reports, with no preselected, says what one
-// holds, and saves only a yes.
-func TestTheUpdatesStepAsksAboutCrashReportsWithNoPreselected(t *testing.T) {
+// Step 5 says crash reports are on, with yes preselected, says what one
+// holds, and writes crash_reports only when the person turns them off.
+func TestTheUpdatesStepHasCrashReportsOnWithYesPreselected(t *testing.T) {
 	f := newFake()
 	w := open(t, f, 100, 40)
 	w.press("5")
-	w.has("Crash reports no, send none")
-	w.press("down", "down")
-	w.has("Send a report to Layerdeck when a part of the client crashes?", "the Go error text for a runtime error",
-		"Never a token, an access code, a path, a serial or what a file holds.")
-	w.press("6")
-	w.has("crash reports off")
-	w.press("enter")
-	w.has("Done. q quits")
-	if f.cfg.CrashReports != nil {
-		t.Errorf("a no wrote crash_reports %v", *f.cfg.CrashReports)
-	}
-	f = newFake()
-	w = open(t, f, 100, 40)
-	w.press("5", "down", "down", "space")
 	w.has("Crash reports yes, send them")
+	w.press("down", "down")
+	w.has("Crash reports are on. Space turns them off.", "the Go error text for a runtime error",
+		"Never a token, an access code, a path, a serial or what a file holds.")
 	w.press("6")
 	w.has("crash reports on")
 	w.press("enter")
 	w.has("Done. q quits")
-	if !f.cfg.CrashReportsOn() {
-		t.Error("a yes was not saved")
+	if f.cfg.CrashReports != nil || !f.cfg.CrashReportsOn() {
+		t.Errorf("a yes wrote crash_reports %v", *f.cfg.CrashReports)
 	}
+	f = newFake()
+	w = open(t, f, 100, 40)
+	w.press("5", "down", "down", "space")
+	w.has("Crash reports no, send none", "Crash reports are off. Space turns them on.")
+	w.press("6")
+	w.has("crash reports off")
+	w.press("enter")
+	w.has("Done. q quits")
+	if f.cfg.CrashReports == nil || *f.cfg.CrashReports {
+		t.Errorf("a no wrote crash_reports %v, want false", f.cfg.CrashReports)
+	}
+	// A config that says false starts off, and a run that keeps it writes nothing new.
+	w = open(t, f, 100, 40)
+	w.press("5")
+	w.has("Crash reports no, send none")
 }
 
 // Step 6: every choice applied, with a result each.
@@ -345,7 +349,7 @@ func TestApplyRunsEveryStepWithAResult(t *testing.T) {
 	w := open(t, f, 100, 60)
 	w.press("2", "enter", accessCode, "enter", "y", "esc", "6")
 	w.has("Account maker@example.com", "Printers Bench, Office (not checked)", "Background install the service, running while logged out",
-		"Updates auto-update on, stable channel, crash reports off")
+		"Updates auto-update on, stable channel, crash reports on")
 	w.press("enter")
 	w.has("Config saved", "Service installed and started", "Daemon running", "Bench connected", "Office connected", "Test answered", "Done. q quits")
 	if len(f.cfg.Printers) != 2 {

@@ -160,7 +160,7 @@ func JoinWindows(argv []string) string {
 }
 
 // CrashReports says what a crash report holds, where a person turns them
-// on: layerdeck init, the status screen's Settings, and config --help.
+// off: layerdeck init, the status screen's Settings, and config --help.
 const CrashReports = "A crash report holds this version, the system (Linux, macOS or Windows, and the processor), which part crashed, " +
 	"the Go error text for a runtime error, and the function names with line numbers. " +
 	"Never a token, an access code, a path, a serial or what a file holds."

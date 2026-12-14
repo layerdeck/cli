@@ -68,17 +68,18 @@ type Config struct {
 	AutoUpdate    *bool        `json:"auto_update,omitempty"`
 	UpdateChannel string       `json:"update_channel,omitempty"`
 	AMSPreview    *bool        `json:"ams_preview,omitempty"`
-	// CrashReports turns crash reports on (internal/telemetry). Unset is
-	// off: nothing is sent until a person says yes.
+	// CrashReports turns crash reports off when false (internal/telemetry).
+	// Unset is on: reports are sent until a person turns them off, and an
+	// explicit false is that person's choice, kept by every later write.
 	CrashReports *bool                      `json:"crash_reports,omitempty"`
 	Printers     []Printer                  `json:"printers,omitempty"`
 	ImportedFrom string                     `json:"imported_from,omitempty"`
 	Extra        map[string]json.RawMessage `json:"-"`
 }
 
-// CrashReportsOn is whether crash reports are sent: only when
-// crash_reports is true.
-func (c Config) CrashReportsOn() bool { return c.CrashReports != nil && *c.CrashReports }
+// CrashReportsOn is whether crash reports are sent: unless crash_reports
+// is false.
+func (c Config) CrashReportsOn() bool { return c.CrashReports == nil || *c.CrashReports }
 
 // ServerOrDefault is the saved API address, or the public one.
 func (c Config) ServerOrDefault() string {

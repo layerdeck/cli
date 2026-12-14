@@ -6,7 +6,7 @@ Updates
   SETTING        VALUE
 [7m▸ Auto-update    on[m
   Channel        stable
-  Crash reports  no, send none
+  Crash reports  yes, send them
 
 With auto-update on, the daemon installs
 a new signed release of its channel by

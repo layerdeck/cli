@@ -10,7 +10,7 @@ Layerdeck 2.0.0-test  ● daemon running
 ● Updates   auto-update off, pre-release channel
             pre-release  2.0.0-test, latest
             stable       none published yet
-○ Reports   health not sent yet, crash reports off
+○ Reports   health not sent yet, crash reports on
 
 Printers
   ● Bench  connected, printing benchy: 42 %, layer 12 of 80, 34m left

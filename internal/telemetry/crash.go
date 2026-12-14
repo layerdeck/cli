@@ -1,6 +1,6 @@
 // Package telemetry is what the client tells the server about itself:
-// its health (always, from the daemon) and crash reports (only when the
-// config's crash_reports is true). Neither ever holds free text: no error
+// its health (always, from the daemon) and crash reports (unless the
+// config's crash_reports is false). Neither ever holds free text: no error
 // message but a Go runtime error's, no path, host, serial, address,
 // token or access code. The wire contract is POST /v1/bridge/health and
 // POST /v1/bridge/crashes.
@@ -59,8 +59,8 @@ type Crash struct {
 // NameRE is a worker's name: its kind, never a serial, host or path.
 var NameRE = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,39}$`)
 
-// Capture reports the panic r of worker, when the config turns crash
-// reports on: it builds the report and queues it for the daemon to send.
+// Capture reports the panic r of worker, unless the config turns crash
+// reports off: it builds the report and queues it for the daemon to send.
 // Call it from the deferred function that recovered r, before it returns,
 // so that the stack is still the panic's. It never panics and never
 // fails: a report that cannot be made is dropped, with a log line.

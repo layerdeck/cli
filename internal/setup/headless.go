@@ -50,12 +50,13 @@ settings, so it also repairs a setup.
   --auto-update            turn auto-update on
   --no-auto-update         turn auto-update off
   --channel stable|pre-release
-  --crash-reports          send a report when a part of the client crashes:
-                           this version, the system, which part crashed, the
-                           Go error text for a runtime error, and function
-                           names with line numbers. Never a token, an access
-                           code, a path, a serial or file contents
-  --no-crash-reports       turn crash reports off (the default)
+  --crash-reports          send a report when a part of the client crashes
+                           (the default): this version, the system, which
+                           part crashed, the Go error text for a runtime
+                           error, and function names with line numbers.
+                           Never a token, an access code, a path, a serial
+                           or file contents
+  --no-crash-reports       turn crash reports off
   --wait-test SECONDS      wait this long for a Test from the website (0)
 
 A setting no flag names keeps its value in the config.

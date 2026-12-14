@@ -165,34 +165,38 @@ func TestAtMostTwentyCrashesADay(t *testing.T) {
 	}
 }
 
-// Nothing is queued unless the config says crash_reports true.
-func TestCrashReportsAreOffByDefault(t *testing.T) {
+// A panic is queued unless the config says crash_reports false: a
+// config without the key has them on.
+func TestCrashReportsAreOnByDefault(t *testing.T) {
 	defer config.SetPath(filepath.Join(t.TempDir(), config.FileName))()
 	defer SetQueuePath(filepath.Join(t.TempDir(), QueueName))()
 	capture := func() {
 		defer func() { Capture("ams", recover()) }()
 		panicsHere()
 	}
-	for _, cfg := range []config.Config{{}, {CrashReports: ptr(false)}} {
+	if err := config.Save(config.Config{CrashReports: ptr(false)}); err != nil {
+		t.Fatal(err)
+	}
+	capture()
+	if n := len(DefaultQueue().Pending()); n != 0 {
+		t.Fatalf("crash_reports false: %d reports queued", n)
+	}
+	for _, cfg := range []config.Config{{}, {CrashReports: ptr(true)}} {
+		// A queue of its own: the same crash is kept at most once an hour.
+		restore := SetQueuePath(filepath.Join(t.TempDir(), QueueName))
 		if err := config.Save(cfg); err != nil {
 			t.Fatal(err)
 		}
 		capture()
-		if n := len(DefaultQueue().Pending()); n != 0 {
-			t.Fatalf("crash_reports %v: %d reports queued", cfg.CrashReports, n)
+		got := DefaultQueue().Pending()
+		if len(got) != 1 || got[0].Worker != "ams" || got[0].Frames[0].Func != Module+"/internal/telemetry.itemOf" {
+			t.Fatalf("crash_reports %v: queued %+v", cfg.CrashReports, got)
 		}
-	}
-	if err := config.Save(config.Config{CrashReports: ptr(true)}); err != nil {
-		t.Fatal(err)
-	}
-	capture()
-	got := DefaultQueue().Pending()
-	if len(got) != 1 || got[0].Worker != "ams" || got[0].Frames[0].Func != Module+"/internal/telemetry.itemOf" {
-		t.Fatalf("queued %+v", got)
-	}
-	// Turned off again: what waits is dropped.
-	if err := DefaultQueue().Clear(); err != nil || len(DefaultQueue().Pending()) != 0 {
-		t.Errorf("clear: %v", err)
+		// Turned off again: what waits is dropped.
+		if err := DefaultQueue().Clear(); err != nil || len(DefaultQueue().Pending()) != 0 {
+			t.Errorf("clear: %v", err)
+		}
+		restore()
 	}
 }
 

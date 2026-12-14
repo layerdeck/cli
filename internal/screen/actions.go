@@ -374,11 +374,7 @@ func (m Model) settingsAct() (tea.Model, tea.Cmd) {
 		on := !c.CrashReportsOn()
 		return m, m.save("turn crash reports "+onOff(on), "put this line in it: "+config.Line("crash_reports", on),
 			func(c *config.Config) (bool, error) {
-				if on {
-					c.CrashReports = &on
-				} else {
-					c.CrashReports = nil
-				}
+				c.CrashReports = &on
 				return true, nil
 			})
 	default:

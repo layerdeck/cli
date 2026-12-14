@@ -123,10 +123,11 @@ func printerRestarted(t *testing.T, a *fakeAPI) bool {
 	return false
 }
 
+// A config without crash_reports has them on: the panic is sent.
 func TestAWorkerThatPanicsSendsACrashReportWhenTheyAreOn(t *testing.T) {
 	a := newAPI(t, "tok")
 	a.takeReports = true
-	r := startReporting(t, a, ptr(true))
+	r := startReporting(t, a, nil)
 	eventually(t, "a crash report", func() bool { return len(a.posted(telemetry.CrashesPath)) == 1 })
 	raw := a.posted(telemetry.CrashesPath)[0]
 	c := decode(t, raw)
@@ -181,10 +182,11 @@ func TestAWorkerThatPanicsSendsACrashReportWhenTheyAreOn(t *testing.T) {
 	}
 }
 
+// crash_reports false is a person's choice: nothing is queued or sent.
 func TestNoCrashReportIsSentWhenTheyAreOff(t *testing.T) {
 	a := newAPI(t, "tok")
 	a.takeReports = true
-	r := startReporting(t, a, nil)
+	r := startReporting(t, a, ptr(false))
 	eventually(t, "a health report with the restart", func() bool { return printerRestarted(t, a) })
 	time.Sleep(100 * time.Millisecond) // a few more rounds of the health part
 	if got := a.posted(telemetry.CrashesPath); len(got) != 0 {

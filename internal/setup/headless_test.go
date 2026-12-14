@@ -116,27 +116,27 @@ func TestHeadlessKeepsTheSettingsItWasNotGiven(t *testing.T) {
 	}
 }
 
-// Crash reports stay off without --crash-reports, and a config's value is
-// kept unless a flag names one.
-func TestHeadlessCrashReportsAreOffUnlessAsked(t *testing.T) {
+// Crash reports are on without --no-crash-reports, which writes false,
+// and a config's value is kept unless a flag names one.
+func TestHeadlessCrashReportsAreOnUnlessTurnedOff(t *testing.T) {
 	f := newFake()
 	out, _ := headless(t, f, "--non-interactive", "--skip", "printers", "--no-service")
-	if f.cfg.CrashReports != nil {
+	if f.cfg.CrashReports != nil || !f.cfg.CrashReportsOn() {
 		t.Errorf("crash_reports %v", *f.cfg.CrashReports)
 	}
+	contains(t, out, "crash reports on (--no-crash-reports turns them off)")
+	out, _ = headless(t, f, "--non-interactive", "--skip", "printers", "--no-service", "--no-crash-reports")
+	if f.cfg.CrashReports == nil || *f.cfg.CrashReports {
+		t.Errorf("--no-crash-reports wrote %v, want false", f.cfg.CrashReports)
+	}
 	contains(t, out, "crash reports off (--crash-reports turns them on)")
-	out, _ = headless(t, f, "--non-interactive", "--skip", "printers", "--no-service", "--crash-reports")
+	_, _ = headless(t, f, "--non-interactive", "--skip", "printers", "--no-service")
+	if f.cfg.CrashReportsOn() {
+		t.Error("a run without the flag turned them on")
+	}
+	_, _ = headless(t, f, "--non-interactive", "--skip", "printers", "--no-service", "--crash-reports")
 	if !f.cfg.CrashReportsOn() {
 		t.Error("--crash-reports did not turn them on")
-	}
-	contains(t, out, "crash reports on (--no-crash-reports turns them off)")
-	_, _ = headless(t, f, "--non-interactive", "--skip", "printers", "--no-service")
-	if !f.cfg.CrashReportsOn() {
-		t.Error("a run without the flag turned them off")
-	}
-	_, _ = headless(t, f, "--non-interactive", "--skip", "printers", "--no-service", "--no-crash-reports")
-	if f.cfg.CrashReportsOn() {
-		t.Error("--no-crash-reports did not turn them off")
 	}
 	if _, _, err := ParseArgs([]string{"--crash-reports", "--no-crash-reports"}); err == nil {
 		t.Error("--crash-reports with --no-crash-reports: no error")
@@ -155,8 +155,14 @@ func TestHeadlessReadOnlyConfigGetsOnlyWhatChanges(t *testing.T) {
 	contains(t, out, "ok    Config           read-only, and nothing in it needs to change")
 	out, _ = headless(t, f, "--non-interactive", "--skip", "printers", "--no-service", "--channel", "pre-release")
 	contains(t, out, "warn  Config           Nothing was written", `"update_channel": "pre-release"`)
-	if strings.Contains(out, `"channel"`) || strings.Contains(out, "auto_update") {
+	if strings.Contains(out, `"channel"`) || strings.Contains(out, "auto_update") || strings.Contains(out, "crash_reports") {
 		t.Errorf("a line for what does not change, or the wrong key:\n%s", out)
+	}
+	// Crash reports turned off: the one line to add says false.
+	out, _ = headless(t, f, "--non-interactive", "--skip", "printers", "--no-service", "--no-crash-reports")
+	contains(t, out, "warn  Config           Nothing was written", `"crash_reports": false`)
+	if strings.Contains(out, "update_channel") {
+		t.Errorf("a line for what does not change:\n%s", out)
 	}
 	// A printer already set up as it would be: nothing to change.
 	f = newFake()

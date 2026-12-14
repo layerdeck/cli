@@ -17,7 +17,7 @@ Layerdeck 2.0.0-test  ● daemon running
             stable       none published
                          yet
 ○ Reports   health not sent yet, crash
-            reports off
+            reports on
 
 Printers
   ● Bench  connected, printing benchy:

@@ -225,7 +225,7 @@ func (s *Supervisor) keep(ctx context.Context, e *entry) {
 // value is kept only when the Go runtime raised it: anything else could
 // hold part of a request. A runtime panic's stack goes to the log too: its
 // frames name functions, files and lines, never a value. The panic is a
-// crash report when the config turns them on (telemetry.Capture).
+// crash report unless the config turns them off (telemetry.Capture).
 func (s *Supervisor) runOnce(ctx context.Context, e *entry) (err error) {
 	defer func() {
 		if r := recover(); r != nil {

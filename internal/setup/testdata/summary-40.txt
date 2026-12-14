@@ -12,7 +12,7 @@ Summary
 ○ Slicer      the line is shown on step
               4, nothing to apply
 ○ Updates     auto-update on, stable
-              channel, crash reports off
+              channel, crash reports on
 ○ Config      saved to the config
 
 Enter applies these: it writes the

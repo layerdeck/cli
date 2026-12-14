@@ -156,7 +156,7 @@ macOS, or in `%LOCALAPPDATA%\Layerdeck` on Windows.
 | `auto_update` | Install new releases by itself (at most every 6 hours) |
 | `update_channel` | `stable` or `pre-release` |
 | `ams_preview` | Read plate images and grams over FTPS |
-| `crash_reports` | Send a report when a part of the client crashes (off unless you turn it on) |
+| `crash_reports` | Send a report when a part of the client crashes (on unless you turn it off) |
 | `token_file` | Read the token from a file instead of the config |
 | `printers.SERIAL.ip` | A printer's address |
 | `printers.SERIAL.access_code_file` | Read a printer's access code from a file |
@@ -178,9 +178,10 @@ and how often it was started again. Never a message, a path, a host name,
 a serial or an address. A server too old to take it (HTTP 404) gets none
 until the daemon starts again.
 
-**Crash reports, only if you turn them on.** `crash_reports` is off
-until you say yes in `layerdeck init`, on the status screen's Settings
-tab, or with `layerdeck config set crash_reports true`. When a part of the
+**Crash reports, unless you turn them off.** `crash_reports` is on until
+you turn it off in `layerdeck init` (or `layerdeck init --no-crash-reports`),
+on the status screen's Settings tab, or with
+`layerdeck config set crash_reports false`. When a part of the
 client or a command crashes, the report holds this version, the system
 (Linux, macOS or Windows, and the processor), which part crashed, the Go
 error text for a runtime error (such as `index out of range`), and the
@@ -194,7 +195,7 @@ the setting off drops what waits.
 line:
 
 ```
-● Reports   health OK, crash reports off
+● Reports   health OK, crash reports on
 ```
 
 ## Updates
