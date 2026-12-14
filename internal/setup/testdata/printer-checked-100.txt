@@ -1,7 +1,7 @@
 Layerdeck setup 2.0.0-test
  1 Account [7m [m[7m2 Printers[m[7m [m 3 Background  4 Slicer  5 Updates  6 Apply 
 
-Bench  01P00A000000001 · P1S
+Bench  01P00A000000001, P1S
 ○ Address     192.168.1.50
 ○ Code        typed in (saved on apply)
 
@@ -41,4 +41,4 @@ Checks
 
 
 
-enter check again · c access code · a address · esc back · q quit
+enter check again, c access code, a address, esc back, q quit

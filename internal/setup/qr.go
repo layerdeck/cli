@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"fmt"
 	"strings"
 
 	"rsc.io/qr"
@@ -63,12 +64,12 @@ func cell(top, bottom, color, last bool) string {
 	if top {
 		fg = "97"
 	}
-	if last {
-		return "\x1b[" + fg + ";49m▀"
-	}
 	bg := "40"
-	if bottom {
+	switch {
+	case last:
+		bg = "49"
+	case bottom:
 		bg = "107"
 	}
-	return "\x1b[" + fg + ";" + bg + "m▀"
+	return fmt.Sprintf("\x1b[%s;%sm▀", fg, bg)
 }

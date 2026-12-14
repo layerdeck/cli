@@ -43,7 +43,7 @@ type Account struct {
 	} `json:"workspace"`
 }
 
-// Text is the account in one line: "maker@example.com · workspace
+// Text is the account in one line: "maker@example.com, workspace
 // Workshop". It is made safe for a terminal again (termsafe.Text): a
 // cache written by an older version may hold the server's text as it came.
 func (a Account) Text() string {
@@ -51,7 +51,7 @@ func (a Account) Text() string {
 	if name == "" {
 		return email
 	}
-	return email + " · workspace " + name
+	return email + ", workspace " + name
 }
 
 // Rejected says the server refused the token (401).

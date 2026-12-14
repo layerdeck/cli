@@ -101,7 +101,7 @@ func Site(cfg config.Config) (string, error) {
 	if api.SameServer(cfg.ServerOrDefault(), config.DefaultServer) {
 		return DefaultSite, nil
 	}
-	return "", fmt.Errorf("the website of %s is not known, so its releases cannot be read; link this computer (link saves it), or set it with: %s",
+	return "", fmt.Errorf("the website of %s is not known, so its releases cannot be read. Link this computer (link saves it), or set it with: %s",
 		api.Shown(cfg.ServerOrDefault()), hint.Command("config", "set", "site", "https://WEBSITE"))
 }
 
@@ -132,5 +132,5 @@ func UntestedNotice(tested []string, goos string) string {
 	if !ok || !Untested(tested, goos) {
 		return ""
 	}
-	return "Not yet tested on a real " + machine + ". It may not work; please report what happens."
+	return "Not yet tested on a real " + machine + ". It may not work. Please report what happens."
 }

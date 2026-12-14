@@ -243,7 +243,7 @@ func Describe(f Facts) Report {
 	if u.AutoUpdate {
 		auto = "on"
 	}
-	r := Report{Level: style.Info, Setting: "auto-update " + auto + " · " + u.Channel + " channel"}
+	r := Report{Level: style.Info, Setting: "auto-update " + auto + ", " + u.Channel + " channel"}
 	order := []string{u.Channel}
 	for _, ch := range Channels {
 		if ch != u.Channel {
@@ -274,11 +274,11 @@ func (f Facts) channelText(c control.ChannelRelease, followed bool) (string, sty
 	case c.None:
 		result = "none published yet"
 	case Compare(c.Latest, f.Current) > 0:
-		result, lv = c.Latest+" available · "+f.howToGet(c.Channel, followed), style.Warn
+		result, lv = c.Latest+" available, "+f.howToGet(c.Channel, followed), style.Warn
 	case Compare(c.Latest, f.Current) == 0:
-		result, lv = c.Latest+" · latest", style.Good
+		result, lv = c.Latest+", latest", style.Good
 	default:
-		result, lv = c.Latest+" · older than this one ("+f.Current+")", style.Good
+		result, lv = c.Latest+", older than this one ("+f.Current+")", style.Good
 	}
 	if !followed {
 		lv = style.Info
@@ -300,7 +300,7 @@ func (f Facts) channelText(c control.ChannelRelease, followed bool) (string, sty
 		return failed, lv
 	}
 	ago := style.Ago(c.CheckedAt, f.Now)
-	return failed + " · checked " + ago + " ago: " + result, lv
+	return failed + ", checked " + ago + " ago: " + result, lv
 }
 
 // howToGet is how a newer release of channel gets here: by itself within

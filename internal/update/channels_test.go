@@ -51,39 +51,39 @@ func TestANewerReleaseOfTheFollowedChannelSaysWhenItInstalls(t *testing.T) {
 	// its next wake-up after that.
 	r := describe("2.0.0-alpha.2", PreRelease, true, true, rfc(lookNow.Add(-2*time.Hour)),
 		good(PreRelease, "2.0.0-alpha.3"), good(Stable, ""))
-	sameLines(t, r, "auto-update on · pre-release channel",
-		"pre-release  2.0.0-alpha.3 available · installs within 4h 10m",
+	sameLines(t, r, "auto-update on, pre-release channel",
+		"pre-release  2.0.0-alpha.3 available, installs within 4h 10m",
 		"stable       none published yet")
 	if r.Level != style.Warn || r.Lines[0].Level != style.Warn {
 		t.Errorf("level %v, line %v: want the attention colour", r.Level, r.Lines[0].Level)
 	}
 	// Never looked: the daemon's next wake-up.
 	r = describe("2.0.0-alpha.2", PreRelease, true, true, "", good(PreRelease, "2.0.0-alpha.3"))
-	if got := r.Lines[0].Text; got != "2.0.0-alpha.3 available · installs within 10m" {
+	if got := r.Lines[0].Text; got != "2.0.0-alpha.3 available, installs within 10m" {
 		t.Errorf("text %q", got)
 	}
 	// The longest wait is the daemon's CheckEvery and one wake-up.
 	r = describe("2.0.0-alpha.2", PreRelease, true, true, rfc(lookNow), good(PreRelease, "2.0.0-alpha.3"))
-	if got := r.Lines[0].Text; got != "2.0.0-alpha.3 available · installs within 6h 10m" {
+	if got := r.Lines[0].Text; got != "2.0.0-alpha.3 available, installs within 6h 10m" {
 		t.Errorf("text %q", got)
 	}
 }
 
 func TestANewerReleaseWithAutoUpdateOffNamesTheCommand(t *testing.T) {
 	r := describe("2.0.0-alpha.2", PreRelease, false, true, "", good(PreRelease, "2.0.0-alpha.3"))
-	if got := r.Lines[0].Text; got != "2.0.0-alpha.3 available · run layerdeck update" {
+	if got := r.Lines[0].Text; got != "2.0.0-alpha.3 available, run layerdeck update" {
 		t.Errorf("text %q", got)
 	}
 	r = describe("2.0.0-alpha.2", PreRelease, true, false, "", good(PreRelease, "2.0.0-alpha.3"))
-	if got := r.Lines[0].Text; got != "2.0.0-alpha.3 available · installs once the daemon runs, or run layerdeck update" {
+	if got := r.Lines[0].Text; got != "2.0.0-alpha.3 available, installs once the daemon runs, or run layerdeck update" {
 		t.Errorf("text %q", got)
 	}
 }
 
 func TestTheLatestReleaseSaysLatest(t *testing.T) {
 	r := describe("2.0.0-alpha.3", PreRelease, true, true, "", good(PreRelease, "2.0.0-alpha.3"), good(Stable, ""))
-	sameLines(t, r, "auto-update on · pre-release channel",
-		"pre-release  2.0.0-alpha.3 · latest",
+	sameLines(t, r, "auto-update on, pre-release channel",
+		"pre-release  2.0.0-alpha.3, latest",
 		"stable       none published yet")
 	if r.Level != style.Good {
 		t.Errorf("level %v, want good", r.Level)
@@ -94,7 +94,7 @@ func TestAChannelWithNoReleaseSaysNonePublishedYet(t *testing.T) {
 	// Before any look too: while StableReleases is false no stable
 	// release can exist.
 	r := describe("2.0.0-alpha.3", Stable, false, true, "")
-	sameLines(t, r, "auto-update off · stable channel",
+	sameLines(t, r, "auto-update off, stable channel",
 		"stable       none published yet",
 		"pre-release  "+NotChecked)
 	if r.Level != style.Info {
@@ -104,9 +104,9 @@ func TestAChannelWithNoReleaseSaysNonePublishedYet(t *testing.T) {
 
 func TestANewerReleaseOnTheOtherChannelSaysHowToSwitch(t *testing.T) {
 	r := describe("2.0.0-alpha.2", Stable, true, true, "", good(Stable, ""), good(PreRelease, "2.0.0-alpha.3"))
-	sameLines(t, r, "auto-update on · stable channel",
+	sameLines(t, r, "auto-update on, stable channel",
 		"stable       none published yet",
-		"pre-release  2.0.0-alpha.3 available · switch with layerdeck config set update_channel pre-release")
+		"pre-release  2.0.0-alpha.3 available, switch with layerdeck config set update_channel pre-release")
 	if r.Level != style.Info || r.Lines[1].Level != style.Info {
 		t.Errorf("level %v, line %v: the channel not followed needs no attention", r.Level, r.Lines[1].Level)
 	}
@@ -117,7 +117,7 @@ func TestAnUnreachableWebsiteKeepsTheLastAnswer(t *testing.T) {
 	pre.CheckedAt = rfc(lookNow.Add(-2 * time.Hour))
 	pre.TriedAt, pre.Error, pre.Unreachable = rfc(lookNow), "could not read …", true
 	r := describe("2.0.0-alpha.3", PreRelease, true, true, "", pre)
-	if got := r.Lines[0].Text; got != "couldn't reach www.layerdeck.net · checked 2h ago: 2.0.0-alpha.3 · latest" {
+	if got := r.Lines[0].Text; got != "couldn't reach www.layerdeck.net, checked 2h ago: 2.0.0-alpha.3, latest" {
 		t.Errorf("text %q", got)
 	}
 	if !r.Lines[0].Failed || r.Level != style.Good {
@@ -130,7 +130,7 @@ func TestAnUnreachableWebsiteWithNoLastAnswerSaysSo(t *testing.T) {
 	stable := down
 	stable.Channel = Stable
 	r := describe("2.0.0-alpha.3", PreRelease, true, true, "", down, stable)
-	sameLines(t, r, "auto-update on · pre-release channel",
+	sameLines(t, r, "auto-update on, pre-release channel",
 		"pre-release  couldn't reach www.layerdeck.net",
 		"stable       none published yet")
 }

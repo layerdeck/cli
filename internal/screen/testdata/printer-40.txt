@@ -12,12 +12,12 @@ Bench  01P00A000000001
 ○ Cert      trusted (abababababab…)
 
 Slots
-  AMS 1 slot 1    loaded · Bambu PLA
-                  Basic · #FF8800 · left
+  AMS 1 slot 1    loaded, Bambu PLA
+                  Basic, #FF8800, left
                   70 %
   AMS 1 slot 2    empty
-  AMS HT 1        loaded · Bambu PETG HF
-                  · #1A1A1A · left 35 %
+  AMS HT 1        loaded, Bambu PETG HF,
+                  #1A1A1A, left 35 %
   External spool  unidentified
 
 
@@ -25,6 +25,6 @@ Slots
 
 
 
-esc back · w watcher on/off · a address
-c access code · d run the checks
-tab next tab · ↑↓ move · q quit
+esc back, w watcher on/off, a address
+c access code, d run the checks
+tab next tab, ↑↓ move, q quit

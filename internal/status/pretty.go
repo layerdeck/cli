@@ -219,5 +219,5 @@ func joinNonEmpty(parts []string) string {
 			out = append(out, p)
 		}
 	}
-	return strings.Join(out, " · ")
+	return strings.Join(out, ", ")
 }

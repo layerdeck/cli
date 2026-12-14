@@ -150,7 +150,7 @@ func reason(err error) string {
 	var he *api.HTTPError
 	if errors.As(err, &he) {
 		if he.Status >= http.StatusInternalServerError {
-			return fmt.Sprintf("the server answered %d; try again in a few minutes", he.Status)
+			return fmt.Sprintf("the server answered %d. Try again in a few minutes", he.Status)
 		}
 		return fmt.Sprintf("the server answered %d", he.Status)
 	}

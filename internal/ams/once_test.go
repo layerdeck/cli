@@ -263,7 +263,7 @@ func TestARefusalOfTheServerIsSaidWithItsFix(t *testing.T) {
 	w.save(cfg)
 	w.api.fail(0, nil, "")
 	code, _, errOut := w.run("")
-	if code != 1 || !strings.Contains(errOut, "the server rejected this computer's token (revoked?); relink with: /opt/ld/layerdeck link") {
+	if code != 1 || !strings.Contains(errOut, "the server rejected this computer's token (revoked?). Relink with: /opt/ld/layerdeck link") {
 		t.Errorf("401: exit %d, stderr %q", code, errOut)
 	}
 }

@@ -67,7 +67,7 @@ func (s Style) Mark(l Level) string {
 	return s.Dim("○")
 }
 
-// Check is the level's symbol for a check: ✓, !, ✗, or · for a note.
+// Check is the level's symbol for a check: ✓, !, ✗, or i for a note.
 func (s Style) Check(l Level) string {
 	switch l {
 	case Good:
@@ -77,7 +77,7 @@ func (s Style) Check(l Level) string {
 	case Bad:
 		return s.Red("✗")
 	}
-	return s.Cyan("·")
+	return s.Cyan("i")
 }
 
 // Tone colours text by level: green, yellow, red, or as it is for Info.

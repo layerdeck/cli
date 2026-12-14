@@ -12,7 +12,7 @@ Layerdeck 2.0.0-test  ● daemon running
   Listener     connected
   Config       /home/me/.config/layerdeck/config.v2.json
 
-Enter links this computer to another server; its saved items and history for this one are cleared.
+Enter links this computer to another server. Its saved items and history for this one are cleared.
 
 
 
@@ -27,4 +27,4 @@ Enter links this computer to another server; its saved items and history for thi
 
 
 
-enter change · tab next tab · ↑↓ move · q quit
+enter change, tab next tab, ↑↓ move, q quit

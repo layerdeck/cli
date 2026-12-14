@@ -40,5 +40,5 @@ on the website.
 
 
 
-enter link · e other server · s skip
-1-6 step · q quit
+enter link, e other server, s skip
+1-6 step, q quit

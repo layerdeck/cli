@@ -100,7 +100,7 @@ func TestAClickOnATabFindsIt(t *testing.T) {
 func TestHelpWrapsBetweenKeys(t *testing.T) {
 	keys := []Key{{"tab", "next tab"}, {"↑↓", "move"}, {"enter", "open"}, {"r", "refresh"}, {"q", "quit"}}
 	wide := Help(NewStyles(false), 120, keys...)
-	if strings.Contains(wide, "\n") || !strings.Contains(wide, "tab next tab · ↑↓ move") {
+	if strings.Contains(wide, "\n") || !strings.Contains(wide, "tab next tab, ↑↓ move") {
 		t.Errorf("wide help: %q", wide)
 	}
 	narrow := Help(NewStyles(false), 24, keys...)
@@ -151,7 +151,7 @@ func TestTableFitsItsColumnsOrStacksItsRows(t *testing.T) {
 	}
 	table.Columns[2].Label = "grams"
 	narrow = table.View(s, 20)
-	if !strings.Contains(narrow, "Bench · grams 12.5") {
+	if !strings.Contains(narrow, "Bench, grams 12.5") {
 		t.Errorf("the stacked row does not carry its other columns:\n%s", narrow)
 	}
 	inline := Table{Columns: []Column{{Title: "SETTING", Min: 8}, {Title: "VALUE", Min: 30}},

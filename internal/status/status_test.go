@@ -100,8 +100,8 @@ func TestTextShowsEveryPartAndProblem(t *testing.T) {
 		"Daemon    running since 2026-12-03T08:00:00Z (run 0123456789abcdef, pid 4242)\n" +
 		"Server    https://api.layerdeck.net (token set)\n" +
 		"Config    /home/me/.config/layerdeck/config.v2.json\n" +
-		"Listener  connected since 2026-12-03T08:00:01Z; last Test answered 2026-12-03T08:10:00Z\n" +
-		"Outbox    2 waiting, 1 rejected; next try 2026-12-03T08:15:00Z (the server is failing (the server answered 503))\n" +
+		"Listener  connected since 2026-12-03T08:00:01Z, last Test answered 2026-12-03T08:10:00Z\n" +
+		"Outbox    2 waiting, 1 rejected, next try 2026-12-03T08:15:00Z (the server is failing (the server answered 503))\n" +
 		"Printers  none watched\n" +
 		"Problems  the outbox is full\n" +
 		"            fix: /opt/ld/layerdeck outbox\n"
@@ -216,7 +216,7 @@ func TestServiceText(t *testing.T) {
 		}
 	}
 	st := control.Status{Daemon: control.NotRunning, Service: control.Service{Manager: "systemd", Unit: "layerdeck.service", State: "installed", Path: "/u/layerdeck.service"}}
-	if got := Text(st); !strings.Contains(got, "Daemon    not running\nService   layerdeck.service (systemd), not running; /u/layerdeck.service\n") {
+	if got := Text(st); !strings.Contains(got, "Daemon    not running\nService   layerdeck.service (systemd), not running, /u/layerdeck.service\n") {
 		t.Errorf("text:\n%s", got)
 	}
 }

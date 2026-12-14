@@ -57,10 +57,10 @@ func TestCommandNamesTheRealBinary(t *testing.T) {
 	if got := Command("link"); got != want {
 		t.Errorf("Command = %q, want %q", got, want)
 	}
-	if NotLinked() != "this computer is not linked yet; link it with: "+want {
+	if NotLinked() != "this computer is not linked yet. Link it with: "+want {
 		t.Errorf("NotLinked = %q", NotLinked())
 	}
-	if RejectedToken() != "the server rejected this computer's token (revoked?); relink with: "+want {
+	if RejectedToken() != "the server rejected this computer's token (revoked?). Relink with: "+want {
 		t.Errorf("RejectedToken = %q", RejectedToken())
 	}
 	if Command() != JoinPOSIX([]string{Program()}) && Command() != JoinWindows([]string{Program()}) {

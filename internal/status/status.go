@@ -153,7 +153,7 @@ func Text(st control.Status) string {
 	if st.Service.Manager != "" {
 		text := ServiceText(st.Service)
 		if st.Service.Path != "" {
-			text += "; " + st.Service.Path
+			text += ", " + st.Service.Path
 		}
 		row("Service", text)
 	}
@@ -163,7 +163,7 @@ func Text(st control.Status) string {
 	o := st.Outbox
 	waiting := fmt.Sprintf("%d waiting, %d rejected", o.Waiting, o.Rejected)
 	if o.NextTry != "" {
-		waiting += "; next try " + o.NextTry
+		waiting += ", next try " + o.NextTry
 	}
 	if o.LastError != "" {
 		waiting += " (" + o.LastError + ")"
@@ -222,10 +222,10 @@ func partText(p control.Part, named bool) string {
 		s += " (" + p.Detail + ")"
 	}
 	if p.LastTest != "" {
-		s += "; last Test answered " + p.LastTest
+		s += ", last Test answered " + p.LastTest
 	}
 	if job := JobText(p.Job); job != "" {
-		s += "; " + job
+		s += ", " + job
 	}
 	return s
 }

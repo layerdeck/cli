@@ -119,7 +119,7 @@ func TestClearOtherServersDeletesOnlyItemsItCouldRead(t *testing.T) {
 	}
 	before := snapshot()
 	for _, server := range []string{"", "https://", "https://u:p@x.example"} {
-		if code, _, errOut := run(t, s, server, "tok", "clear", "--other-servers"); code != 1 || !strings.Contains(errOut, "nothing was deleted") {
+		if code, _, errOut := run(t, s, server, "tok", "clear", "--other-servers"); code != 1 || !strings.Contains(errOut, "Nothing was deleted") {
 			t.Errorf("server %q: exit %d, stderr %q", server, code, errOut)
 		}
 	}
@@ -161,7 +161,7 @@ func TestClearSaysWhatItCouldNotDelete(t *testing.T) {
 		t.Errorf("clear: %d %q", code, out)
 	}
 	if !strings.Contains(errOut, b) || !strings.Contains(errOut, "operation not permitted") ||
-		!strings.Contains(errOut, "make "+filepath.Dir(b)+" writable") || strings.Contains(errOut, a) || strings.Contains(errOut, c) {
+		!strings.Contains(errOut, "Make "+filepath.Dir(b)+" writable") || strings.Contains(errOut, a) || strings.Contains(errOut, c) {
 		t.Errorf("stderr %q", errOut)
 	}
 	if _, err := os.Stat(a); err == nil {

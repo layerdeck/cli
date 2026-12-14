@@ -201,7 +201,7 @@ func (s *Store) deliver(ctx context.Context, item *Item, server, token string, t
 		status, resp = he.Status, he.Body
 		switch {
 		case status == http.StatusUnauthorized || status == http.StatusForbidden:
-			sayOnce(hint.RejectedToken() + "; saved items wait until then")
+			sayOnce(hint.RejectedToken() + ". Saved items wait until then")
 			return "stop", status, resp, fmt.Sprintf("the token was refused (%d)", status), 0
 		case status == http.StatusTooManyRequests:
 			return "stop", status, resp, "the server asked to wait (429)", parseRetryAfter(he.Header.Get("Retry-After"))
@@ -384,7 +384,7 @@ func (s *Store) Flush(ctx context.Context, o FlushOptions) FlushResult {
 			r.Stopped = "another Layerdeck process is sending saved items"
 			return r
 		}
-		r.Stopped = fmt.Sprintf("cannot use the outbox %s (%v); make it a folder of yours that is not a link; the saved items stay", s.Dir, short(err))
+		r.Stopped = fmt.Sprintf("cannot use the outbox %s (%v). Make it a folder of yours that is not a link. The saved items stay", s.Dir, short(err))
 		logx.Warnf("%s", r.Stopped)
 		return r
 	}
@@ -547,7 +547,7 @@ func (s *Store) Flush(ctx context.Context, o FlushOptions) FlushResult {
 		}
 	}
 	if old > 0 {
-		sayOnce(fmt.Sprintf("%d saved items are older than %d days; they are still sent, with their own times", old, OldDays))
+		sayOnce(fmt.Sprintf("%d saved items are older than %d days. They are still sent, with their own times", old, OldDays))
 	}
 	if len(others) > 0 {
 		names := make([]string, 0, len(others))
@@ -555,7 +555,7 @@ func (s *Store) Flush(ctx context.Context, o FlushOptions) FlushResult {
 			names = append(names, o)
 		}
 		sort.Strings(names)
-		sayOnce(fmt.Sprintf("%d saved items are for %s, not %s that this computer is linked to now; they stay saved and go only "+
+		sayOnce(fmt.Sprintf("%d saved items are for %s, not %s that this computer is linked to now. They stay saved and go only "+
 			"to their own server. Drop them with: %s", r.OtherServer, strings.Join(names, ", "), server, hint.Command("outbox", "clear", "--other-servers")))
 	}
 	backlog := 0

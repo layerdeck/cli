@@ -169,7 +169,7 @@ func TestNotRunningNamesTheFixForThisComputersService(t *testing.T) {
 		{control.Service{Manager: "systemd", Unit: "layerdeck.service", State: "missing"}, ServiceMissing,
 			"/opt/layerdeck/layerdeck service install", "no service starts it"},
 		{control.Service{Manager: "systemd", Unit: "layerdeck.service", State: "installed"}, ServiceStopped,
-			"start it with: /opt/layerdeck/layerdeck service restart; if it stops again, see why in " + log, "layerdeck.service is installed"},
+			"start it with: /opt/layerdeck/layerdeck service restart. If it stops again, see why in " + log, "layerdeck.service is installed"},
 		{control.Service{Manager: "launchd", Unit: "app.layerdeck.layerdeck", State: "managed"}, ServiceStopped,
 			"/opt/layerdeck/layerdeck service restart", "app.layerdeck.layerdeck is installed"},
 		{control.Service{Manager: "systemd", Unit: "layerdeck.service", State: "installed", Running: true}, DaemonNotRunning,

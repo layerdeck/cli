@@ -53,11 +53,11 @@ func Config(err error) control.Problem {
 	case errors.As(err, &broken):
 		return control.Problem{ID: ConfigUnreadable,
 			Summary: fmt.Sprintf("the config %s cannot be read as a Layerdeck config (%v), so nothing is sent", absolute(broken.Path), broken.Err),
-			Fix:     "fix or replace " + absolute(broken.Path) + "; a running daemon reads it again within seconds"}
+			Fix:     "fix or replace " + absolute(broken.Path) + ". A running daemon reads it again within seconds"}
 	}
 	return control.Problem{ID: ConfigUnreadable,
 		Summary: fmt.Sprintf("the config cannot be used (%v), so nothing is sent", err),
-		Fix:     "fix or replace " + ConfigFile() + "; a running daemon reads it again within seconds"}
+		Fix:     "fix or replace " + ConfigFile() + ". A running daemon reads it again within seconds"}
 }
 
 // TokenFile: token_file is set and cannot be read.
@@ -77,15 +77,15 @@ func Unlinked() control.Problem {
 // Rejected: the server answered 401 to the token, and sending is paused.
 func Rejected() control.Problem {
 	return control.Problem{ID: TokenRejected,
-		Summary: "the server rejected this computer's token (revoked?); sending is paused until it is linked again, or until the event stream connects with this token again",
+		Summary: "the server rejected this computer's token (revoked?), so sending is paused until it is linked again, or until the event stream connects with this token again",
 		Fix:     hint.Command("link")}
 }
 
 // Full: the outbox holds its cap of items.
 func Full(waiting, max int) control.Problem {
 	return control.Problem{ID: OutboxFull,
-		Summary: fmt.Sprintf("the outbox is full (%d of %d items); new items push out older ones, plate images first", waiting, max),
-		Fix:     "let this computer reach the server; see what waits with: " + hint.Command("outbox")}
+		Summary: fmt.Sprintf("the outbox is full (%d of %d items): new items push out older ones, plate images first", waiting, max),
+		Fix:     "let this computer reach the server. See what waits with: " + hint.Command("outbox")}
 }
 
 // NoDaemon: nothing serves the control socket, and no service manager
@@ -106,7 +106,7 @@ const notRunning = "nothing answers the website's Test button, and saved items g
 func NotRunning(svc control.Service, log string) control.Problem {
 	why := ""
 	if log != "" {
-		why = "; if it stops again, see why in " + log
+		why = ". If it stops again, see why in " + log
 	}
 	switch {
 	case svc.Manager == "" || svc.Manager == service.None:
@@ -120,7 +120,7 @@ func NotRunning(svc control.Service, log string) control.Problem {
 		// starting, or it serves another socket (another runtime folder).
 		return control.Problem{ID: DaemonNotRunning,
 			Summary: fmt.Sprintf("the Layerdeck service %s runs, but no daemon answers on this computer's control socket: it is still starting, or it runs with another runtime folder", svc.Unit),
-			Fix:     "wait a few seconds and check again with: " + hint.Command("status") + "; if it stays so, restart it with: " + hint.Command("service", "restart") + why}
+			Fix:     "wait a few seconds and check again with: " + hint.Command("status") + ". If it stays so, restart it with: " + hint.Command("service", "restart") + why}
 	}
 	return control.Problem{ID: ServiceStopped,
 		Summary: fmt.Sprintf("the Layerdeck service %s is installed, but its daemon is not running: %s", svc.Unit, notRunning),

@@ -92,12 +92,12 @@ func Argv(words ...string) []string {
 }
 
 // NotLinked is not_linked_message.
-func NotLinked() string { return "this computer is not linked yet; link it with: " + Command("link") }
+func NotLinked() string { return "this computer is not linked yet. Link it with: " + Command("link") }
 
 // RejectedToken is rejected_token_message: the server answered 401 to the
 // saved token.
 func RejectedToken() string {
-	return "the server rejected this computer's token (revoked?); relink with: " + Command("link")
+	return "the server rejected this computer's token (revoked?). Relink with: " + Command("link")
 }
 
 var unsafePOSIX = regexp.MustCompile(`[^A-Za-z0-9_@%+=:,./-]`)

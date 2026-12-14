@@ -62,7 +62,7 @@ var Channels = []string{Stable, PreRelease}
 // CheckChannel refuses a channel that is not stable or pre-release.
 func CheckChannel(channel string) error {
 	if !slices.Contains(Channels, channel) {
-		return fmt.Errorf("there is no %q channel; use stable or pre-release", channel)
+		return fmt.Errorf("there is no %q channel. Use stable or pre-release", channel)
 	}
 	return nil
 }

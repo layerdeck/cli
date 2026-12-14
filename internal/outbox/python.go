@@ -144,7 +144,7 @@ func (s *Store) ImportPythonBy(pyDir string, deadline time.Time) (int, error) {
 	case errors.Is(err, fs.ErrNotExist):
 		return 0, nil
 	case err != nil:
-		return 0, fmt.Errorf("cannot look at the Python outbox %s (%w); it is tried again next time", pyDir, err)
+		return 0, fmt.Errorf("cannot look at the Python outbox %s (%w). It is tried again next time", pyDir, err)
 	case !st.IsDir():
 		return 0, nil // not a queue Python wrote; looked at again next time
 	}
@@ -156,7 +156,7 @@ func (s *Store) ImportPythonBy(pyDir string, deadline time.Time) (int, error) {
 	}
 	pyLock, err := fsx.LockForeign(filepath.Join(pyDir, ".lock"), max(0, time.Until(limit)))
 	if err != nil {
-		return 0, fmt.Errorf("the Python outbox %s is busy (%w); it is tried again next time", pyDir, err)
+		return 0, fmt.Errorf("the Python outbox %s is busy (%w). It is tried again next time", pyDir, err)
 	}
 	defer func() { _ = pyLock.Unlock() }()
 	lock, err := s.lockQueue(limit)
@@ -172,7 +172,7 @@ func (s *Store) ImportPythonBy(pyDir string, deadline time.Time) (int, error) {
 	if err != nil {
 		logx.Warnf("cannot use the list of items already copied from the Python outbox (%v); nothing is copied until it can be read; "+
 			"make %s readable, or delete it only if you are sure no item was copied, and it is tried again next time", err, importProgress)
-		return 0, fmt.Errorf("the record of copied items %s cannot be used (%w); it is tried again next time", importProgress, err)
+		return 0, fmt.Errorf("the record of copied items %s cannot be used (%w). It is tried again next time", importProgress, err)
 	}
 	// seen counts the items this import has met, now or in an earlier
 	// incomplete run. Python 1.6.12 makes its outbox folder on every flush,
@@ -196,7 +196,7 @@ func (s *Store) ImportPythonBy(pyDir string, deadline time.Time) (int, error) {
 				if n > 0 {
 					logx.Infof("copied %d saved items from the Python outbox %s so far; the rest is copied next run", n, pyDir)
 				}
-				return n, fmt.Errorf("the copy of the Python outbox %s stopped at its time limit after %d items; the rest is copied next run", pyDir, n)
+				return n, fmt.Errorf("the copy of the Python outbox %s stopped at its time limit after %d items. The rest is copied next run", pyDir, n)
 			}
 			raw, err := os.ReadFile(src)
 			if err != nil {
@@ -236,7 +236,7 @@ func (s *Store) ImportPythonBy(pyDir string, deadline time.Time) (int, error) {
 		logx.Infof("copied %d saved items from the Python outbox %s; it is left as it was", n, pyDir)
 	}
 	if missed > 0 {
-		return n, fmt.Errorf("%d things in the Python outbox %s could not be read; they are tried again next time", missed, pyDir)
+		return n, fmt.Errorf("%d things in the Python outbox %s could not be read. They are tried again next time", missed, pyDir)
 	}
 	if seen == 0 {
 		return 0, nil // an empty Python outbox: looked at again next time

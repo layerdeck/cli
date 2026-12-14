@@ -60,12 +60,12 @@ func TestHeadlessRunsEveryStepFromFlags(t *testing.T) {
 	if code != 0 {
 		t.Errorf("exit %d", code)
 	}
-	contains(t, out, "1. Account", "ok    Account          maker@example.com · workspace Workshop",
+	contains(t, out, "1. Account", "ok    Account          maker@example.com, workspace Workshop",
 		"2. Printers", "Bench (01P00A000000001) at 192.168.1.50", "ok    Certificate      trusted", "ok    Access code      accepted",
-		"Office (01P00A000000002): not chosen", "Garage (01S00C000000009) is on this network but not on your account; add it at https://www.layerdeck.net/workshop/printers",
+		"Office (01P00A000000002): not chosen", "Garage (01S00C000000009) is on this network but not on your account. Add it at https://www.layerdeck.net/workshop/printers",
 		"Prusa is not followed by this client (prusa)",
 		"3. Background", "4. Slicer", "/home/me/bin/layerdeck", "Bambu Studio: Prepare",
-		"5. Updates", "auto-update on · pre-release channel",
+		"5. Updates", "auto-update on, pre-release channel",
 		"6. Apply", "ok    Config           saved", "ok    Service          installed and started", "ok    Daemon           running",
 		"ok    Bench            connected", "ok    Test             answered")
 	if len(f.cfg.Printers) != 1 {
@@ -94,7 +94,7 @@ func TestHeadlessKeepsTheSettingsItWasNotGiven(t *testing.T) {
 	if f.cfg.AutoUpdate == nil || !*f.cfg.AutoUpdate || f.cfg.UpdateChannel != "pre-release" {
 		t.Errorf("auto-update %v, channel %q", f.cfg.AutoUpdate, f.cfg.UpdateChannel)
 	}
-	contains(t, out, "auto-update on · pre-release channel (as set; --no-auto-update or --channel change it)")
+	contains(t, out, "auto-update on, pre-release channel (as set, --no-auto-update or --channel change it)")
 	if strings.Contains(strings.Join(f.Steps(), ","), "install") {
 		t.Errorf("--no-service installed: %q", f.Steps())
 	}
@@ -104,7 +104,7 @@ func TestHeadlessKeepsTheSettingsItWasNotGiven(t *testing.T) {
 	if f.cfg.AutoUpdate != nil || f.cfg.UpdateChannel != "" {
 		t.Errorf("auto-update %v, channel %q", f.cfg.AutoUpdate, f.cfg.UpdateChannel)
 	}
-	contains(t, out, "auto-update off · stable channel (as set; --auto-update or --channel change it)")
+	contains(t, out, "auto-update off, stable channel (as set, --auto-update or --channel change it)")
 	f = newFake()
 	f.cfg.AutoUpdate = &on
 	_, _ = headless(t, f, "--non-interactive", "--skip", "printers", "--no-service", "--no-auto-update")
@@ -317,7 +317,7 @@ func TestHeadlessLinks(t *testing.T) {
 	f.claims = 2
 	out, _ := headless(t, f, "--non-interactive", "--skip", "printers,background,updates")
 	contains(t, out, "Approve this computer: open https://www.layerdeck.net/link?code=ABCD-0001 where you are signed in", "the code ABCD-0001",
-		"ok    Account          maker@example.com · workspace Workshop")
+		"ok    Account          maker@example.com, workspace Workshop")
 	if f.cfg.Token != newToken {
 		t.Errorf("token not saved")
 	}
@@ -346,7 +346,7 @@ func TestHeadlessUntestedPlatform(t *testing.T) {
 	o, _, _ := ParseArgs([]string{"--non-interactive", "--skip", "account,printers,background,slicer,updates"})
 	var out bytes.Buffer
 	Headless(context.Background(), d, o, &out, waits)
-	contains(t, out.String(), "note: Not yet tested on a real Mac. It may not work; please report what happens.")
+	contains(t, out.String(), "note: Not yet tested on a real Mac. It may not work. Please report what happens.")
 }
 
 func TestParseArgsRefusesSecretsAndBadValues(t *testing.T) {

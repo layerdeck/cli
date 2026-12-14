@@ -45,7 +45,7 @@ func TestFetchReadsTheEmailAndTheWorkspace(t *testing.T) {
 	if got.Email != "maker@example.com" || got.Workspace.Name != "Workshop" || got.Workspace.ID != "w1" {
 		t.Errorf("got %+v", got)
 	}
-	if got.Text() != "maker@example.com · workspace Workshop" {
+	if got.Text() != "maker@example.com, workspace Workshop" {
 		t.Errorf("text %q", got.Text())
 	}
 }

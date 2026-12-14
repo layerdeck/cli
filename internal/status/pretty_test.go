@@ -24,10 +24,10 @@ func TestPrettyShowsEveryPartWithHowLongAndTheFixes(t *testing.T) {
 		Problems: []control.Problem{{ID: "outbox_full", Summary: "the outbox is full", Fix: "/opt/ld/layerdeck outbox"}},
 	}
 	want := "Layerdeck 2.0.0-alpha.2\n\n" +
-		"● Daemon    running for 12m  pid 4242 · run 01234567\n" +
+		"● Daemon    running for 12m  pid 4242, run 01234567\n" +
 		"● Server    api.layerdeck.net  token set\n" +
 		"● Listener  connected for 11m  last Test 2m ago\n" +
-		"● Outbox    2 waiting, 1 rejected  next try in 30s · the server answered 503\n" +
+		"● Outbox    2 waiting, 1 rejected  next try in 30s, the server answered 503\n" +
 		"\nPrinters\n" +
 		"  ● 22E8BJ632001431  connected for 2h 12m\n" +
 		"  ● P1S              access refused  type the code on its screen\n" +
@@ -92,12 +92,12 @@ func TestPrettyShowsEachChannelsNewestRelease(t *testing.T) {
 				{Channel: "pre-release", Latest: "2.0.0-alpha.3", CheckedAt: at, TriedAt: at},
 			}}}
 	got := Pretty(st, now, style.Terminal(false))
-	want := "● Updates   auto-update off · pre-release channel\n" +
-		"            pre-release  2.0.0-alpha.3 available · run "
+	want := "● Updates   auto-update off, pre-release channel\n" +
+		"            pre-release  2.0.0-alpha.3 available, run "
 	if !strings.Contains(got, want) || !strings.Contains(got, "            stable       none published yet\n") {
 		t.Errorf("got\n%s", got)
 	}
-	if text := Text(st); !strings.Contains(text, "Updates   auto-update off · pre-release channel\n          pre-release  2.0.0-alpha.3 available · run ") {
+	if text := Text(st); !strings.Contains(text, "Updates   auto-update off, pre-release channel\n          pre-release  2.0.0-alpha.3 available, run ") {
 		t.Errorf("text\n%s", text)
 	}
 }

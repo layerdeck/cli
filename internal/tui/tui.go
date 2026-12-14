@@ -176,10 +176,10 @@ func (t Tabs) At(width, x, y int) (int, bool) {
 // Key is one entry of the key help: the keys and what they do.
 type Key struct{ Keys, Help string }
 
-// Help is the key help in width cells: "tab next tab · q quit", broken
+// Help is the key help in width cells: "tab next tab, q quit", broken
 // between entries.
 func Help(s Styles, width int, keys ...Key) string {
-	sep := s.Dim.Render(" · ")
+	sep := s.Dim.Render(", ")
 	var lines []string
 	line, used := "", 0
 	for _, k := range keys {
@@ -188,8 +188,8 @@ func Help(s Styles, width int, keys ...Key) string {
 		switch {
 		case used == 0:
 			line, used = text, w
-		case used+3+w <= width:
-			line, used = line+sep+text, used+3+w
+		case used+2+w <= width:
+			line, used = line+sep+text, used+2+w
 		default:
 			lines = append(lines, line)
 			line, used = text, w
@@ -217,7 +217,7 @@ type Column struct {
 // Table is rows under a header, with the selected row marked ▸ and
 // highlighted. Selected is -1 for none. When the columns do not fit at
 // their Min widths, each row is stacked instead: its first cell, then the
-// others joined by " · ", wrapped. Inline keeps the others on the first
+// others joined by ", ", wrapped. Inline keeps the others on the first
 // cell's line, after it padded to its Min, and wraps them under
 // themselves: for a list of names and values.
 type Table struct {
@@ -336,7 +336,7 @@ func (t Table) lines(s Styles, width int) ([]string, []int) {
 			}
 			if t.Inline && len(t.Columns) > 0 {
 				head := prefix(i) + first + strings.Repeat(" ", max(1, indent-ansi.StringWidth(first)))
-				for j, l := range Wrap(strings.Join(rest, " · "), max(1, width-mark-indent)) {
+				for j, l := range Wrap(strings.Join(rest, ", "), max(1, width-mark-indent)) {
 					if j > 0 {
 						head = strings.Repeat(" ", mark+indent)
 					}
@@ -348,7 +348,7 @@ func (t Table) lines(s Styles, width int) ([]string, []int) {
 			out = append(out, stackedPick(i, prefix(i)+Fit(first, width-mark)))
 			rows = append(rows, i)
 			if len(rest) > 0 {
-				for _, l := range Wrap(strings.Join(rest, " · "), width-mark) {
+				for _, l := range Wrap(strings.Join(rest, ", "), width-mark) {
 					out = append(out, stackedPick(i, "  "+l))
 					rows = append(rows, i)
 				}

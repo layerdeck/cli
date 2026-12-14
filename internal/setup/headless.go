@@ -25,7 +25,7 @@ const Usage = `usage: layerdeck init [--non-interactive] [flags]
 
 Sets this computer up: the account, the printers on this network, the
 background service, the slicer hook and updates, then applies it all with
-a result per step. In a terminal it asks; with --non-interactive, or with
+a result per step. In a terminal it asks. With --non-interactive, or with
 no terminal, the flags decide. Running it again starts from the current
 settings, so it also repairs a setup.
 
@@ -34,15 +34,15 @@ settings, so it also repairs a setup.
                            background, slicer, updates (comma-separated)
   --server URL             link to this server (a self-hosted one)
   --link-wait SECONDS      how long to wait for the link's approval (600)
-  --printer SERIAL[=ADDR]  set up this printer of your account (repeat it);
-                           default: every one with a known address
+  --printer SERIAL[=ADDR]  set up this printer of your account (repeat it).
+                           Default: every one with a known address
   --access-code-file SERIAL=FILE
                            the printer's access code is in FILE (readable
-                           by you only); the config names the file by its
+                           by you only). The config names the file by its
                            absolute path, so keep it
   --trust-cert SERIAL=SHA256
                            trust this certificate of the printer (as shown
-                           by a run without it); a changed one needs --repin
+                           by a run without it). A changed one needs --repin
   --repin                  the printer was replaced or reset: trust its new
                            certificate named by --trust-cert
   --no-service             do not install the background service
@@ -196,7 +196,7 @@ func ParseArgs(args []string) (o Options, help bool, err error) {
 			}
 			o.Trust[strings.ToUpper(k)] = append(o.Trust[strings.ToUpper(k)], strings.ToLower(v))
 		case "--access-code", "--token":
-			return o, false, fmt.Errorf("%s is not taken on the command line, where other users can read it; use --access-code-file, or link", name)
+			return o, false, fmt.Errorf("%s is not taken on the command line, where other users can read it. Use --access-code-file, or link", name)
 		default:
 			return o, false, fmt.Errorf("unknown argument %q", args[i])
 		}
@@ -285,7 +285,7 @@ func Headless(ctx context.Context, d Deps, o Options, out io.Writer, w Waits) in
 
 	say("4. Slicer")
 	if !st.Skip[StepSlicer] {
-		say("  Put this line in the slicer's post-processing scripts; Layerdeck never changes slicer files:")
+		say("  Put this line in the slicer's post-processing scripts. Layerdeck never changes slicer files:")
 		say("    %s", d.Command())
 		slicers := []Slicer{}
 		if d.Slicers != nil {
@@ -314,11 +314,11 @@ func Headless(ctx context.Context, d Deps, o Options, out io.Writer, w Waits) in
 		kept := ""
 		switch {
 		case st.Updates.KeepAuto && st.Updates.KeepChannel && st.Updates.Auto:
-			kept = " (as set; --no-auto-update or --channel change it)"
+			kept = " (as set, --no-auto-update or --channel change it)"
 		case st.Updates.KeepAuto && st.Updates.KeepChannel:
-			kept = " (as set; --auto-update or --channel change it)"
+			kept = " (as set, --auto-update or --channel change it)"
 		}
-		say("  auto-update %s · %s channel%s", auto, st.Updates.Channel, kept)
+		say("  auto-update %s, %s channel%s", auto, st.Updates.Channel, kept)
 	}
 
 	say("6. Apply")
@@ -441,7 +441,7 @@ func headlessAccount(ctx context.Context, d Deps, o Options, st State, say func(
 			show([]Check{notInTime})
 			return st
 		}
-		say("  The code expired; here is a new one.")
+		say("  The code expired. Here is a new one.")
 	}
 }
 
@@ -479,7 +479,7 @@ func headlessPrinters(ctx context.Context, d Deps, o Options, st *State, say fun
 		}
 		switch {
 		case !p.OnAccount && p.Supported:
-			text := fmt.Sprintf("%s (%s) is on this network but not on your account; add it at %s", p.Label(), p.Serial, st.sitePage("/workshop/printers", "Printers"))
+			text := fmt.Sprintf("%s (%s) is on this network but not on your account. Add it at %s", p.Label(), p.Serial, st.sitePage("/workshop/printers", "Printers"))
 			if named {
 				show([]Check{{Name: p.Serial, Level: style.Bad, Detail: text + "."}})
 				continue
@@ -499,10 +499,10 @@ func headlessPrinters(ctx context.Context, d Deps, o Options, st *State, say fun
 			p.Chosen = false
 			show([]Check{{Name: p.Label(), Level: style.Bad,
 				Detail: fmt.Sprintf("%s (%s): no address is known: it did not announce itself here, and your account has none for it.", p.Label(), p.Serial),
-				Fix:    "Give it (its screen shows it in the network settings): " + d.Command("init", "--non-interactive", "--printer", p.Serial+"=ADDRESS") + "; or run again once it announces itself on this network."}})
+				Fix:    "Give it (its screen shows it in the network settings): " + d.Command("init", "--non-interactive", "--printer", p.Serial+"=ADDRESS") + ", or run again once it announces itself on this network."}})
 			continue
 		case !p.Chosen && p.Address == "":
-			say("  %s (%s): no address known; give it with --printer %s=ADDRESS", p.Label(), p.Serial, p.Serial)
+			say("  %s (%s): no address known. Give it with --printer %s=ADDRESS", p.Label(), p.Serial, p.Serial)
 			continue
 		case !p.Chosen:
 			say("  %s (%s): not chosen", p.Label(), p.Serial)
@@ -570,17 +570,17 @@ func headlessPrinters(ctx context.Context, d Deps, o Options, st *State, say fun
 		if !matched[serial] {
 			show([]Check{{Name: serial, Level: style.Bad,
 				Detail: serial + " is not on your account, and no printer with that serial was heard on this network.",
-				Fix:    "Check the serial (the printer's screen shows it); add the printer at " + st.sitePage("/workshop/printers", "Printers") + ", then run this again."}})
+				Fix:    "Check the serial (the printer's screen shows it), and add the printer at " + st.sitePage("/workshop/printers", "Printers") + ", then run this again."}})
 		}
 	}
 	for _, serial := range slices.Sorted(maps.Keys(o.CodeFiles)) {
 		if !matched[serial] {
-			say("  --access-code-file %s: no printer with that serial; nothing was done with it", serial)
+			say("  --access-code-file %s: no printer with that serial, so nothing was done with it", serial)
 		}
 	}
 	for _, serial := range slices.Sorted(maps.Keys(o.Trust)) {
 		if !matched[serial] {
-			say("  --trust-cert %s: no printer with that serial; nothing was trusted", serial)
+			say("  --trust-cert %s: no printer with that serial, so nothing was trusted", serial)
 		}
 	}
 }

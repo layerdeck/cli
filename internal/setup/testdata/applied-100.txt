@@ -2,11 +2,11 @@ Layerdeck setup 2.0.0-test
  1 Account  2 Printers  3 Background  4 Slicer  5 Updates [7m [m[7m6 Apply[m[7m [m
 
 Summary
-● Account     maker@example.com · workspace Workshop
+● Account     maker@example.com, workspace Workshop
 ● Printers    Bench, Office (not checked)
 ○ Background  install the service, running while logged out
-○ Slicer      the line is shown on step 4; nothing to apply
-○ Updates     auto-update on · stable channel
+○ Slicer      the line is shown on step 4, nothing to apply
+○ Updates     auto-update on, stable channel
 ○ Config      saved to the config
 
 Apply
@@ -18,10 +18,10 @@ Apply
 ● Bench       connected
 ● Office      connected
 ● Test        No Test came within 10s.
-              fix Press Test on https://www.layerdeck.net/workshop/scripts; the Overview of
+              fix Press Test on https://www.layerdeck.net/workshop/scripts. The Overview of
               /home/me/bin/layerdeck shows when it was last answered.
 
-Done. q quits; 1-5 change a step, then apply again.
+Done. q quits. 1-5 change a step, then apply again.
 
 
 
@@ -41,4 +41,4 @@ Done. q quits; 1-5 change a step, then apply again.
 
 
 
-enter apply again · 1-6 step · q quit
+enter apply again, 1-6 step, q quit

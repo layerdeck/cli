@@ -77,7 +77,7 @@ func (m Model) run(words ...string) tea.Cmd {
 	shown := m.d.Command(words...)
 	return tea.Exec(&handover{argv: m.d.Argv(words...), shown: shown}, func(err error) tea.Msg {
 		if err != nil {
-			return noteMsg{level: style.Bad, text: fmt.Sprintf("%s ended with an error (%v); its messages say what to fix.", shown, err)}
+			return noteMsg{level: style.Bad, text: fmt.Sprintf("%s ended with an error (%v). Its messages say what to fix.", shown, err)}
 		}
 		return noteMsg{level: style.Good, text: shown + " is done."}
 	})
@@ -126,7 +126,7 @@ func (m Model) startDaemon() tea.Cmd {
 	case svc.State == service.Missing:
 		return m.run("service", "install")
 	case svc.State == service.Managed:
-		return note(style.Warn, "The service "+svc.Unit+" is managed outside Layerdeck ("+style.Home(svc.Path)+"); start it there.")
+		return note(style.Warn, "The service "+svc.Unit+" is managed outside Layerdeck ("+style.Home(svc.Path)+"). Start it there.")
 	}
 	return m.run("service", "restart")
 }
@@ -161,11 +161,11 @@ func (m Model) save(what, lines string, change func(c *config.Config) (bool, err
 		err = d.Reload(context.Background())
 		switch {
 		case errors.Is(err, control.ErrNoDaemon):
-			return noteMsg{level: style.Good, text: "Saved. The daemon is not running; it uses this when it starts."}
+			return noteMsg{level: style.Good, text: "Saved. The daemon is not running, and uses this when it starts."}
 		case err != nil:
-			return noteMsg{level: style.Warn, text: fmt.Sprintf("Saved, but the daemon did not take the change (%v); it reads the config again within a few seconds.", err)}
+			return noteMsg{level: style.Warn, text: fmt.Sprintf("Saved, but the daemon did not take the change (%v). It reads the config again within a few seconds.", err)}
 		}
-		return noteMsg{level: style.Good, text: "Saved; the daemon uses it now."}
+		return noteMsg{level: style.Good, text: "Saved. The daemon uses it now."}
 	}
 }
 
@@ -196,7 +196,7 @@ func (m Model) printerKey(key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if !p.inConfig && key != "d" {
-		return m, note(style.Warn, "Printer "+p.serial+" is not in the config yet; the daemon adds it from your account within 5 minutes.")
+		return m, note(style.Warn, "Printer "+p.serial+" is not in the config yet. The daemon adds it from your account within 5 minutes.")
 	}
 	serial := p.serial
 	switch key {
@@ -219,7 +219,7 @@ func (m Model) printerKey(key string) (tea.Model, tea.Cmd) {
 		m.prompt = &prompt{label: "Address of " + p.name + " (IP address or host name)", value: p.cfg.IP,
 			done: func(m *Model, v string) tea.Cmd {
 				if v != "" && net.ParseIP(v) == nil && !hostShape.MatchString(v) {
-					return note(style.Bad, fmt.Sprintf("%q is not an IP address or a host name; nothing was changed.", v))
+					return note(style.Bad, fmt.Sprintf("%q is not an IP address or a host name. Nothing was changed.", v))
 				}
 				return m.save("change its address", inEntry(serial, config.Line("ip", v)), changePrinter(serial, func(c *config.Printer) bool {
 					if c.IP == v {
@@ -232,12 +232,12 @@ func (m Model) printerKey(key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "c":
 		if p.cfg.AccessCodeFile != "" {
-			return m, note(style.Warn, "The access code is read from "+config.SecretPath(p.cfg.AccessCodeFile)+"; change it in that file.")
+			return m, note(style.Warn, "The access code is read from "+config.SecretPath(p.cfg.AccessCodeFile)+". Change it in that file.")
 		}
 		m.prompt = &prompt{label: "Access code of " + p.name + " (on its screen)", secret: true,
 			done: func(m *Model, v string) tea.Cmd {
 				if v == "" || strings.ContainsAny(v, " \t") || len(v) > 64 {
-					return note(style.Bad, "That is not an access code; nothing was changed. It is on the printer's screen, under the network settings.")
+					return note(style.Bad, "That is not an access code. Nothing was changed. It is on the printer's screen, under the network settings.")
 				}
 				// The advice never repeats the code: it names the key only.
 				line := "in the printers entry with " + config.Line("serial", serial) + `, set "access_code" to the code on its screen`
@@ -249,7 +249,7 @@ func (m Model) printerKey(key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "t":
 		if !retrust(p) {
-			return m, note(style.Info, "The printer's certificate has not changed; there is nothing to trust again.")
+			return m, note(style.Info, "The printer's certificate has not changed, so there is nothing to trust again.")
 		}
 		return m, m.run("ams", "--serial", serial, "--repin")
 	case "d":
@@ -306,7 +306,7 @@ func (m Model) outboxKey(key string) (tea.Model, tea.Cmd) {
 				return func() tea.Msg {
 					n, err := d.ClearRejected()
 					if err != nil {
-						return noteMsg{level: style.Bad, text: fmt.Sprintf("Deleted %d; then: %v.", n, err)}
+						return noteMsg{level: style.Bad, text: fmt.Sprintf("Deleted %d, then: %v.", n, err)}
 					}
 					return noteMsg{level: style.Good, text: fmt.Sprintf("Deleted %d refused items.", n)}
 				}
@@ -320,7 +320,7 @@ func (m Model) settingsAct() (tea.Model, tea.Cmd) {
 	r := rows[m.cursor[tabSettings]]
 	c := m.data.cfg
 	if m.data.cfgErr != nil && (r.id == "auto_update" || r.id == "channel" || r.id == "ams_preview") {
-		return m, note(style.Bad, fmt.Sprintf("The config cannot be read (%v); fix it first.", m.data.cfgErr))
+		return m, note(style.Bad, fmt.Sprintf("The config cannot be read (%v). Fix it first.", m.data.cfgErr))
 	}
 	switch r.id {
 	case "server":

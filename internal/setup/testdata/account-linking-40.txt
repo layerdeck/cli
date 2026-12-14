@@ -32,7 +32,7 @@ code. Or scan:
   ██ █▄▄▄█ █ ▄▀▀▄▀▄██ ██ ██▄ ▄█▀▄██
   ██▄▄▄▄▄▄▄█▄████▄▄▄▄▄█▄▄▄▄▄▄▄█▄▄██
   ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-Waiting for approval; asking every 5
+Waiting for approval, asking every 5
 seconds.
 
 
@@ -41,4 +41,4 @@ seconds.
 
 
 
-esc stop linking · q quit
+esc stop linking, q quit

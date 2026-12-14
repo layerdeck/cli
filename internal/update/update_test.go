@@ -80,7 +80,7 @@ func TestAChannelWithNoReleaseSaysSoInTheServersWords(t *testing.T) {
 	if !errors.As(err, &none) || err.Error() != "No layerdeck release is published on the pre-release channel yet." {
 		t.Errorf("err %v", err)
 	}
-	if _, err := f.source().Manifest(context.Background(), "nightly"); err == nil || !strings.Contains(err.Error(), "use stable or pre-release") {
+	if _, err := f.source().Manifest(context.Background(), "nightly"); err == nil || !strings.Contains(err.Error(), "Use stable or pre-release") {
 		t.Errorf("err %v", err)
 	}
 }
@@ -201,7 +201,7 @@ func TestAssetNamesAreTheReleaseFiles(t *testing.T) {
 			t.Errorf("%s/%s: %q %v", c.goos, c.goarch, got, err)
 		}
 	}
-	if _, err := AssetName("freebsd", "amd64"); err == nil || !strings.Contains(err.Error(), "build it from source") {
+	if _, err := AssetName("freebsd", "amd64"); err == nil || !strings.Contains(err.Error(), "Build it from source") {
 		t.Errorf("err %v", err)
 	}
 	targets, err := Targets(filepath.Join("C:", "apps", "layerdeck.exe"), "windows", "amd64")
@@ -385,7 +385,7 @@ func TestTheDefaultChannelIsThisVersions(t *testing.T) {
 }
 
 func TestTheUntestedNoticeUsesTheSpecsWords(t *testing.T) {
-	if got := UntestedNotice([]string{"linux"}, "darwin"); got != "Not yet tested on a real Mac. It may not work; please report what happens." {
+	if got := UntestedNotice([]string{"linux"}, "darwin"); got != "Not yet tested on a real Mac. It may not work. Please report what happens." {
 		t.Errorf("darwin: %q", got)
 	}
 	if got := UntestedNotice([]string{"linux"}, "windows"); !strings.HasPrefix(got, "Not yet tested on a real Windows PC.") {

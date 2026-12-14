@@ -3,11 +3,9 @@ Layerdeck setup 2.0.0-test
 
 Server and account
 ○ Server      api.layerdeck.net
-● Account     maker@example.com · workspace Workshop
+● Account     maker@example.com, workspace Workshop
 
-This computer is linked. Enter goes on; r links it to another account; e to another server.
-
-
+This computer is linked. Enter goes on, r links it to another account, e to another server.
 
 
 
@@ -41,4 +39,6 @@ This computer is linked. Enter goes on; r links it to another account; e to anot
 
 
 
-enter next · r link again · e other server · s skip · 1-6 step · q quit
+
+
+enter next, r link again, e other server, s skip, 1-6 step, q quit

@@ -264,9 +264,9 @@ func startDaemon(ctx context.Context, d Deps, st State, w Waits, installed bool)
 		return Check{Name: name, Level: style.Bad, Detail: fmt.Sprintf("It does not answer (%v).", last), Fix: "See what it says with: " + d.Command("status")}
 	}
 	if err := d.Reload(ctx); err != nil {
-		return Check{Name: name, Level: style.Good, Detail: fmt.Sprintf("running; it reads the new settings within a few seconds (%v)", err)}
+		return Check{Name: name, Level: style.Good, Detail: fmt.Sprintf("running, and reads the new settings within a few seconds (%v)", err)}
 	}
-	return Check{Name: name, Level: style.Good, Detail: "running; it read the new settings"}
+	return Check{Name: name, Level: style.Good, Detail: "running, and read the new settings"}
 }
 
 // fails are the watcher states only a person can fix.
@@ -313,7 +313,7 @@ func connectPrinters(ctx context.Context, d Deps, st State, w Waits, running boo
 		switch {
 		case !ok:
 			c.Level, c.Detail = style.Warn, "the daemon does not follow it yet."
-			c.Fix = "It picks it up from your account within 5 minutes; see it with: " + d.Command("status")
+			c.Fix = "It picks it up from your account within 5 minutes. See it with: " + d.Command("status")
 		case part.State == watcher.StateConnected:
 			c.Level, c.Detail = style.Good, "connected"
 		case slices.Contains(fails, part.State):
@@ -323,7 +323,7 @@ func connectPrinters(ctx context.Context, d Deps, st State, w Waits, running boo
 			if part.Detail != "" {
 				c.Detail += ": " + part.Detail
 			}
-			c.Fix = "It keeps trying; see it with: " + d.Command("status")
+			c.Fix = "It keeps trying. See it with: " + d.Command("status")
 		}
 		out = append(out, c)
 	}
@@ -335,7 +335,7 @@ func (st State) TestPage() string { return st.sitePage("/workshop/scripts", "Scr
 
 func answerTest(ctx context.Context, d Deps, st State, w Waits, running bool) Check {
 	const name = "Test"
-	press := "Press Test on " + st.TestPage() + "; the Overview of " + d.Command() + " shows when it was last answered."
+	press := "Press Test on " + st.TestPage() + ". The Overview of " + d.Command() + " shows when it was last answered."
 	switch {
 	case w.Test <= 0:
 		return Check{Name: name, Level: style.Info, Detail: "skipped. " + press}

@@ -15,9 +15,10 @@ tasks:
       - go test -race ./...
 
   lint:
-    desc: Runner guard, GoReleaser config, vet and golangci-lint
+    desc: Runner guard, terminal text, GoReleaser config, vet and golangci-lint
     cmds:
       - go run ./tools/runner-guard
+      - go run ./tools/tui-text
       - goreleaser check
       - go vet ./...
       - golangci-lint run ./...

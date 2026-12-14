@@ -125,14 +125,14 @@ func configChecks(cfg config.Config, cfgErr error) []Check {
 	detail := path
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		if cfg.ImportedFrom != "" {
-			detail += " (not written yet: would import " + cfg.ImportedFrom + ", the Python client's settings, at the next run; doctor changes nothing)"
+			detail += " (not written yet: would import " + cfg.ImportedFrom + ", the Python client's settings, at the next run. Doctor changes nothing)"
 		} else {
 			detail += " (not written yet: every setting is its default)"
 		}
 	}
 	out := []Check{{Name: "config", Level: OK, Detail: detail}}
 	if why := config.ReadOnly(); why != "" {
-		out = append(out, Check{Name: "config", Level: Note, Detail: "read-only: " + why + "; Layerdeck changes nothing in it"})
+		out = append(out, Check{Name: "config", Level: Note, Detail: "read-only: " + why + ". Layerdeck changes nothing in it"})
 	}
 	return out
 }
@@ -201,7 +201,7 @@ func tokenCheck(ctx context.Context, o Options, server, token string, usable boo
 		return Check{Name: "token", Level: Warn, Detail: fmt.Sprintf("the server answered %d", he.Status), Fix: "try again in a few minutes"}
 	}
 	return Check{Name: "token", Level: Warn, Detail: fmt.Sprintf("the server could not be reached (%v)", err),
-		Fix: "check this computer's network; saved items wait in the outbox meanwhile"}
+		Fix: "check this computer's network. Saved items wait in the outbox meanwhile"}
 }
 
 // checkedHere are the daemon's Problems doctor finds itself, from the
@@ -221,7 +221,7 @@ var checkedHere = map[string]bool{
 func serviceCheck(svc control.Service, daemonRuns bool) Check {
 	c := Check{Name: "service", Level: OK, Detail: status.ServiceText(svc)}
 	if svc.Path != "" {
-		c.Detail += "; " + svc.Path
+		c.Detail += ", " + svc.Path
 	}
 	switch {
 	case svc.Manager == service.None:
@@ -259,7 +259,7 @@ func daemonChecks(st control.Status, err error, svc control.Service, log string)
 	if l.State == listen.StateConnected {
 		detail := "connected to the website"
 		if l.LastTest != "" {
-			detail += "; last Test answered " + l.LastTest
+			detail += ", last Test answered " + l.LastTest
 		}
 		out = append(out, Check{Name: "listener", Level: OK, Detail: detail})
 	} else {
@@ -294,7 +294,7 @@ func printerCheck(p control.Part) Check {
 	case daemon.StateFailed:
 		// The detail names the error and when it is tried again.
 		return Check{Name: "printer", Level: Warn, Detail: detail,
-			Fix: "it is retried automatically; if it keeps failing, check that the printer is on and reachable from this computer, then " + checkAgain()}
+			Fix: "it is retried automatically. If it keeps failing, check that the printer is on and reachable from this computer, then " + checkAgain()}
 	case daemon.StateStopped:
 		return Check{Name: "printer", Level: Warn, Detail: detail, Fix: stoppedFix()}
 	case "":
@@ -310,8 +310,8 @@ func checkAgain() string { return "check again with: " + hint.Command("doctor") 
 // stoppedFix is the fix for a part the daemon stopped: it does so only
 // while it shuts down or applies a changed config, for a moment.
 func stoppedFix() string {
-	return "the daemon stops a part only for a moment, while it shuts down or applies a changed config; " + againFix() +
-		"; if it stays stopped, start the daemon again with: " + hint.Command("run")
+	return "the daemon stops a part only for a moment, while it shuts down or applies a changed config, so " + againFix() +
+		". If it stays stopped, start the daemon again with: " + hint.Command("run")
 }
 
 // listenerFix is the fix for a stream that is not connected, when its
@@ -320,15 +320,15 @@ func stoppedFix() string {
 func listenerFix(state string) string {
 	switch state {
 	case listen.StateRetrying:
-		return "check this computer's network; the daemon reconnects by itself, and saved items wait in the outbox meanwhile"
+		return "check this computer's network. The daemon reconnects by itself, and saved items wait in the outbox meanwhile"
 	case listen.StateConnecting, daemon.StateStarting:
 		return againFix()
 	case listen.StateConfigError:
-		return "once what it names is fixed, the daemon reads the config again within seconds; then " + checkAgain()
+		return "once what it names is fixed, the daemon reads the config again within seconds. Then " + checkAgain()
 	case listen.StateServerInvalid:
-		return "set an https address as server in " + problem.ConfigFile() + "; the daemon reads it again within seconds; then " + checkAgain()
+		return "set an https address as server in " + problem.ConfigFile() + ". The daemon reads it again within seconds. Then " + checkAgain()
 	case daemon.StateFailed:
-		return "it is retried automatically; if it keeps failing, check this computer's network, then " + checkAgain()
+		return "it is retried automatically. If it keeps failing, check this computer's network, then " + checkAgain()
 	case daemon.StateStopped:
 		return stoppedFix()
 	}
@@ -343,7 +343,7 @@ func outboxCheck(s *outbox.Store) Check {
 		p := problem.Full(waiting, s.MaxItems)
 		return Check{Name: "outbox", Level: Fail, Detail: p.Summary, Fix: p.Fix}
 	case rejected > 0:
-		return Check{Name: "outbox", Level: Note, Detail: detail + "; the server refused those", Fix: "see why with: " + hint.Command("outbox")}
+		return Check{Name: "outbox", Level: Note, Detail: detail + ", the server refused those", Fix: "see why with: " + hint.Command("outbox")}
 	}
 	return Check{Name: "outbox", Level: OK, Detail: detail}
 }

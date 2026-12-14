@@ -6,13 +6,13 @@ Printers
 Choose the printers this computer
 follows. Enter sets one up.
 [7m▸ [x] Bench                             [m
-[7m  P1S · at 192.168.1.50 · heard         [m
+[7m  P1S, at 192.168.1.50, heard           [m
   [x] Office
-  A1 · at 192.168.1.51 · not heard
+  A1, at 192.168.1.51, not heard
   [ ] Prusa
-  MK4 · not supported yet (prusa)
+  MK4, not supported yet (prusa)
   [ ] Garage
-  X1C · at 192.168.1.70 · heard · not on
+  X1C, at 192.168.1.70, heard, not on
   your account
 
 Enter checks it: its ports, its
@@ -39,6 +39,6 @@ certificate and its access code.
 
 
 
-enter set up · space choose · a address
-l look again · n next · s skip
-1-6 step · q quit
+enter set up, space choose, a address
+l look again, n next, s skip, 1-6 step
+q quit

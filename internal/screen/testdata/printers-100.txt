@@ -27,4 +27,4 @@ Layerdeck 2.0.0-test  ● daemon running
 
 
 
-enter open · tab next tab · ↑↓ move · q quit
+enter open, tab next tab, ↑↓ move, q quit

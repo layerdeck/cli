@@ -143,7 +143,7 @@ func TestAFailedWindowsSwapPutsBothBinariesBack(t *testing.T) {
 	targets := []Target{{Path: exe, Asset: "layerdeck_windows_amd64.exe"}, {Path: bg, Asset: BgAsset}}
 	err := Swap(targets, staged, true)
 	var partial *PartialError
-	if err == nil || errors.As(err, &partial) || !strings.Contains(err.Error(), "nothing was replaced, the old version is back in place") {
+	if err == nil || errors.As(err, &partial) || !strings.Contains(err.Error(), "Nothing was replaced, the old version is back in place") {
 		t.Errorf("err %v", err)
 	}
 	if read(t, exe) != "old binary" || read(t, bg) != "old launcher" {

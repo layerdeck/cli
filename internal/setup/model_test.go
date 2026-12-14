@@ -67,7 +67,7 @@ func TestEachStepMatchesItsSnapshot(t *testing.T) {
 // notice shows on macOS and Windows only.
 func TestTheAccountStepShowsTheLinkedAccount(t *testing.T) {
 	w := open(t, newFake(), 100, 40)
-	w.has("Account maker@example.com · workspace Workshop", "Server api.layerdeck.net", "This computer is linked.")
+	w.has("Account maker@example.com, workspace Workshop", "Server api.layerdeck.net", "This computer is linked.")
 	if strings.Contains(w.text(), "Not yet tested") {
 		t.Errorf("Linux is tested:\n%s", w.view())
 	}
@@ -82,7 +82,7 @@ func TestTheAccountStepShowsTheLinkedAccount(t *testing.T) {
 		w := &wizard{t: t, m: New(d, false, waits)}
 		w.feed(tea.WindowSizeMsg{Width: 100, Height: 40})
 		w.do(w.m.Init())
-		w.has(want + " It may not work; please report what happens.")
+		w.has(want + " It may not work. Please report what happens.")
 	}
 }
 
@@ -95,7 +95,7 @@ func TestARejectedTokenIsLinkedAgainWithACodeAndAQRCode(t *testing.T) {
 	w := open(t, f, 100, 60)
 	w.has("The server rejected this computer's token (revoked?).", "Enter links it again")
 	w.press("enter")
-	w.has("Linked.", "Account maker@example.com · workspace Workshop")
+	w.has("Linked.", "Account maker@example.com, workspace Workshop")
 	if f.started != 1 {
 		t.Errorf("%d links started", f.started)
 	}
@@ -155,7 +155,7 @@ func TestThePrintersStepMatchesTheAccountAndTheNetwork(t *testing.T) {
 	w := open(t, newFake(), 120, 40)
 	w.press("2")
 	w.has("[x] Bench P1S 192.168.1.50 heard", "[x] Office A1 192.168.1.51 not heard",
-		"[ ] Prusa MK4 not supported yet (prusa)", "[ ] Garage X1C 192.168.1.70 heard · not on your account")
+		"[ ] Prusa MK4 not supported yet (prusa)", "[ ] Garage X1C 192.168.1.70 heard, not on your account")
 	w.press("down", "down", "down")
 	w.has("is on this network but not on your account. Add it at https://www.layerdeck.net/workshop/printers")
 	w.press("space")
@@ -246,7 +246,7 @@ func TestAPrinterNotHeardTakesATypedAddress(t *testing.T) {
 	f.remote[1].LocalIP = ""
 	w := open(t, f, 100, 40)
 	w.press("2", "down")
-	w.has("not heard · enter its address", "Press a to type its address")
+	w.has("not heard, enter its address", "Press a to type its address")
 	w.press("a", "not an address!", "enter")
 	w.has("is not an IP address or a host name")
 	w.press("a", "192.168.1.60", "enter")
@@ -315,7 +315,7 @@ func TestApplyRunsEveryStepWithAResult(t *testing.T) {
 	w := open(t, f, 100, 60)
 	w.press("2", "enter", accessCode, "enter", "y", "esc", "6")
 	w.has("Account maker@example.com", "Printers Bench, Office (not checked)", "Background install the service, running while logged out",
-		"Updates auto-update on · stable channel")
+		"Updates auto-update on, stable channel")
 	w.press("enter")
 	w.has("Config saved", "Service installed and started", "Daemon running", "Bench connected", "Office connected", "Test answered", "Done. q quits")
 	if len(f.cfg.Printers) != 2 {
@@ -369,7 +369,7 @@ func TestARunningDaemonReadsTheNewSettings(t *testing.T) {
 	f.daemon = f.running()
 	w := open(t, f, 100, 60)
 	w.press("3", "s", "6", "enter")
-	w.has("Service skipped", "Daemon running; it read the new settings")
+	w.has("Service skipped", "Daemon running, and read the new settings")
 	if s := strings.Join(f.Steps(), ","); strings.Contains(s, "install") || !strings.Contains(s, "reload") {
 		t.Errorf("steps %s", s)
 	}

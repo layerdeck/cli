@@ -44,6 +44,6 @@ func ProblemOf(st control.UpdateStatus) (control.Problem, bool) {
 	}
 	return control.Problem{ID: Failed,
 		Summary: "an update couldn't be applied: " + st.Error,
-		Fix: "the daemon tries again within 6 hours; try it now with: " + hint.Command("update") +
-			"; or turn automatic updates off with: " + hint.Command("config", "set", "auto_update", "false")}, true
+		Fix: "the daemon tries again within 6 hours. Try it now with: " + hint.Command("update") +
+			", or turn automatic updates off with: " + hint.Command("config", "set", "auto_update", "false")}, true
 }

@@ -32,7 +32,7 @@ func TestInitIsACommandWithItsHelp(t *testing.T) {
 	}
 	out.Reset()
 	if code := run([]string{"init", "--access-code", "01P00A000000001=52918374"}, &out, &errOut); code != 2 ||
-		strings.Contains(errOut.String(), "52918374") || !strings.Contains(errOut.String(), "use --access-code-file") {
+		strings.Contains(errOut.String(), "52918374") || !strings.Contains(errOut.String(), "Use --access-code-file") {
 		t.Errorf("exit %d: %s", code, errOut.String())
 	}
 	if later["init"] || !known("init") {
@@ -152,7 +152,7 @@ func TestInitShowsNoTokenOrAccessCode(t *testing.T) {
 	exit := run([]string{"init", "--non-interactive", "--printer", serial, "--access-code-file", serial + "=" + file,
 		"--trust-cert", serial + "=" + sha, "--no-service"}, &out, &errOut)
 	outputs["init --non-interactive"] = out.String() + errOut.String()
-	for _, want := range []string{"maker@example.com · workspace Workshop", "ok    Certificate      trusted", "ok    Access code      accepted",
+	for _, want := range []string{"maker@example.com, workspace Workshop", "ok    Certificate      trusted", "ok    Access code      accepted",
 		"ok    Config           saved", "Mk4 is not followed by this client (prusa)"} {
 		if !strings.Contains(outputs["init --non-interactive"], want) {
 			t.Errorf("exit %d; missing %q in\n%s", exit, want, outputs["init --non-interactive"])

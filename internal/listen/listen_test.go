@@ -175,7 +175,7 @@ func TestNotLinkedIsSaidOnceWithTheCommand(t *testing.T) {
 	l := newListener(t, &stderr)
 	l.Wait = waits(2)
 	l.Run(context.Background())
-	want := "this computer is not linked yet; link it with: /home/me/layerdeck/layerdeck link\n"
+	want := "this computer is not linked yet. Link it with: /home/me/layerdeck/layerdeck link\n"
 	if stderr.String() != want {
 		t.Errorf("stderr %q, want it once: %q", stderr.String(), want)
 	}
@@ -192,7 +192,7 @@ func TestARejectedTokenIsSaidOnce(t *testing.T) {
 	l := newListener(t, &stderr)
 	l.Wait = waits(2)
 	l.Run(context.Background())
-	want := "the server rejected this computer's token (revoked?); relink with: /home/me/layerdeck/layerdeck link (trying again every few minutes)\n"
+	want := "the server rejected this computer's token (revoked?). Relink with: /home/me/layerdeck/layerdeck link (trying again every few minutes)\n"
 	if stderr.String() != want {
 		t.Errorf("stderr %q", stderr.String())
 	}

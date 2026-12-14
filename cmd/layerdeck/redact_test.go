@@ -203,7 +203,7 @@ func TestNoOutputShowsATokenOrAnAccessCode(t *testing.T) {
 		!strings.Contains(outputs["the screen's Overview"], "Bench  connected") {
 		t.Errorf("the screen does not show the followed printer:\n%s\n%s", outputs["the screen's Overview"], outputs["the screen's printer page"])
 	}
-	if !strings.Contains(outputs["the screen's Overview"], "maker@example.com · workspace Workshop") {
+	if !strings.Contains(outputs["the screen's Overview"], "maker@example.com, workspace Workshop") {
 		t.Errorf("the screen does not name the account:\n%s", outputs["the screen's Overview"])
 	}
 	if !strings.Contains(outputs["printers --seconds 1 --json"], `"access_code": "set"`) {

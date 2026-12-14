@@ -5,20 +5,20 @@ Layerdeck 2.0.0-test  ● daemon running
 ● Daemon    running for 3h
 ● Service   layerdeck.service (systemd),
             running
-● Server    api.layerdeck.net · linked
-○ Account   maker@example.com ·
-            workspace Workshop
-● Listener  connected · last Test 2m ago
-● Outbox    1 waiting · next try in 30s
-● Updates   auto-update off · pre-
-            release channel
-            pre-release  2.0.0-test ·
+● Server    api.layerdeck.net, linked
+○ Account   maker@example.com, workspace
+            Workshop
+● Listener  connected, last Test 2m ago
+● Outbox    1 waiting, next try in 30s
+● Updates   auto-update off, pre-release
+            channel
+            pre-release  2.0.0-test,
                          latest
             stable       none published
                          yet
 
 Printers
-  ● Bench  connected · printing benchy:
+  ● Bench  connected, printing benchy:
     42 %, layer 12 of 80, 34m left
 
 ✓ No problems
@@ -27,4 +27,4 @@ Printers
 
 
 
-tab next tab · ↑↓ move · q quit
+tab next tab, ↑↓ move, q quit

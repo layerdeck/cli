@@ -37,7 +37,7 @@ func Untested(goos string, tested []string) string {
 	case "windows":
 		machine = "Windows PC"
 	}
-	return "Not yet tested on a real " + machine + ". It may not work; please report what happens."
+	return "Not yet tested on a real " + machine + ". It may not work. Please report what happens."
 }
 
 // overview is the Overview tab: the daemon, the service, the server, the
@@ -54,7 +54,7 @@ func (m Model) overview(w int) []string {
 		}
 		add(m.kv(style.Good, "Daemon", text, w)...)
 	} else {
-		add(m.kv(style.Bad, "Daemon", m.s.Bad.Render("Daemon not running")+m.s.Dim.Render(" · press s to start it"), w)...)
+		add(m.kv(style.Bad, "Daemon", m.s.Bad.Render("Daemon not running")+m.s.Dim.Render(", press s to start it"), w)...)
 	}
 	if svc := st.Service; svc.Manager != "" {
 		lv := style.Warn
@@ -64,17 +64,17 @@ func (m Model) overview(w int) []string {
 		add(m.kv(lv, "Service", status.ServiceText(svc), w)...)
 	}
 	if st.Token == control.Set {
-		add(m.kv(style.Good, "Server", status.Host(st.Server)+m.s.Dim.Render(" · linked"), w)...)
+		add(m.kv(style.Good, "Server", status.Host(st.Server)+m.s.Dim.Render(", linked"), w)...)
 		if a := m.data.account; a != nil {
 			add(m.kv(style.Info, "Account", a.Text(), w)...)
 		}
 	} else {
-		add(m.kv(style.Bad, "Server", status.Host(st.Server)+" · "+m.s.Bad.Render("not linked"), w)...)
+		add(m.kv(style.Bad, "Server", status.Host(st.Server)+", "+m.s.Bad.Render("not linked"), w)...)
 	}
 	l := st.Listener
 	listener := m.s.Tone(status.ListenerLevel(l.State), status.Words(l.State))
 	if ago := style.Ago(l.LastTest, now); ago != "" {
-		listener += m.s.Dim.Render(" · last Test " + ago + " ago")
+		listener += m.s.Dim.Render(", last Test " + ago + " ago")
 	}
 	add(m.kv(status.ListenerLevel(l.State), "Listener", listener, w)...)
 	add(m.kv(outboxLevel(st.Outbox), "Outbox", m.outboxText(st.Outbox), w)...)
@@ -85,13 +85,13 @@ func (m Model) overview(w int) []string {
 	add("", m.s.Title.Render("Printers"))
 	rows := m.printers()
 	if len(rows) == 0 {
-		add("  " + m.s.Dim.Render("None yet. Add one on the website; the daemon finds it within 5 minutes."))
+		add("  " + m.s.Dim.Render("None yet. Add one on the website. The daemon finds it within 5 minutes."))
 	}
 	for _, p := range rows {
 		lv, state := m.printerState(p)
 		text := p.name + "  " + m.s.Tone(lv, state)
 		if p.part != nil && p.part.Job != nil {
-			text += m.s.Dim.Render(" · ") + status.JobText(p.part.Job)
+			text += m.s.Dim.Render(", ") + status.JobText(p.part.Job)
 		}
 		add(hanging("  "+m.s.Mark(lv)+" ", text, w)...)
 	}
@@ -142,7 +142,7 @@ func (m Model) outboxText(o control.OutboxStatus) string {
 	if o.LastError != "" {
 		parts = append(parts, o.LastError)
 	}
-	return strings.Join(parts, " · ")
+	return strings.Join(parts, ", ")
 }
 
 // updateChannelWidth is the width of the channel column under Updates:
@@ -272,7 +272,7 @@ func (m Model) openPrinter() (printerRow, bool) {
 func (m Model) printersBody(w int) ([]string, int, func(int) int) {
 	rows := m.printers()
 	if len(rows) == 0 {
-		return []string{m.s.Dim.Render("No printers yet. Add one on the website; the daemon finds it within 5 minutes.")}, 0, nil
+		return []string{m.s.Dim.Render("No printers yet. Add one on the website. The daemon finds it within 5 minutes.")}, 0, nil
 	}
 	t := tui.Table{Columns: []tui.Column{{Title: "PRINTER", Min: 8}, {Title: "STATE", Min: 9, Grow: true}, {Title: "JOB", Min: 24, Grow: true}},
 		Selected: m.cursor[tabPrinters]}
@@ -316,7 +316,7 @@ func (m Model) printerDetail(w int) []string {
 	out = append(out, m.kv(style.Info, "Watcher", on, w)...)
 	addr := p.cfg.IP
 	if addr == "" {
-		addr = "not set; found by its announcements"
+		addr = "not set, found by its announcements"
 	}
 	out = append(out, m.kv(style.Info, "Address", addr, w)...)
 	code := "not set"
@@ -349,7 +349,7 @@ func (m Model) printerDetail(w int) []string {
 		case s.Name == "":
 			fil = s.Material
 		case s.Material != "" && !strings.Contains(s.Name, s.Material):
-			fil = s.Material + " · " + s.Name
+			fil = s.Material + ", " + s.Name
 		}
 		t.Rows = append(t.Rows, []string{SlotName(s.Slot), s.State, fil, m.swatch(s.Colour), left})
 	}
@@ -415,11 +415,11 @@ func (m Model) result(e history.Entry) (style.Level, string) {
 func (m Model) historyBody(w int) ([]string, int, func(int) int) {
 	head := tui.Wrap("Prints this computer sent or saw, newest first.", w)
 	if u := siteURL(m.data.cfg); u != "" {
-		head = append(head, tui.Wrap(m.s.Dim.Render("The full history is on the website; o opens it:"), w)...)
+		head = append(head, tui.Wrap(m.s.Dim.Render("The full history is on the website. o opens it:"), w)...)
 		head = append(head, "  "+m.s.Accent.Render(u))
 	}
 	if m.data.histErr != nil {
-		head = append(head, tui.Wrap(m.s.Bad.Render(fmt.Sprintf("The history %s cannot be read (%v); check that this user can read it.",
+		head = append(head, tui.Wrap(m.s.Bad.Render(fmt.Sprintf("The history %s cannot be read (%v). Check that this user can read it.",
 			style.Home(history.Path()), m.data.histErr)), w)...)
 	}
 	head = append(head, "")
@@ -498,7 +498,7 @@ func (m Model) settings() []setting {
 	case st.Service.Manager == service.None || st.Service.Manager == "":
 		svcAction = "No service manager here: start the daemon at login yourself, with: " + m.d.Command("run")
 	case st.Service.State == service.Managed:
-		svcAction = "The service is managed outside Layerdeck; change it there."
+		svcAction = "The service is managed outside Layerdeck. Change it there."
 	case st.Service.State != service.Missing:
 		svcAction = "Enter uninstalls the service, after you confirm."
 	}
@@ -520,14 +520,14 @@ func (m Model) settings() []setting {
 		cfgValue += " (read-only)"
 	}
 	return []setting{
-		{"server", "Server", status.Host(st.Server), "Enter links this computer to another server; its saved items and history for this one are cleared."},
+		{"server", "Server", status.Host(st.Server), "Enter links this computer to another server. Its saved items and history for this one are cleared."},
 		{"link", "Link", link, "Enter links this computer again, in the browser or with a code."},
 		{"unlink", "Unlink", m.s.Dim.Render("revokes this computer's token"), "Enter unlinks this computer and revokes its token, after you confirm."},
 		{"service", "Background", svc, svcAction},
 		{"auto_update", "Auto-update", auto, "Enter turns auto-update " + onOff[auto] + "."},
 		{"channel", "Channel", m.channel(c), "Enter switches to the " + other + " channel."},
 		{"ams_preview", "Previews", previews, "Enter turns plate previews " + onOff[previews] + " for every printer."},
-		{"listener", "Listener", status.Words(st.Listener.State), "The listener answers the website's Test button; it runs with the daemon."},
+		{"listener", "Listener", status.Words(st.Listener.State), "The listener answers the website's Test button. It runs with the daemon."},
 		{"config", "Config", cfgValue, "The settings file. " + readOnlyText(m.data.readOnly)},
 	}
 }

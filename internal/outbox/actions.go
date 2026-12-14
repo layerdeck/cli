@@ -25,7 +25,7 @@ func (s *Store) ClearRejected() (int, error) {
 	deleted := 0
 	for _, f := range s.RejectedFiles() {
 		if err := removeFile(f); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return deleted, fmt.Errorf("cannot delete %s (%w); make %s writable", f, err, filepath.Dir(f))
+			return deleted, fmt.Errorf("cannot delete %s (%w). Make %s writable", f, err, filepath.Dir(f))
 		}
 		deleted++
 	}
@@ -52,7 +52,7 @@ func (s *Store) Requeue(name string) error {
 	}
 	item, err := decodeItem(raw, name)
 	if err != nil {
-		return fmt.Errorf("%s is not an outbox item, so it cannot be sent again (%w); delete it", from, err)
+		return fmt.Errorf("%s is not an outbox item, so it cannot be sent again (%w). Delete it", from, err)
 	}
 	to := filepath.Join(s.Dir, name)
 	if _, err := os.Lstat(to); err == nil {

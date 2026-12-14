@@ -222,7 +222,7 @@ func TestARevokedTokenKeepsEverythingUntilRelinked(t *testing.T) {
 	if r.Waiting != 2 || !strings.HasPrefix(r.Stopped, "the token was refused (401)") || len(srv.reqs()) != 1 {
 		t.Fatalf("result %+v", r)
 	}
-	if !strings.Contains(log.String(), "rejected this computer's token") || !strings.Contains(log.String(), "saved items wait until then") {
+	if !strings.Contains(log.String(), "rejected this computer's token") || !strings.Contains(log.String(), "Saved items wait until then") {
 		t.Errorf("log %q", log.String())
 	}
 	r = s.Flush(context.Background(), FlushOptions{Server: srv.url, Token: "relinked"})

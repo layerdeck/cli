@@ -359,7 +359,7 @@ func TestARevokedTokenKeepsThePrintAndNamesTheRealBinary(t *testing.T) {
 		t.Errorf("items %+v", items)
 	}
 	// The hint names the file that runs: here the test binary.
-	if !strings.Contains(e.logText(), "relink with: "+hint.Command("link")) {
+	if !strings.Contains(e.logText(), "Relink with: "+hint.Command("link")) {
 		t.Errorf("log %q", e.logText())
 	}
 }

@@ -18,7 +18,7 @@ import (
 const usage = `usage: layerdeck outbox [list | flush | clear --rejected | clear --other-servers]
 
 What this computer saved to send later because it could not reach the
-server, and why. Background services send it on their own; flush sends it
+server, and why. Background services send it on their own. flush sends it
 now.
 `
 
@@ -61,14 +61,14 @@ func Command(ctx context.Context, args []string, s *Store, server, token string,
 			// Without a server of its own every item would look like
 			// another server's.
 			if err := api.CheckServer(server); err != nil {
-				fmt.Fprintf(stderr, "layerdeck outbox clear --other-servers: %v; nothing was deleted; fix the server in the config, then run: %s\n",
+				fmt.Fprintf(stderr, "layerdeck outbox clear --other-servers: %v. Nothing was deleted. Fix the server in the config, then run: %s\n",
 					err, hint.Command("outbox", "clear", "--other-servers"))
 				return 1
 			}
 		}
 		lock, err := s.lockQueue(time.Time{})
 		if err != nil {
-			fmt.Fprintf(stderr, "layerdeck outbox clear: %v; try again in a moment\n", err)
+			fmt.Fprintf(stderr, "layerdeck outbox clear: %v. Try again in a moment\n", err)
 			return 1
 		}
 		defer func() { _ = lock.Unlock() }()
@@ -89,7 +89,7 @@ func Command(ctx context.Context, args []string, s *Store, server, token string,
 		for _, f := range files {
 			err := removeFile(f)
 			if err != nil && !errors.Is(err, fs.ErrNotExist) {
-				fmt.Fprintf(stderr, "layerdeck outbox clear: cannot delete %s (%v); make %s writable, then run: %s\n",
+				fmt.Fprintf(stderr, "layerdeck outbox clear: cannot delete %s (%v). Make %s writable, then run: %s\n",
 					f, err, filepath.Dir(f), hint.Command("outbox", "clear", args[1]))
 				continue
 			}
@@ -166,7 +166,7 @@ func Command(ctx context.Context, args []string, s *Store, server, token string,
 		}
 	}
 	if rejected := s.RejectedFiles(); len(rejected) > 0 {
-		fmt.Fprintf(stdout, "%d refused by the server, kept in %s; delete them with: %s\n",
+		fmt.Fprintf(stdout, "%d refused by the server, kept in %s. Delete them with: %s\n",
 			len(rejected), filepath.Join(s.Dir, "rejected"), hint.Command("outbox", "clear", "--rejected"))
 	}
 	return 0

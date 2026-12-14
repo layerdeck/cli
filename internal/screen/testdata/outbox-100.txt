@@ -1,7 +1,7 @@
 Layerdeck 2.0.0-test  ● daemon running
  1 Overview  2 Printers  3 History [7m [m[7m4 Outbox[m[7m [m 5 Settings 
 
-● 1 waiting · next try in 30s
+● 1 waiting, next try in 30s
 
   WHAT                 STATE    AGE        TRIES  LAST ERROR
 [7m▸ cable clips plate 1  waiting  1d 2h ago      3  the server answered 503[m
@@ -27,4 +27,4 @@ Layerdeck 2.0.0-test  ● daemon running
 
 
 
-f send all now · enter retry · x clear refused · tab next tab · ↑↓ move · q quit
+f send all now, enter retry, x clear refused, tab next tab, ↑↓ move, q quit

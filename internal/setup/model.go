@@ -200,7 +200,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.note, m.noteLv = msg.text, msg.level
 	case handedBackMsg:
 		if msg.err != nil {
-			m.note, m.noteLv = fmt.Sprintf("The command ended with an error (%v); its messages say what to fix.", msg.err), style.Bad
+			m.note, m.noteLv = fmt.Sprintf("The command ended with an error (%v). Its messages say what to fix.", msg.err), style.Bad
 		}
 		return m, m.load()
 	case tea.PasteMsg:
@@ -251,7 +251,7 @@ func (m Model) claimed(msg claimMsg) (tea.Model, tea.Cmd) {
 	case errors.As(msg.err, &he) && he.Status == 429:
 		return m, m.claimLater()
 	case msg.err != nil:
-		m.note, m.noteLv = "Asking whether the link was approved failed ("+reason(msg.err)+"); trying again.", style.Warn
+		m.note, m.noteLv = "Asking whether the link was approved failed ("+reason(msg.err)+"). Trying again.", style.Warn
 		return m, m.claimLater()
 	case msg.token == "":
 		m.link.answered = true
@@ -445,7 +445,7 @@ func (m Model) accountKey(key string) (tea.Model, tea.Cmd) {
 	case "esc":
 		if m.link != nil {
 			m.link = nil
-			m.note = "The link was not finished; enter starts a new one."
+			m.note = "The link was not finished. Enter starts a new one."
 			m.noteLv = style.Info
 		}
 	case "enter":
@@ -537,7 +537,7 @@ func (m *Model) askAddress(i int) tea.Cmd {
 				return nil
 			}
 			if !validAddress(v) {
-				return note(style.Bad, fmt.Sprintf("%q is not an IP address or a host name; nothing was changed.", v))
+				return note(style.Bad, fmt.Sprintf("%q is not an IP address or a host name. Nothing was changed.", v))
 			}
 			r := &m.st.Printers.Rows[i]
 			r.Address, r.Chosen, r.Inspection, r.Checks = v, true, nil, nil
@@ -554,7 +554,7 @@ func (m *Model) askCode(i int) tea.Cmd {
 	p := m.st.Printers.Rows[i]
 	label := "Access code of " + p.Label() + " (on its screen, in the network settings)"
 	if p.HasCode() {
-		label += "; empty keeps the one set"
+		label += ", empty keeps the one set"
 	}
 	m.prompt = &prompt{label: label, secret: true, done: func(m *Model, v string) tea.Cmd {
 		r := &m.st.Printers.Rows[i]
@@ -665,7 +665,7 @@ func trustQuestion(label string, a CertAsk, mqttPort, ftpsPort string, n, total 
 		return fmt.Sprintf("%s%s presents a different certificate %s than the one pinned (%s), with sha256 %s.%s Trust it? Do this only if you replaced or reset it, on a network you trust. (y/n)",
 			head, label, where, Short(a.Pinned), a.Cert, both)
 	}
-	return fmt.Sprintf("%s%s presents a certificate with sha256 %s %s.%s Trust it? Only on a network you trust; nothing secret was sent yet. (y/n)",
+	return fmt.Sprintf("%s%s presents a certificate with sha256 %s %s.%s Trust it? Only on a network you trust. Nothing secret was sent yet. (y/n)",
 		head, label, a.Cert, where, both)
 }
 

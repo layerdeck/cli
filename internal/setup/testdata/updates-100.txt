@@ -41,4 +41,4 @@ every 6 hours, never in the middle of sending a print.
 
 
 
-space change · enter next · s skip · 1-6 step · q quit
+space change, enter next, s skip, 1-6 step, q quit

@@ -255,16 +255,16 @@ func (m Model) accountBody(w int) []string {
 		for _, q := range l.qr {
 			out = append(out, "  "+q)
 		}
-		return append(out, para(m.s.Dim.Render(fmt.Sprintf("Waiting for approval; asking every %d seconds.", int(ClaimEvery.Seconds()))), w, "")...)
+		return append(out, para(m.s.Dim.Render(fmt.Sprintf("Waiting for approval, asking every %d seconds.", int(ClaimEvery.Seconds()))), w, "")...)
 	}
 	switch {
 	case m.checking:
 	case a.Linked():
-		out = append(out, para("This computer is linked. Enter goes on; r links it to another account; e to another server.", w, "")...)
+		out = append(out, para("This computer is linked. Enter goes on, r links it to another account, e to another server.", w, "")...)
 	case a.Rejected:
 		out = append(out, para("Enter links it again: you approve a code on the website.", w, "")...)
 	case a.Err != "" && a.TokenSet:
-		out = append(out, para("Enter goes on with the token as it is; r links again.", w, "")...)
+		out = append(out, para("Enter goes on with the token as it is. r links again.", w, "")...)
 	default:
 		out = append(out, para("Enter links this computer to your account: you approve a code on the website, where you are signed in.", w, "")...)
 	}
@@ -279,7 +279,7 @@ func (m Model) rowState(p Printer) (style.Level, string) {
 	case !p.Supported:
 		return style.Warn, "no serial on your account"
 	case !p.OnAccount:
-		return style.Warn, "heard · not on your account"
+		return style.Warn, "heard, not on your account"
 	case len(p.Checks) > 0 && Failed(p.Checks):
 		return style.Bad, "a check failed"
 	case len(p.Checks) > 0:
@@ -289,7 +289,7 @@ func (m Model) rowState(p Printer) (style.Level, string) {
 	case p.Address != "":
 		return style.Warn, "not heard"
 	}
-	return style.Warn, "not heard · enter its address"
+	return style.Warn, "not heard, enter its address"
 }
 
 // rowHelp says what a row needs.
@@ -297,7 +297,7 @@ func (m Model) rowHelp(p Printer) string {
 	add := m.st.sitePage("/workshop/printers", "Printers")
 	switch {
 	case !p.Supported && p.OnAccount && p.Family != "" && p.Family != "bambu":
-		return p.Label() + " is a " + p.Family + " printer; this client follows Bambu Lab printers only so far."
+		return p.Label() + " is a " + p.Family + " printer. This client follows Bambu Lab printers only so far."
 	case !p.Supported:
 		return p.Label() + " has no serial on your account. Add it at " + add + ", then press l."
 	case !p.OnAccount:
@@ -343,7 +343,7 @@ func (m Model) printerBody(w int) []string {
 	p := m.st.Printers.Rows[m.detail]
 	head := m.s.Title.Render(p.Label()) + "  " + m.s.Dim.Render(p.Serial)
 	if p.Model != "" {
-		head += m.s.Dim.Render(" · " + p.Model)
+		head += m.s.Dim.Render(", " + p.Model)
 	}
 	out := []string{head}
 	addr := p.Address
@@ -457,7 +457,7 @@ func (m Model) slicerBody(w int) []string {
 			case s.Hooked > 1:
 				lv, has = style.Good, "in "+strconv.Itoa(s.Hooked)+" presets already"
 			}
-			out = append(out, m.kv(lv, s.Name, m.s.Tone(lv, has)+m.s.Dim.Render(" · ")+s.Menu, w)...)
+			out = append(out, m.kv(lv, s.Name, m.s.Tone(lv, has)+m.s.Dim.Render(", ")+s.Menu, w)...)
 		}
 	}
 	out = append(out, "")
@@ -479,7 +479,7 @@ func (m Model) updatesBody(w int) ([]string, int) {
 	out = append(out, "")
 	help := "With auto-update on, the daemon installs a new signed release of its channel by itself, at most every 6 hours, never in the middle of sending a print."
 	if m.cursor[StepUpdates] == 1 {
-		help = "Stable gets tested releases. Pre-release gets new ones first; they may have problems."
+		help = "Stable gets tested releases. Pre-release gets new ones first, and they may have problems."
 	}
 	out = append(out, para(m.s.Dim.Render(help), w, "")...)
 	return out, focus + off
@@ -532,12 +532,12 @@ func (m Model) summary(w int) []string {
 		}
 	}
 	line(StepBackground, style.Info, bg)
-	line(StepSlicer, style.Info, "the line is shown on step 4; nothing to apply")
+	line(StepSlicer, style.Info, "the line is shown on step 4, nothing to apply")
 	auto := "off"
 	if st.Updates.Auto {
 		auto = "on"
 	}
-	line(StepUpdates, style.Info, "auto-update "+auto+" · "+st.Updates.Channel+" channel")
+	line(StepUpdates, style.Info, "auto-update "+auto+", "+st.Updates.Channel+" channel")
 	cfg := "saved to the config"
 	if st.ReadOnly != "" {
 		cfg = "the config is read-only (" + st.ReadOnly + "): apply shows the lines to put in it"
@@ -561,14 +561,14 @@ func (m Model) applyBody(w int) []string {
 		case m.applying && (i == 0 || m.results[i-1] != nil):
 			text := step.Doing
 			if step.Name == "Test" && m.waits.Test > 0 {
-				text = "Press Test on " + m.st.TestPage() + "; waiting for the daemon to answer it. s skips the wait."
+				text = "Press Test on " + m.st.TestPage() + ". Waiting for the daemon to answer it. s skips the wait."
 			}
 			out = append(out, m.kv(style.Info, step.Name, m.s.Dim.Render(text), w)...)
 		}
 	}
 	if m.applied {
 		out = append(out, "")
-		text := "Done. q quits; 1-5 change a step, then apply again."
+		text := "Done. q quits. 1-5 change a step, then apply again."
 		for _, r := range m.results {
 			if Failed(r) {
 				text = "Done, with a step that failed: its fix is above. 1-5 change a step, then apply again."

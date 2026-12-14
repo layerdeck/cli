@@ -195,8 +195,8 @@ func TestUpdateCheckChangesNothing(t *testing.T) {
 		t.Fatalf("exit %d, stderr %q", code, errOut.String())
 	}
 	want := "layerdeck 2.0.0-alpha.2\n" +
-		"auto-update off · pre-release channel\n" +
-		"pre-release  2.0.0-alpha.3 available · run " + hint.Command("update") + "\n" +
+		"auto-update off, pre-release channel\n" +
+		"pre-release  2.0.0-alpha.3 available, run " + hint.Command("update") + "\n" +
 		"stable       none published yet\n"
 	if out.String() != want {
 		t.Errorf("stdout %q, want %q", out.String(), want)
@@ -217,7 +217,7 @@ func TestUpdateCheckOnTheNewestSaysLatest(t *testing.T) {
 	r.publish("2.0.0-alpha.3", true)
 	updateSetup(t, r, "2.0.0-alpha.3", config.Config{})
 	var out, errOut bytes.Buffer
-	if code := run([]string{"update", "--check"}, &out, &errOut); code != 0 || !strings.Contains(out.String(), "pre-release  2.0.0-alpha.3 · latest\n") {
+	if code := run([]string{"update", "--check"}, &out, &errOut); code != 0 || !strings.Contains(out.String(), "pre-release  2.0.0-alpha.3, latest\n") {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, out.String(), errOut.String())
 	}
 }
@@ -233,9 +233,9 @@ func TestUpdateCheckNamesANewerReleaseOnTheOtherChannel(t *testing.T) {
 		t.Fatalf("exit %d, stderr %q", code, errOut.String())
 	}
 	want := "layerdeck 2.0.0-alpha.2\n" +
-		"auto-update off · stable channel\n" +
+		"auto-update off, stable channel\n" +
 		"stable       none published yet\n" +
-		"pre-release  2.0.0-alpha.3 available · switch with " + hint.Command("config", "set", "update_channel", "pre-release") + "\n"
+		"pre-release  2.0.0-alpha.3 available, switch with " + hint.Command("config", "set", "update_channel", "pre-release") + "\n"
 	if out.String() != want {
 		t.Errorf("stdout %q, want %q", out.String(), want)
 	}
@@ -253,8 +253,8 @@ func TestStatusShowsEachChannelsNewestRelease(t *testing.T) {
 	reads := r.manifestReads()
 	var out bytes.Buffer
 	run([]string{"status"}, &out, &bytes.Buffer{})
-	for _, want := range []string{"Updates   auto-update off · pre-release channel\n",
-		"          pre-release  2.0.0-alpha.3 available · run " + hint.Command("update") + "\n",
+	for _, want := range []string{"Updates   auto-update off, pre-release channel\n",
+		"          pre-release  2.0.0-alpha.3 available, run " + hint.Command("update") + "\n",
 		"          stable       none published yet\n"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("status lacks %q:\n%s", want, out.String())
@@ -298,7 +298,7 @@ func TestStatusKeepsTheLastAnswerWhenTheWebsiteIsDown(t *testing.T) {
 	var out bytes.Buffer
 	run([]string{"status"}, &out, &bytes.Buffer{})
 	host := strings.TrimPrefix(r.srv.URL, "https://")
-	if want := "pre-release  couldn't reach " + host + " · checked 2h ago: 2.0.0-alpha.3 · latest\n"; !strings.Contains(out.String(), want) {
+	if want := "pre-release  couldn't reach " + host + ", checked 2h ago: 2.0.0-alpha.3, latest\n"; !strings.Contains(out.String(), want) {
 		t.Errorf("status lacks %q:\n%s", want, out.String())
 	}
 }

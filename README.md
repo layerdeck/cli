@@ -184,8 +184,8 @@ The status screen's Overview, `layerdeck status`, `layerdeck doctor` and
 one you follow first:
 
 ```
-● Updates    auto-update on · pre-release channel
-             pre-release  2.0.0-alpha.3 available · installs within 6h 10m
+● Updates    auto-update on, pre-release channel
+             pre-release  2.0.0-alpha.3 available, installs within 6h 10m
              stable       none published yet
 ```
 

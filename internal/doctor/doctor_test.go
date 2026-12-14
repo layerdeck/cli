@@ -190,7 +190,7 @@ func TestATerminalGetsMarksAndATally(t *testing.T) {
 	var out bytes.Buffer
 	code := PrintStyled(&out, checks, style.Terminal(false))
 	want := "✓ config    /c/config.v2.json\n" +
-		"· token     not checked (--offline)\n" +
+		"i token     not checked (--offline)\n" +
 		"! daemon    no daemon\n" +
 		"            fix /opt/ld/layerdeck run\n" +
 		"✗ link      this computer is not linked\n" +
@@ -428,13 +428,13 @@ func TestDoctorNamesAFixForAPrintersSupervisorState(t *testing.T) {
 	}
 	want := map[string]Check{
 		"printer/A": {Name: "printer", Level: Warn, Detail: "printer/A: failed (" + failed + ")",
-			Fix: "it is retried automatically; if it keeps failing, check that the printer is on and reachable from this computer, " +
+			Fix: "it is retried automatically. If it keeps failing, check that the printer is on and reachable from this computer, " +
 				"then check again with: /opt/ld/layerdeck doctor"},
 		"printer/B": {Name: "printer", Level: Note, Detail: "printer/B: starting"},
 		"printer/C": {Name: "printer", Level: Warn, Detail: "printer/C: stopped",
-			Fix: "the daemon stops a part only for a moment, while it shuts down or applies a changed config; " +
-				"wait a few seconds and check again with: /opt/ld/layerdeck doctor; " +
-				"if it stays stopped, start the daemon again with: /opt/ld/layerdeck run"},
+			Fix: "the daemon stops a part only for a moment, while it shuts down or applies a changed config, so " +
+				"wait a few seconds and check again with: /opt/ld/layerdeck doctor. " +
+				"If it stays stopped, start the daemon again with: /opt/ld/layerdeck run"},
 		"printer/D": {Name: "printer", Level: Note, Detail: "printer/D: paused (layerdeck ams is using the printer)"},
 	}
 	for name, w := range want {
@@ -453,11 +453,11 @@ func TestDoctorNamesAFixForEachListenerState(t *testing.T) {
 	for part, want := range map[string]string{
 		listen.StateRetrying:      "check this computer's network",
 		listen.StateConnecting:    "wait a few seconds and check again with: /opt/ld/layerdeck doctor",
-		listen.StateConfigError:   "once what it names is fixed, the daemon reads the config again within seconds; then check again with: /opt/ld/layerdeck doctor",
+		listen.StateConfigError:   "once what it names is fixed, the daemon reads the config again within seconds. Then check again with: /opt/ld/layerdeck doctor",
 		listen.StateServerInvalid: "set an https address as server in " + problem.ConfigFile(),
 		daemon.StateStarting:      "wait a few seconds and check again with: /opt/ld/layerdeck doctor",
-		daemon.StateFailed:        "it is retried automatically; if it keeps failing, check this computer's network, then check again with: /opt/ld/layerdeck doctor",
-		daemon.StateStopped:       "if it stays stopped, start the daemon again with: /opt/ld/layerdeck run",
+		daemon.StateFailed:        "it is retried automatically. If it keeps failing, check this computer's network, then check again with: /opt/ld/layerdeck doctor",
+		daemon.StateStopped:       "If it stays stopped, start the daemon again with: /opt/ld/layerdeck run",
 	} {
 		t.Run(part, func(t *testing.T) {
 			fake := controltest.Start(t)
@@ -493,7 +493,7 @@ func TestDoctorChecksTheServiceAndTakesTheDaemonsFixFromIt(t *testing.T) {
 
 	set(control.Service{Manager: "systemd", Unit: "layerdeck.service", State: "installed", Path: "/u/layerdeck.service"})
 	checks = Run(context.Background(), o)
-	if c, ok := find(checks, "service", Warn); !ok || c.Detail != "layerdeck.service (systemd), not running; /u/layerdeck.service" {
+	if c, ok := find(checks, "service", Warn); !ok || c.Detail != "layerdeck.service (systemd), not running, /u/layerdeck.service" {
 		t.Errorf("stopped: %+v", checks)
 	}
 	if c, ok := find(checks, "daemon", Warn); !ok || !strings.Contains(c.Fix, hint.Command("service", "restart")) || !strings.Contains(c.Fix, "see why in /opt/ld/layerdeck_print.log") {
@@ -520,7 +520,7 @@ func TestDoctorChecksTheServiceAndTakesTheDaemonsFixFromIt(t *testing.T) {
 	}
 	set(control.Service{Manager: "launchd", Unit: "app.layerdeck.layerdeck", State: "managed", Running: true, Path: "/p.plist"})
 	checks = Run(context.Background(), o)
-	if c, ok := find(checks, "service", OK); !ok || c.Detail != "app.layerdeck.layerdeck (launchd, managed outside Layerdeck), running; /p.plist" {
+	if c, ok := find(checks, "service", OK); !ok || c.Detail != "app.layerdeck.layerdeck (launchd, managed outside Layerdeck), running, /p.plist" {
 		t.Errorf("running: %+v", checks)
 	}
 	for _, c := range checks {
@@ -549,8 +549,8 @@ func TestDoctorShowsEachChannelsNewestRelease(t *testing.T) {
 			got = append(got, string(c.Level)+" "+c.Detail)
 		}
 	}
-	want := []string{"ok auto-update off · pre-release channel",
-		"note pre-release  2.0.0-alpha.3 available · run " + hint.Command("update"),
+	want := []string{"ok auto-update off, pre-release channel",
+		"note pre-release  2.0.0-alpha.3 available, run " + hint.Command("update"),
 		"ok stable       none published yet"}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

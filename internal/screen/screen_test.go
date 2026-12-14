@@ -344,8 +344,8 @@ func TestANarrowHeaderKeepsTheDaemonsState(t *testing.T) {
 
 func TestTheOverviewShowsTheLiveJobAndTheOutbox(t *testing.T) {
 	got := open(t, newFake(), 100, 30).view()
-	for _, want := range []string{"daemon running", "Bench  connected · printing benchy: 42 %, layer 12 of 80, 34m left",
-		"1 waiting · next try in 30s", "connected · last Test 2m ago", "✓ No problems", "auto-update off · pre-release channel"} {
+	for _, want := range []string{"daemon running", "Bench  connected, printing benchy: 42 %, layer 12 of 80, 34m left",
+		"1 waiting, next try in 30s", "connected, last Test 2m ago", "✓ No problems", "auto-update off, pre-release channel"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in\n%s", want, got)
 		}
@@ -363,7 +363,7 @@ func TestMacAndWindowsSayTheyAreUntested(t *testing.T) {
 		s := &screen{t: t, m: New(d, false)}
 		s.feed(tea.WindowSizeMsg{Width: 120, Height: 30})
 		s.do(s.m.Init())
-		if got := s.view(); !strings.Contains(got, want+" It may not work; please report what happens.") {
+		if got := s.view(); !strings.Contains(got, want+" It may not work. Please report what happens.") {
 			t.Errorf("%s:\n%s", goos, got)
 		}
 	}
@@ -411,7 +411,7 @@ func TestThePrinterWatcherTurnsOffAndOnAtOnce(t *testing.T) {
 	if p := f.cfg.Printers[0]; p.Enabled == nil || *p.Enabled || f.reloads != 1 {
 		t.Fatalf("after w: enabled %v, reloads %d", p.Enabled, f.reloads)
 	}
-	if got := s.view(); !strings.Contains(got, "Saved; the daemon uses it now.") || !strings.Contains(got, "watcher off") {
+	if got := s.view(); !strings.Contains(got, "Saved. The daemon uses it now.") || !strings.Contains(got, "watcher off") {
 		t.Errorf("after w:\n%s", got)
 	}
 	s.press("w")
@@ -502,7 +502,7 @@ func TestSettingsApplyAtOnce(t *testing.T) {
 	f.noDaemon = true
 	s := open(t, f, 100, 30)
 	s.press("5", "down", "down", "down", "down", "enter")
-	if f.cfg.AutoUpdate == nil || !*f.cfg.AutoUpdate || !strings.Contains(s.view(), "The daemon is not running; it uses this when it starts.") {
+	if f.cfg.AutoUpdate == nil || !*f.cfg.AutoUpdate || !strings.Contains(s.view(), "The daemon is not running, and uses this when it starts.") {
 		t.Errorf("auto-update %v\n%s", f.cfg.AutoUpdate, s.view())
 	}
 	// A pre-release follows the pre-release channel until told otherwise.
@@ -707,7 +707,7 @@ func TestARefusedPrintIsNeverShownAsSent(t *testing.T) {
 // the server last said; with no answer yet it says nothing about them.
 func TestTheOverviewNamesTheAccount(t *testing.T) {
 	f := newFake()
-	if got := open(t, f, 100, 30).text(); !strings.Contains(got, "Account maker@example.com · workspace Workshop") {
+	if got := open(t, f, 100, 30).text(); !strings.Contains(got, "Account maker@example.com, workspace Workshop") {
 		t.Errorf("no account in\n%s", got)
 	}
 	f.account = nil
@@ -785,15 +785,15 @@ func TestTheOverviewShowsEachChannelsNewestRelease(t *testing.T) {
 	}{
 		{"available", func(c *config.Config) { on := true; c.AutoUpdate = &on }, []control.ChannelRelease{
 			{Channel: upd.PreRelease, Latest: "2.0.0-zeta.1", CheckedAt: at, TriedAt: at}, {Channel: upd.Stable, None: true, CheckedAt: at, TriedAt: at}},
-			[]string{"● Updates auto-update on · pre-release channel pre-release 2.0.0-zeta.1 available · installs within 10m stable none published yet"}},
+			[]string{"● Updates auto-update on, pre-release channel pre-release 2.0.0-zeta.1 available, installs within 10m stable none published yet"}},
 		{"latest", nil, []control.ChannelRelease{{Channel: upd.PreRelease, Latest: "2.0.0-test", CheckedAt: at, TriedAt: at}},
-			[]string{"pre-release 2.0.0-test · latest stable none published yet"}},
+			[]string{"pre-release 2.0.0-test, latest stable none published yet"}},
 		{"other channel newer", func(c *config.Config) { c.UpdateChannel = upd.Stable }, []control.ChannelRelease{
 			{Channel: upd.PreRelease, Latest: "2.0.0-zeta.1", CheckedAt: at, TriedAt: at}, {Channel: upd.Stable, None: true, CheckedAt: at, TriedAt: at}},
-			[]string{"auto-update off · stable channel stable none published yet pre-release 2.0.0-zeta.1 available · switch with layerdeck config set update_channel pre-release"}},
+			[]string{"auto-update off, stable channel stable none published yet pre-release 2.0.0-zeta.1 available, switch with layerdeck config set update_channel pre-release"}},
 		{"unreachable", nil, []control.ChannelRelease{{Channel: upd.PreRelease, Latest: "2.0.0-test", CheckedAt: stamp(now.Add(-3 * time.Hour)),
 			TriedAt: stamp(now), Error: "could not read", Unreachable: true}},
-			[]string{"pre-release couldn't reach www.layerdeck.net · checked 3h ago: 2.0.0-test · latest"}},
+			[]string{"pre-release couldn't reach www.layerdeck.net, checked 3h ago: 2.0.0-test, latest"}},
 		{"unreachable, never read", nil, []control.ChannelRelease{{Channel: upd.PreRelease, TriedAt: stamp(now), Error: "could not read", Unreachable: true}},
 			[]string{"pre-release couldn't reach www.layerdeck.net stable none published yet"}},
 	} {

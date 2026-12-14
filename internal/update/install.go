@@ -30,7 +30,7 @@ func AssetName(goos, goarch string) (string, error) {
 		name += ".exe"
 	}
 	if !slices.Contains(release.Assets, name) {
-		return "", fmt.Errorf("there is no layerdeck release for %s/%s; build it from source", goos, goarch)
+		return "", fmt.Errorf("there is no layerdeck release for %s/%s. Build it from source", goos, goarch)
 	}
 	return name, nil
 }
@@ -68,7 +68,7 @@ func Managed(exe string) string {
 	}
 	fi, err := os.Stat(exe)
 	if err != nil {
-		return fmt.Sprintf("%s cannot be read (%v), so it is not replaced; install the new release by hand", exe, err)
+		return fmt.Sprintf("%s cannot be read (%v), so it is not replaced. Install the new release by hand", exe, err)
 	}
 	if fi.Mode().Perm()&0o200 == 0 {
 		return fmt.Sprintf("%s is read-only, so it was installed by a package manager or an administrator: update it the way it was installed", exe)
@@ -203,7 +203,7 @@ func oldName(target string) (string, error) {
 			return p, nil
 		}
 	}
-	return "", fmt.Errorf("%s%s to %s%s-%d are all taken by earlier updates and still in use; sign out and in again (or restart the computer), then update again",
+	return "", fmt.Errorf("%s%s to %s%s-%d are all taken by earlier updates and still in use. Sign out and in again (or restart the computer), then update again",
 		target, OldSuffix, target, OldSuffix, maxOld)
 }
 
@@ -252,9 +252,9 @@ func swapAll(targets []Target, staged []string, aside bool) error {
 		for i, t := range targets {
 			if err := renameFile(staged[i], t.Path); err != nil {
 				if i == 0 {
-					return fmt.Errorf("cannot move the new %s in (%w); nothing was replaced", t.Path, err)
+					return fmt.Errorf("cannot move the new %s in (%w), so nothing was replaced", t.Path, err)
 				}
-				return &PartialError{fmt.Errorf("cannot move the new %s in (%w), after %s was replaced; %s is the old version still",
+				return &PartialError{fmt.Errorf("cannot move the new %s in (%w), after %s was replaced. %s is the old version still",
 					t.Path, err, joinPaths(targets[:i]), joinPaths(targets[i:]))}
 			}
 		}
@@ -314,9 +314,9 @@ func restore(targets []Target, olds []string, in int, why error) error {
 		}
 	}
 	if stuck == nil {
-		return fmt.Errorf("%w; nothing was replaced, the old version is back in place", why)
+		return fmt.Errorf("%w. Nothing was replaced, the old version is back in place", why)
 	}
-	return &PartialError{fmt.Errorf("%w; %s", why, strings.Join(stuck, "; "))}
+	return &PartialError{fmt.Errorf("%w. %s", why, strings.Join(stuck, ". "))}
 }
 
 func joinPaths(targets []Target) string {

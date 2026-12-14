@@ -3,15 +3,15 @@ Layerdeck setup 2.0.0-test
  4 Slicer  5 Updates [7m [m[7m6 Apply[m[7m [m
 
 Summary
-● Account     maker@example.com ·
+● Account     maker@example.com,
               workspace Workshop
 ● Printers    Bench, Office (not
               checked)
 ○ Background  install the service,
               running while logged out
 ○ Slicer      the line is shown on step
-              4; nothing to apply
-○ Updates     auto-update on · stable
+              4, nothing to apply
+○ Updates     auto-update on, stable
               channel
 ○ Config      saved to the config
 
@@ -41,4 +41,4 @@ leaves the others in place.
 
 
 
-enter apply · 1-6 step · q quit
+enter apply, 1-6 step, q quit

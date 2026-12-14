@@ -258,7 +258,7 @@ func Inspect(ctx context.Context, d Deps, p Printer) Inspection {
 	var in Inspection
 	release, err := d.Pause(ctx, p.Serial)
 	if err != nil {
-		in.Paused = "The running daemon did not step aside from this printer (" + err.Error() + "); if a check fails, try it again in a minute."
+		in.Paused = "The running daemon did not step aside from this printer (" + err.Error() + "). If a check fails, try it again in a minute."
 	}
 	defer release()
 	mqtt, ftps := d.Prober.Ports()
@@ -446,7 +446,7 @@ func certCheck(name string, p Printer, t Trust, presented, pin string, caErr err
 	switch t {
 	case TrustRefused:
 		c := Check{Name: name, Level: style.Bad, Detail: caErr.Error() + ". " + held,
-			Fix: "Point ca_file in the config at the CA that signed this printer's certificate (a PEM file), or remove ca_file to pin the certificate instead; then check again."}
+			Fix: "Point ca_file in the config at the CA that signed this printer's certificate (a PEM file), or remove ca_file to pin the certificate instead. Then check again."}
 		if errors.Is(caErr, driver.ErrWrongPrinter) {
 			c.Fix = "Something else answers at " + p.Address + ", or the serial is not this printer's: check the address on the printer's screen (its network settings)."
 		}
@@ -464,7 +464,7 @@ func certCheck(name string, p Printer, t Trust, presented, pin string, caErr err
 	case TrustChanged:
 		return Check{Name: name, Level: style.Bad,
 			Detail: "The printer presents a different certificate than the one pinned (pinned " + Short(pin) + ", now " + presented + "). " + held,
-			Fix:    "Trust the new one only if you replaced or reset this printer; otherwise something else answers at " + p.Address + "."}
+			Fix:    "Trust the new one only if you replaced or reset this printer. Otherwise something else answers at " + p.Address + "."}
 	}
 	return Check{Name: name, Level: style.Info, Detail: "not checked: the port did not answer"}
 }

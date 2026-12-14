@@ -16,7 +16,7 @@ Layerdeck 2.0.0-test  ● daemon running
                k/config.v2.json
 
 Enter links this computer to another
-server; its saved items and history for
+server. Its saved items and history for
 this one are cleared.
 
 
@@ -26,5 +26,5 @@ this one are cleared.
 
 
 
-enter change · tab next tab · ↑↓ move
+enter change, tab next tab, ↑↓ move
 q quit
