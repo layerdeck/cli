@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -29,7 +30,10 @@ type Options struct {
 	Dial    netx.DialFunc
 	Socket  string
 	Store   *outbox.Store
-	Version string        // this binary's version, for the report with no daemon
+	Version string // this binary's version, for the report with no daemon
+	// Exe is this binary's file: a daemon that runs the same file but
+	// reports another Version runs the old one (OldDaemonProblem).
+	Exe     string
 	Timeout time.Duration // control.CallTimeout when 0
 	// Service is the background service that runs the daemon on this
 	// computer, as its manager reports it; nil is none.
@@ -83,7 +87,34 @@ func Collect(ctx context.Context, o Options) control.Status {
 	if p, ok := FolderProblem(st); ok {
 		st.Problems = append(st.Problems, p)
 	}
+	if p, ok := OldDaemonProblem(st, o.Exe, o.Version); ok {
+		st.Problems = append(st.Problems, p)
+	}
 	return st
+}
+
+// OldDaemonProblem is the Problem of a daemon that runs exe, this binary's
+// file, but reports another version than this binary's: the file was
+// replaced (by install.sh, by hand, or an update that could not restart
+// it) and the daemon still runs the program it started from, so the
+// server and the website see the old version. A daemon that runs another
+// file is not compared: what that file holds is not known here.
+func OldDaemonProblem(st control.Status, exe, version string) (control.Problem, bool) {
+	if st.Daemon != control.Running || st.Executable == "" || exe == "" || version == "" ||
+		st.Version == version || !SameBinary(st.Executable, exe) {
+		return control.Problem{}, false
+	}
+	return problem.OldDaemon(st.Version, version, exe, st.Service), true
+}
+
+// SameBinary reports whether paths a and b name the same file.
+func SameBinary(a, b string) bool {
+	if SamePath(a, b) {
+		return true
+	}
+	fa, errA := os.Stat(a)
+	fb, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(fa, fb)
 }
 
 // Offline is the report with no daemon to ask: the config, the outbox,

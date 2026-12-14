@@ -26,6 +26,7 @@ const (
 	OtherFolders       = "other_folders"
 	ServiceMissing     = "service_missing"
 	ServiceStopped     = "service_stopped"
+	DaemonOutdated     = "daemon_outdated"
 )
 
 // ConfigFile is the config's path, absolute when it can be made so.
@@ -125,6 +126,20 @@ func NotRunning(svc control.Service, log string) control.Problem {
 	return control.Problem{ID: ServiceStopped,
 		Summary: fmt.Sprintf("the Layerdeck service %s is installed, but its daemon is not running: %s", svc.Unit, notRunning),
 		Fix:     "start it with: " + hint.Command("service", "restart") + why}
+}
+
+// OldDaemon: the daemon runs exe, which is version onDisk now, but it
+// still runs running, the program it started from. A service that runs
+// it is restarted through Layerdeck, which works for a unit configured
+// elsewhere too; a daemon started by hand is stopped and started again.
+func OldDaemon(running, onDisk, exe string, svc control.Service) control.Problem {
+	fix := "restart it with: " + hint.Command("service", "restart")
+	if !svc.Running {
+		fix = "stop the daemon (Ctrl-C where it runs) and start it again with: " + hint.Command("run")
+	}
+	return control.Problem{ID: DaemonOutdated,
+		Summary: fmt.Sprintf("the daemon still runs layerdeck %s, but %s is %s now, so the server and the website see %s", running, exe, onDisk, running),
+		Fix:     fix}
 }
 
 // NoAnswer: something holds the control socket but did not answer.

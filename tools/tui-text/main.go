@@ -51,6 +51,7 @@ var covered = []string{
 	"internal/me",
 	"internal/style",
 	"internal/outbox",
+	"internal/progress",
 }
 
 // banned names each refused character.

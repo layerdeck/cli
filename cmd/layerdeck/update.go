@@ -7,12 +7,13 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
+	"os/signal"
 	"runtime"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/layerdeck/cli/internal/api"
 	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/hint"
@@ -21,11 +22,13 @@ import (
 	"github.com/layerdeck/cli/internal/netx"
 	"github.com/layerdeck/cli/internal/printhook"
 	"github.com/layerdeck/cli/internal/release"
+	"github.com/layerdeck/cli/internal/status"
+	"github.com/layerdeck/cli/internal/style"
 	"github.com/layerdeck/cli/internal/update"
 	"github.com/layerdeck/cli/internal/version"
 )
 
-const updateUsage = `usage: layerdeck update [--channel stable|pre-release] [--check] [--to VERSION] [--allow-downgrade]
+const updateUsage = `usage: layerdeck update [--channel stable|pre-release] [--check] [--to VERSION] [--allow-downgrade] [--plain]
 
 Replaces this binary with the newest release of its channel, then tells a
 running daemon that runs this binary to start again with it, and waits
@@ -44,9 +47,12 @@ write) is never replaced: update says how to update it there.
   --to VERSION       install that release from GitHub instead, this one
                      again too (after verify failed)
   --allow-downgrade  allow installing an older version than this one
+  --plain            print the plain lines, as to a pipe: no spinner, no
+                     progress bar (also with NO_COLOR, TERM=dumb or CI)
 
 The website is the config's site (link saves it); with the public server
-it is https://www.layerdeck.net. Exit 0 when up to date or updated, 1 when
+it is https://www.layerdeck.net. In a terminal each step is shown live and
+then settles into a line with a mark. Exit 0 when up to date or updated, 1 when
 something failed.
 `
 
@@ -62,8 +68,8 @@ var (
 )
 
 type updateFlags struct {
-	channel, to           string
-	check, allowDowngrade bool
+	channel, to                  string
+	check, allowDowngrade, plain bool
 }
 
 func parseUpdate(args []string, stderr io.Writer) (updateFlags, int, bool) {
@@ -74,6 +80,7 @@ func parseUpdate(args []string, stderr io.Writer) (updateFlags, int, bool) {
 	fs.StringVar(&f.to, "to", "", "")
 	fs.BoolVar(&f.check, "check", false, "")
 	fs.BoolVar(&f.allowDowngrade, "allow-downgrade", false, "")
+	fs.BoolVar(&f.plain, "plain", false, "")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return f, 0, false
@@ -114,6 +121,12 @@ func runUpdate(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	}
 	logx.Setup(printhook.LogPath())
 	defer logx.Close()
+	// Ctrl-C ends the download, removes what it wrote and leaves this
+	// binary as it was, and the terminal clean.
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	v := newUpdateView(stdout, stderr, os.Getenv, f.plain)
+	defer v.close()
 	cfg, err := config.Load()
 	if err != nil {
 		fmt.Fprintf(stderr, "layerdeck update: %v; nothing was changed\n", err)
@@ -134,8 +147,14 @@ func runUpdate(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	src := updateSource(site)
 	var m release.Manifest
 	if f.to != "" {
+		v.start(fmt.Sprintf("Reading release %s and checking its signature", f.to))
 		m, err = src.ReleaseManifest(ctx, f.to)
 	} else {
+		if f.check {
+			v.start("Asking " + api.Shown(site) + " for the newest releases")
+		} else {
+			v.start(fmt.Sprintf("Reading the %s channel's release and checking its signature", channel))
+		}
 		m, err = src.Manifest(ctx, channel)
 		if err == nil {
 			if serr := update.Seen(channel, m, timeNow()); serr != nil {
@@ -144,12 +163,15 @@ func runUpdate(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		}
 		looks := update.Noted(update.ReadLooks(), site, channel, m, err, timeNow())
 		if f.check {
-			return checkChannels(ctx, cfg, src, site, channel, looks, m, err, stdout, stderr)
+			return checkChannels(ctx, cfg, src, site, channel, looks, m, err, v, stdout, stderr)
 		}
 		_ = update.WriteLooks(looks)
 	}
+	if f.check {
+		v.clear() // --check --to: a spinner while it waits, then its lines
+	}
 	if err != nil {
-		fmt.Fprintf(stderr, "layerdeck update: %v\n", err)
+		v.fail(err.Error(), "layerdeck update: "+err.Error())
 		return 1
 	}
 	current := version.Version
@@ -159,42 +181,74 @@ func runUpdate(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		fmt.Fprintf(stdout, "layerdeck %s is this one; install it again with: %s\n", current, installCommand(f, m.Version))
 		return 0
 	case cmp == 0 && f.to == "":
-		fmt.Fprintf(stdout, "layerdeck %s is the newest on the %s channel; nothing to do\n", current, channel)
+		v.say(style.Good, fmt.Sprintf("layerdeck %s is the newest on the %s channel. Nothing to do", current, channel),
+			fmt.Sprintf("layerdeck %s is the newest on the %s channel; nothing to do", current, channel))
 		return 0
 	case cmp < 0 && !f.allowDowngrade:
 		what := fmt.Sprintf("the %s channel serves %s", channel, m.Version)
 		if f.to != "" {
 			what = "release " + m.Version
 		}
-		fmt.Fprintf(stdout, "%s, which is older than this layerdeck %s; nothing was changed. To install it anyway: %s\n",
-			what, current, hint.Command("update", "--to", m.Version, "--allow-downgrade"))
+		anyway := hint.Command("update", "--to", m.Version, "--allow-downgrade")
+		v.warn(fmt.Sprintf("%s, which is older than this layerdeck %s. Nothing was changed. To install it anyway: %s", capital(what), current, anyway),
+			fmt.Sprintf("%s, which is older than this layerdeck %s; nothing was changed. To install it anyway: %s", what, current, anyway))
 		return boolCode(f.to != "")
 	case f.check:
 		fmt.Fprintf(stdout, "layerdeck %s is available (this is %s); install it with: %s\n", m.Version, current, installCommand(f, m.Version))
 		untestedNotice(stdout, m)
 		return 0
 	}
+	if f.to != "" {
+		v.say(style.Good, "Found release "+m.Version, "")
+	} else {
+		v.say(style.Good, fmt.Sprintf("Found %s on the %s channel", m.Version, channel), "")
+	}
 	exe := hint.Program()
 	in := update.Installer{Exe: exe, GOOS: updateGOOS, GOARCH: updateGOARCH, Aside: updateAside}
+	if v.live {
+		in.Progress = v
+		v.start("Getting ready to download " + m.Version)
+	}
 	if err := in.Install(ctx, src, m); err != nil {
 		var managed *update.ManagedError
 		if errors.As(err, &managed) {
-			fmt.Fprintf(stderr, "layerdeck update: %s is available, but %v\n", m.Version, err)
+			v.fail(fmt.Sprintf("%s is available, but %v", m.Version, err),
+				fmt.Sprintf("layerdeck update: %s is available, but %v", m.Version, err))
 			return 1
 		}
 		var partial *update.PartialError
 		if errors.As(err, &partial) {
-			fmt.Fprintf(stderr, "layerdeck update: the update to %s is half done: %v; the running daemon was not restarted; after the renames, finish it with: %s\n",
-				m.Version, err, hint.Command("update", "--to", m.Version))
+			finish := hint.Command("update", "--to", m.Version)
+			v.fail(fmt.Sprintf("The update to %s is half done: %v. The running daemon was not restarted. After the renames, finish it with: %s", m.Version, err, finish),
+				fmt.Sprintf("layerdeck update: the update to %s is half done: %v; the running daemon was not restarted; after the renames, finish it with: %s", m.Version, err, finish))
 			return 1
 		}
-		fmt.Fprintf(stderr, "layerdeck update: %v; this layerdeck %s is unchanged; try again with: %s\n", err, current, installCommand(f, m.Version))
+		again := installCommand(f, m.Version)
+		if interrupted(ctx) {
+			v.fail(fmt.Sprintf("Stopped. This layerdeck %s is unchanged. Update later with: %s", current, again),
+				fmt.Sprintf("layerdeck update: stopped; this layerdeck %s is unchanged; update later with: %s", current, again))
+			return 1
+		}
+		v.fail(fmt.Sprintf("%v. This layerdeck %s is unchanged. Try again with: %s", err, current, again),
+			fmt.Sprintf("layerdeck update: %v; this layerdeck %s is unchanged; try again with: %s", err, current, again))
 		return 1
 	}
 	logx.Infof("updated %s from %s to %s", exe, current, m.Version)
-	fmt.Fprintf(stdout, "updated %s from %s to %s\n", exe, current, m.Version)
-	untestedNotice(stdout, m)
-	return restartRunningDaemon(ctx, exe, m.Version, stdout, stderr)
+	v.say(style.Good, fmt.Sprintf("Replaced %s with %s", current, m.Version), fmt.Sprintf("updated %s from %s to %s", exe, current, m.Version))
+	if note := update.UntestedNotice(m.Tested, updateGOOS); note != "" {
+		v.say(style.Info, note, note)
+	}
+	return restartRunningDaemon(ctx, exe, m.Version, v)
+}
+
+// capital is s with its first letter in capitals, for a line that starts
+// with a mark.
+func capital(s string) string {
+	if s == "" {
+		return s
+	}
+	r := []rune(s)
+	return strings.ToUpper(string(r[0])) + string(r[1:])
 }
 
 // checkChannels is update --check without --to: it reads the other
@@ -203,7 +257,7 @@ func runUpdate(ctx context.Context, args []string, stdout, stderr io.Writer) int
 // the channel asked about could not be read; one with no release yet is
 // not a failure.
 func checkChannels(ctx context.Context, cfg config.Config, src *update.Source, site, asked string,
-	looks update.Looks, m release.Manifest, err error, stdout, stderr io.Writer) int {
+	looks update.Looks, m release.Manifest, err error, v *updateView, stdout, stderr io.Writer) int {
 	for _, ch := range update.Channels {
 		if ch != asked {
 			other, oerr := src.Manifest(ctx, ch)
@@ -220,6 +274,7 @@ func checkChannels(ctx context.Context, cfg config.Config, src *update.Source, s
 		running = ds.Daemon == control.Running
 	}
 	r := update.Describe(update.Facts{Status: st, Current: version.Version, Daemon: running, Now: timeNow()})
+	v.clear() // the spinner was only for the wait: then the plain lines
 	fmt.Fprintf(stdout, "layerdeck %s\n", version.Version)
 	for _, l := range r.Plain() {
 		fmt.Fprintln(stdout, l)
@@ -292,65 +347,85 @@ var (
 // with it, and waits for it to report version want: 0 when it does, or
 // when no daemon runs; 1 when it did not restart with want in time. A
 // daemon that runs another binary is not restarted: update cannot know
-// what that one is.
-func restartRunningDaemon(ctx context.Context, exe, want string, stdout, stderr io.Writer) int {
+// what that one is, so it ends with a warning that says so.
+func restartRunningDaemon(ctx context.Context, exe, want string, v *updateView) int {
 	dial, path := netx.Dial(), control.Path()
+	v.start("Asking the daemon to start again with " + want)
 	before, err := control.GetStatus(ctx, dial, path, control.CallTimeout)
 	switch {
 	case errors.Is(err, control.ErrNoDaemon):
+		v.say(style.Info, "No daemon runs, so there was nothing to restart", "")
 		return 0
 	case err != nil:
-		fmt.Fprintf(stderr, "the running daemon did not answer (%v), so it still runs the old version; restart it with: %s\n", err, hint.Command("service", "restart"))
+		restart := hint.Command("service", "restart")
+		v.fail(fmt.Sprintf("The running daemon did not answer (%v), so it still runs the old version. Restart it with: %s", err, restart),
+			fmt.Sprintf("the running daemon did not answer (%v), so it still runs the old version; restart it with: %s", err, restart))
 		return 1
-	case before.Executable != "" && !sameBinary(before.Executable, exe):
+	case before.Executable != "" && !status.SameBinary(before.Executable, exe):
 		defer hint.SetProgram(before.Executable)()
-		fmt.Fprintf(stdout, "the running daemon runs %s, not %s, so it was not restarted; update that binary with: %s\n",
-			before.Executable, exe, hint.Command("update"))
+		other := hint.Command("update")
+		how := "Update that binary with: " + other
+		if why := update.Managed(before.Executable); why != "" {
+			how = capital(why) // a package manager's: update it there
+		}
+		v.warn(fmt.Sprintf("The daemon runs %s, not %s, so it still runs %s. %s", before.Executable, exe, before.Version, how),
+			fmt.Sprintf("the running daemon runs %s, not %s, so it was not restarted; update that binary with: %s", before.Executable, exe, other))
 		return 0
 	}
+	who := "the daemon"
+	if v.live && updateServiceRuns(ctx) {
+		who = "the background service"
+	}
+	v.text("Restarting " + who)
 	info, err := control.Restart(ctx, dial, path, control.CallTimeout)
 	if err != nil {
-		fmt.Fprintf(stderr, "the running daemon still runs the old version (%v); restart it with: %s\n", err, hint.Command("service", "restart"))
+		restart := hint.Command("service", "restart")
+		v.fail(fmt.Sprintf("The running daemon still runs %s (%v). Restart it with: %s", before.Version, err, restart),
+			fmt.Sprintf("the running daemon still runs the old version (%v); restart it with: %s", err, restart))
 		return 1
 	}
 	wait := time.Duration(info.WaitSeconds) * time.Second
 	if !info.Now {
-		fmt.Fprintf(stdout, "the daemon restarts once no print event waits in memory and the outbox is not sending, within %s...\n", wait)
+		if v.live {
+			v.text(fmt.Sprintf("Restarting %s once no print event waits in memory and the outbox is not sending, within %s", who, wait))
+		} else {
+			fmt.Fprintf(v.stdout, "the daemon restarts once no print event waits in memory and the outbox is not sending, within %s...\n", wait)
+		}
 	}
 	deadline := timeNow().Add(wait + restartGrace)
 	for {
 		st, err := control.GetStatus(ctx, dial, path, control.CallTimeout)
 		switch {
 		case err == nil && st.RunID != before.RunID && st.Version == want:
-			fmt.Fprintf(stdout, "the daemon runs %s now; see it with: %s\n", want, hint.Command("status"))
+			v.say(style.Good, fmt.Sprintf("Restarted %s, now %s", who, want),
+				fmt.Sprintf("the daemon runs %s now; see it with: %s", want, hint.Command("status")))
 			return 0
 		case err == nil && st.RunID != before.RunID:
-			fmt.Fprintf(stderr, "the daemon started again but runs %s, not %s; restart it with: %s\n", st.Version, want, hint.Command("service", "restart"))
+			restart := hint.Command("service", "restart")
+			v.fail(fmt.Sprintf("The daemon started again but runs %s, not %s. Restart it with: %s", st.Version, want, restart),
+				fmt.Sprintf("the daemon started again but runs %s, not %s; restart it with: %s", st.Version, want, restart))
 			return 1
 		case ctx.Err() != nil:
+			v.fail(fmt.Sprintf("Stopped waiting. The daemon may still run %s. See it with: %s", before.Version, hint.Command("status")),
+				fmt.Sprintf("stopped waiting; the daemon may still run %s; see it with: %s", before.Version, hint.Command("status")))
 			return 1
 		case !timeNow().Before(deadline):
 			what := "it still runs " + before.Version
 			if err != nil {
 				what = fmt.Sprintf("it does not answer (%v)", err)
 			}
-			fmt.Fprintf(stderr, "the daemon has not started again with %s within %s: %s; see it with: %s, or restart it with: %s\n",
-				want, wait+restartGrace, what, hint.Command("status"), hint.Command("service", "restart"))
+			see, restart := hint.Command("status"), hint.Command("service", "restart")
+			v.fail(fmt.Sprintf("The daemon has not started again with %s within %s: %s. See it with: %s, or restart it with: %s", want, wait+restartGrace, what, see, restart),
+				fmt.Sprintf("the daemon has not started again with %s within %s: %s; see it with: %s, or restart it with: %s", want, wait+restartGrace, what, see, restart))
 			return 1
 		}
 		pause(ctx, restartPoll)
 	}
 }
 
-// sameBinary reports whether paths a and b name the same file.
-func sameBinary(a, b string) bool {
-	if filepath.Clean(a) == filepath.Clean(b) || (runtime.GOOS == "windows" && strings.EqualFold(filepath.Clean(a), filepath.Clean(b))) {
-		return true
-	}
-	fa, errA := os.Stat(a)
-	fb, errB := os.Stat(b)
-	return errA == nil && errB == nil && os.SameFile(fa, fb)
-}
+// updateServiceRuns is whether a background service runs the daemon, for
+// the words of the live line; a test replaces it.
+var updateServiceRuns = func(ctx context.Context) bool { return serviceStatus(ctx).Running }
 
 // pause waits d, or until ctx ends.
 func pause(ctx context.Context, d time.Duration) {

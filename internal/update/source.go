@@ -295,7 +295,8 @@ func (s *Source) DownloadURL(v, name string) string {
 
 // Download writes release v's file name to w and checks it against want,
 // its SHA-256 from a checked manifest. Nothing larger than MaxSize is read.
-// On an error, what was written must be thrown away.
+// On an error, what was written must be thrown away. A w that is an
+// Expecter hears the file's size before the first byte.
 func (s *Source) Download(ctx context.Context, v, name, want string, w io.Writer) error {
 	from := s.DownloadURL(v, name)
 	if err := s.firstHop(from); err != nil {
@@ -315,6 +316,9 @@ func (s *Source) Download(ctx context.Context, v, name, want string, w io.Writer
 	if limit <= 0 {
 		limit = MaxBinary
 	}
+	if e, ok := w.(Expecter); ok {
+		e.Expect(resp.ContentLength)
+	}
 	h := sha256.New()
 	n, err := io.Copy(io.MultiWriter(w, h), io.LimitReader(resp.Body, limit+1))
 	if err != nil {
@@ -328,6 +332,10 @@ func (s *Source) Download(ctx context.Context, v, name, want string, w io.Writer
 	}
 	return nil
 }
+
+// Expecter is a download's writer that is told the file's size first:
+// bytes, -1 when the host does not say.
+type Expecter interface{ Expect(total int64) }
 
 // oneLine is s on one line, at most 300 characters: a server's message.
 func oneLine(s string) string {

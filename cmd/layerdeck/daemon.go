@@ -200,7 +200,7 @@ func runStatus(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	client := api.NewClient("layerdeck/"+version.Version, netx.Dial())
 	looks, cfg, looked := lookReleases(ctx, false, true)
 	st := status.Collect(ctx, status.Options{Dial: netx.Dial(), Socket: control.Path(),
-		Store: printhook.ReadStore(client), Version: version.Version, Service: serviceStatus, Log: printhook.LogPath()})
+		Store: printhook.ReadStore(client), Version: version.Version, Exe: hint.Program(), Service: serviceStatus, Log: printhook.LogPath()})
 	if looked {
 		st.Update = update.Shown(st.Update, cfg, looks)
 	}
@@ -286,6 +286,6 @@ func runDoctor(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	}
 	checks := doctor.Run(ctx, doctor.Options{Client: client, Dial: netx.Dial(), Socket: control.Path(),
 		Store: printhook.ReadStore(client), Offline: offline, Service: serviceStatus, Log: printhook.LogPath(),
-		Version: version.Version, Releases: looks})
+		Version: version.Version, Exe: hint.Program(), Releases: looks})
 	return doctor.PrintStyled(stdout, checks, style.For(stdout, os.Getenv))
 }

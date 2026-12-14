@@ -50,7 +50,7 @@ func runScreen(stdout, stderr io.Writer) int {
 	client := api.NewClient("layerdeck/"+version.Version, netx.Dial())
 	store := printhook.ReadStore(client)
 	opts := status.Options{Dial: netx.Dial(), Socket: control.Path(), Store: store, Version: version.Version,
-		Service: serviceStatus, Log: printhook.LogPath()}
+		Exe: hint.Program(), Service: serviceStatus, Log: printhook.LogPath()}
 	if !interactive(stdout) {
 		fmt.Fprint(stdout, status.Text(status.Collect(context.Background(), opts)))
 		return 0

@@ -67,6 +67,9 @@ type Options struct {
 	// (update.Look); nil shows the last saved one.
 	Version  string
 	Releases *update.Looks
+	// Exe is this binary's file: a daemon that runs it but reports
+	// another version than Version runs the old program.
+	Exe string
 }
 
 // Run makes every check, in the order a person fixes things.
@@ -83,7 +86,8 @@ func Run(ctx context.Context, o Options) []Check {
 	svc := status.ServiceOf(ctx, o.Service)
 	st, err := control.GetStatus(ctx, o.Dial, o.Socket, control.CallTimeout)
 	out = append(out, serviceCheck(svc, err == nil))
-	out = append(out, daemonChecks(st, err, svc, o.Log)...)
+	st.Service = svc
+	out = append(out, daemonChecks(st, err, svc, o)...)
 	out = append(out, outboxCheck(o.Store))
 	out = append(out, reportsCheck(cfg, st, err == nil))
 	return append(out, updateChecks(cfg, cfgErr, st, err == nil, o)...)
@@ -254,10 +258,10 @@ func serviceCheck(svc control.Service, daemonRuns bool) Check {
 	return c
 }
 
-func daemonChecks(st control.Status, err error, svc control.Service, log string) []Check {
+func daemonChecks(st control.Status, err error, svc control.Service, o Options) []Check {
 	switch {
 	case errors.Is(err, control.ErrNoDaemon):
-		p := problem.NotRunning(svc, log)
+		p := problem.NotRunning(svc, o.Log)
 		return []Check{{Name: "daemon", Level: Warn, Detail: p.Summary, Fix: p.Fix}}
 	case err != nil:
 		p := problem.NoAnswer(err)
@@ -265,6 +269,9 @@ func daemonChecks(st control.Status, err error, svc control.Service, log string)
 	}
 	out := []Check{{Name: "daemon", Level: OK, Detail: fmt.Sprintf("running since %s (run %s, version %s)", st.StartedAt, st.RunID, st.Version)}}
 	if p, ok := status.FolderProblem(st); ok {
+		out = append(out, Check{Name: "daemon", Level: Fail, Detail: p.Summary, Fix: p.Fix})
+	}
+	if p, ok := status.OldDaemonProblem(st, o.Exe, o.Version); ok {
 		out = append(out, Check{Name: "daemon", Level: Fail, Detail: p.Summary, Fix: p.Fix})
 	}
 	for _, p := range st.Problems {

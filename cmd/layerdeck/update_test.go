@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -44,6 +45,14 @@ type releases struct {
 	paths  map[string][]byte
 	seen   []string
 	hold   chan struct{}
+	// A slow host: each release file is sent in chunk bytes every delay,
+	// and after stallAt bytes (when not 0) stalled is closed and the
+	// rest never comes.
+	chunk   int
+	delay   time.Duration
+	stallAt int
+	stalled chan struct{}
+	size    int // pad each release file to size bytes
 }
 
 func newReleases(t *testing.T) *releases {
@@ -68,6 +77,10 @@ func newReleases(t *testing.T) *releases {
 			_, _ = w.Write([]byte(`{"error":"no_release","message":"No layerdeck release is published on the stable channel yet."}`))
 			return
 		}
+		if r.chunk > 0 && strings.HasPrefix(req.URL.Path, "/gh/") && !strings.HasSuffix(req.URL.Path, "manifest.json") {
+			r.trickle(w, req, body)
+			return
+		}
 		_, _ = w.Write(body)
 	}))
 	t.Cleanup(r.srv.Close)
@@ -81,6 +94,55 @@ func newReleases(t *testing.T) *releases {
 	}
 	t.Cleanup(func() { updateSource = old })
 	return r
+}
+
+// trickle sends body slowly, as a throttled host does.
+func (r *releases) trickle(w http.ResponseWriter, req *http.Request, body []byte) {
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+	w.WriteHeader(http.StatusOK)
+	flusher, _ := w.(http.Flusher)
+	for sent := 0; sent < len(body); {
+		if r.stallAt > 0 && sent >= r.stallAt {
+			close(r.stalled)
+			<-req.Context().Done()
+			return
+		}
+		n := min(r.chunk, len(body)-sent)
+		if _, err := w.Write(body[sent : sent+n]); err != nil {
+			return
+		}
+		if flusher != nil {
+			flusher.Flush()
+		}
+		sent += n
+		select {
+		case <-time.After(r.delay):
+		case <-req.Context().Done():
+			return
+		}
+	}
+}
+
+// throttle makes the host send each release file in chunk bytes every
+// delay; publish after it.
+func (r *releases) throttle(size, chunk int, delay time.Duration) {
+	r.size, r.chunk, r.delay = size, chunk, delay
+}
+
+// stallAfter makes a download stop coming after n bytes; the channel is
+// closed when it does.
+func (r *releases) stallAfter(n int) <-chan struct{} {
+	r.stallAt, r.stalled = n, make(chan struct{})
+	return r.stalled
+}
+
+// binary is release v's file name as r serves it.
+func (r *releases) binary(v, name string) []byte {
+	b := releaseBinary(v, name)
+	if len(b) < r.size {
+		b = append(b, bytes.Repeat([]byte{'.'}, r.size-len(b))...)
+	}
+	return b
 }
 
 // hang makes the website stop answering until the test ends.
@@ -107,7 +169,7 @@ func (r *releases) publish(v string, onChannel bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, name := range release.Assets {
-		b := releaseBinary(v, name)
+		b := r.binary(v, name)
 		s := sha256.Sum256(b)
 		m.Files[name] = hex.EncodeToString(s[:])
 		r.paths["/gh/v"+v+"/"+name] = b

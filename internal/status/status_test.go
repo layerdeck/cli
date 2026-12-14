@@ -15,6 +15,7 @@ import (
 	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/control/controltest"
+	"github.com/layerdeck/cli/internal/hint"
 	"github.com/layerdeck/cli/internal/netx"
 	"github.com/layerdeck/cli/internal/outbox"
 	"github.com/layerdeck/cli/internal/problem"
@@ -219,5 +220,50 @@ func TestServiceText(t *testing.T) {
 	st := control.Status{Daemon: control.NotRunning, Service: control.Service{Manager: "systemd", Unit: "layerdeck.service", State: "installed", Path: "/u/layerdeck.service"}}
 	if got := Text(st); !strings.Contains(got, "Daemon    not running\nService   layerdeck.service (systemd), not running, /u/layerdeck.service\n") {
 		t.Errorf("text:\n%s", got)
+	}
+}
+
+// A daemon that runs this binary's file but reports another version runs
+// the program it started from: the file was replaced under it. A daemon
+// of another file, or of this version, is not.
+func TestADaemonOfAReplacedBinaryIsAProblem(t *testing.T) {
+	ownConfig(t, config.Config{})
+	exe := filepath.Join(t.TempDir(), "layerdeck")
+	if err := os.WriteFile(exe, []byte("new"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fake := controltest.Start(t)
+	running := control.Status{Daemon: control.Running, RunID: "r1", Version: "2.0.0-alpha.2", Executable: exe,
+		Config: problem.ConfigFile(), StateDir: state.Dir()}
+	fake.SetStatus(running)
+	o := options(t)
+	o.Version, o.Exe = "2.0.0-alpha.4", exe
+	o.Service = func(context.Context) control.Service {
+		return control.Service{Manager: "systemd", Unit: "layerdeck.service", State: "managed", Running: true}
+	}
+	st := Collect(context.Background(), o)
+	if ids(st) != problem.DaemonOutdated {
+		t.Fatalf("problems %q", ids(st))
+	}
+	p := st.Problems[0]
+	if !strings.Contains(p.Summary, "still runs layerdeck 2.0.0-alpha.2, but "+exe+" is 2.0.0-alpha.4") ||
+		p.Fix != "restart it with: "+hint.Command("service", "restart") {
+		t.Errorf("problem %+v", p)
+	}
+	o.Service = nil // started by hand
+	if st := Collect(context.Background(), o); len(st.Problems) != 1 || !strings.Contains(st.Problems[0].Fix, hint.Command("run")) {
+		t.Errorf("problems %+v", st.Problems)
+	}
+	for name, change := range map[string]func(*control.Status){
+		"same version": func(s *control.Status) { s.Version = "2.0.0-alpha.4" },
+		"another file": func(s *control.Status) { s.Executable = filepath.Join(t.TempDir(), "layerdeck") },
+		"no file":      func(s *control.Status) { s.Executable = "" },
+	} {
+		s := running
+		change(&s)
+		fake.SetStatus(s)
+		if st := Collect(context.Background(), o); ids(st) != "" {
+			t.Errorf("%s: problems %q", name, ids(st))
+		}
 	}
 }

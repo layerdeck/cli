@@ -556,3 +556,29 @@ func TestDoctorShowsEachChannelsNewestRelease(t *testing.T) {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+// Doctor fails a daemon that still runs the program this binary's file
+// held before it was replaced, with the fix.
+func TestDoctorFailsADaemonOfAReplacedBinary(t *testing.T) {
+	ownConfig(t, config.Config{})
+	exe := filepath.Join(t.TempDir(), "layerdeck")
+	if err := os.WriteFile(exe, []byte("new"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fake := controltest.Start(t)
+	fake.SetStatus(control.Status{Daemon: control.Running, RunID: "r1", Version: "2.0.0-alpha.2", Executable: exe,
+		Config: problem.ConfigFile(), StateDir: state.Dir(), Listener: control.Part{Name: "listener", State: listen.StateConnected}})
+	o := options(t)
+	o.Version, o.Exe = "2.0.0-alpha.4", exe
+	o.Service = func(context.Context) control.Service {
+		return control.Service{Manager: "systemd", Unit: "layerdeck.service", State: "managed", Running: true}
+	}
+	c, ok := find(Run(context.Background(), o), "daemon", Fail)
+	if !ok || !strings.Contains(c.Detail, "still runs layerdeck 2.0.0-alpha.2") || c.Fix != "restart it with: "+hint.Command("service", "restart") {
+		t.Errorf("daemon check %+v", c)
+	}
+	o.Version = "2.0.0-alpha.2"
+	if c, ok := find(Run(context.Background(), o), "daemon", Fail); ok {
+		t.Errorf("the same version failed: %+v", c)
+	}
+}

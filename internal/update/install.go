@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -88,6 +89,11 @@ func Managed(exe string) string {
 // the target and checks it. It returns the temp files, in target order;
 // on an error it removes what it made.
 func Fetch(ctx context.Context, s *Source, m release.Manifest, targets []Target) ([]string, error) {
+	return fetch(ctx, s, m, targets, nil)
+}
+
+// fetch is Fetch, telling p (when not nil) how each download goes.
+func fetch(ctx context.Context, s *Source, m release.Manifest, targets []Target, p Progress) ([]string, error) {
 	var staged []string
 	drop := func() {
 		for _, p := range staged {
@@ -106,7 +112,11 @@ func Fetch(ctx context.Context, s *Source, m release.Manifest, targets []Target)
 			return nil, fmt.Errorf("cannot write beside %s (%w)", t.Path, err)
 		}
 		staged = append(staged, f.Name())
-		err = s.Download(ctx, m.Version, t.Asset, want, f)
+		var w io.Writer = f
+		if p != nil {
+			w = &watched{f: f, p: p, asset: t.Asset}
+		}
+		err = s.Download(ctx, m.Version, t.Asset, want, w)
 		if err == nil {
 			err = f.Sync() // on disk before the rename makes it the binary
 		}
@@ -122,6 +132,21 @@ func Fetch(ctx context.Context, s *Source, m release.Manifest, targets []Target)
 		}
 	}
 	return staged, nil
+}
+
+// watched is a download's file that tells a Progress what comes in.
+type watched struct {
+	f     *os.File
+	p     Progress
+	asset string
+}
+
+func (w *watched) Expect(total int64) { w.p.Fetching(w.asset, total) }
+
+func (w *watched) Write(b []byte) (int, error) {
+	n, err := w.f.Write(b)
+	_, _ = w.p.Write(b[:n])
+	return n, err
 }
 
 // OldSuffix is what a replaced Windows binary is renamed to: Windows

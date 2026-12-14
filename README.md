@@ -107,7 +107,7 @@ A change takes effect at once.
 | `layerdeck printers [--json]` | Printers on this network: LAN-only or cloud, bound or not |
 | `layerdeck ams [--serial SN] [--dry-run]` | Sync a printer's AMS trays once, by hand |
 | `layerdeck config get [KEY]` / `set KEY VALUE` | Read or change one setting |
-| `layerdeck update [--check] [--channel stable\|pre-release]` | Install the newest signed release |
+| `layerdeck update [--check] [--channel stable\|pre-release] [--plain]` | Install the newest signed release |
 | `layerdeck verify` | Check this binary against its signed manifest |
 | `layerdeck version [-v] [--short] [--offline] [--json]` | The version, and in a terminal whether a newer release is out on each channel. A pipe or `--short` gets the bare version |
 
@@ -211,6 +211,24 @@ line:
 
 A binary from the Nix store or Homebrew, or one you cannot write, is
 never replaced; `update` says how to update it there instead.
+
+In a terminal each step is shown as it happens (a spinner, and a bar with
+the bytes, speed and time left for the download) and ends as one line:
+
+```
+✓ Found 2.0.0-alpha.4 on the pre-release channel
+✓ Downloaded 11.7 MB in 3s
+✓ Checked the signature and the checksum
+✓ Replaced 2.0.0-alpha.3 with 2.0.0-alpha.4
+✓ Restarted the background service, now 2.0.0-alpha.4
+```
+
+A pipe, `--plain`, `NO_COLOR`, `TERM=dumb` or `CI` gets plain lines with
+no animation. On Linux and macOS the daemon starts again in the same
+process, so `systemctl --user status layerdeck` keeps its old start time;
+`layerdeck status` shows the version it runs. When the daemon still runs
+an older version than the binary on disk (it was replaced by hand or by
+the install script), `status` and `doctor` say so, with the fix.
 
 With `"auto_update": true` the daemon does the same by itself.
 
