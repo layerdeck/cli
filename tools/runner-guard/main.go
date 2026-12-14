@@ -43,7 +43,7 @@ import (
 	"strings"
 )
 
-var allowed = map[string]bool{"ubuntu-24.04": true, "macos-15": true, "windows-2025": true}
+var allowed = map[string]bool{"ubuntu-24.04": true, "macos-26": true, "windows-2025": true}
 
 var (
 	matrixOS = regexp.MustCompile(`^\$\{\{\s*matrix\.os\s*\}\}$`)
@@ -511,7 +511,7 @@ func run(dir string, stdout, stderr io.Writer) int {
 		}
 	}
 	if refused > 0 {
-		fmt.Fprintln(stderr, "use ubuntu-24.04, macos-15 or windows-2025, in the YAML subset described in tools/runner-guard: this public repository must never run on a self-hosted runner")
+		fmt.Fprintln(stderr, "use ubuntu-24.04, macos-26 or windows-2025, in the YAML subset described in tools/runner-guard: this public repository must never run on a self-hosted runner")
 		return 1
 	}
 	fmt.Fprintln(stdout, "ok: every workflow runs on GitHub-hosted runners")

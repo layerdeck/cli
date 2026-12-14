@@ -111,7 +111,7 @@ jobs:
         env:
           COMMIT: ${{ steps.tag.outputs.commit }}
         run: |
-          printf '%s\n' lint 'test (ubuntu-24.04)' 'test (macos-15)' 'test (windows-2025)' offline snapshot parity > "$RUNNER_TEMP/required.txt"
+          printf '%s\n' lint 'test (ubuntu-24.04)' 'test (macos-26)' 'test (windows-2025)' offline snapshot parity > "$RUNNER_TEMP/required.txt"
           # CI may still run when main and the tag were pushed together: wait
           # up to 30 minutes for the newest ci.yml push run on main for this
           # commit to complete.

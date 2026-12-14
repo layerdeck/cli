@@ -18,14 +18,14 @@ jobs:
   b:
     strategy:
       matrix:
-        os: [ubuntu-24.04, macos-15, "windows-2025"]
+        os: [ubuntu-24.04, macos-26, "windows-2025"]
     runs-on: ${{ matrix.os }}
   c:
     strategy:
       matrix:
         os:
           - ubuntu-24.04
-          - 'macos-15'
+          - 'macos-26'
         include:
           - os: windows-2025
     runs-on: ${{matrix.os}}
@@ -33,7 +33,7 @@ jobs:
     runs-on:
       - windows-2025
   e:
-    "runs-on": "macos-15"
+    "runs-on": "macos-26"
   f:
     runs-on: ubuntu-24.04
     steps:
