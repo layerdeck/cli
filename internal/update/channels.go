@@ -340,7 +340,13 @@ func siteHost(site string) string {
 // Plain is r as text lines for a pipe or a log: the setting, then each
 // channel padded to one column.
 func (r Report) Plain() []string {
-	out := []string{r.Setting}
+	return append([]string{r.Setting}, r.ChannelLines()...)
+}
+
+// ChannelLines is r's channel lines as text, without the setting: each
+// channel padded to one column, as Plain has them. version prints them.
+func (r Report) ChannelLines() []string {
+	out := make([]string, 0, len(r.Lines))
 	for _, l := range r.Lines {
 		out = append(out, fmt.Sprintf("%-12s %s", l.Channel, l.Text))
 	}

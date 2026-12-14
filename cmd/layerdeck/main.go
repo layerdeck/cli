@@ -48,7 +48,7 @@ const usage = `layerdeck — Layerdeck's client in one file.
     layerdeck verify                      # check this binary against its signed manifest
     layerdeck logs [-n N] [-f]            # the daemon's recent log lines
     layerdeck config get [KEY] | set KEY VALUE   # one setting; see config --help
-    layerdeck version [-v]                # also --version
+    layerdeck version [-v] [--short] [--offline] [--json]   # also --version, and whether a newer release is out
 
 Every command takes --config FILE (default: config.v2.json in the config folder).
 `
@@ -120,14 +120,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stdout, usage)
 		return 0
 	case command == "version" || command == "--version":
-		// Only the version, as Python's `version`: scripts read it.
-		if len(args) > 1 && args[1] == "-v" {
-			commit, date := version.Build()
-			fmt.Fprintf(stdout, "%s (commit %s, %s)\n", version.Version, commit, date)
-			return 0
-		}
-		fmt.Fprintln(stdout, version.Version)
-		return 0
+		return runVersion(context.Background(), args[1:], stdout, stderr)
 	case later[command]:
 		fmt.Fprintf(stderr, "layerdeck %s is not in this pre-release yet\n", command)
 		return 2

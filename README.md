@@ -109,7 +109,7 @@ A change takes effect at once.
 | `layerdeck config get [KEY]` / `set KEY VALUE` | Read or change one setting |
 | `layerdeck update [--check] [--channel stable\|pre-release]` | Install the newest signed release |
 | `layerdeck verify` | Check this binary against its signed manifest |
-| `layerdeck version [-v]` | The version |
+| `layerdeck version [-v] [--short] [--offline] [--json]` | The version, and in a terminal whether a newer release is out on each channel. A pipe or `--short` gets the bare version |
 
 Every command takes `--config FILE` and `--help`.
 

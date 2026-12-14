@@ -23,7 +23,7 @@ Screenshot cli-ams.png
 Type "clear"
 Enter
 Sleep 300ms
-Type "layerdeck version -v"
+Type "layerdeck version -v --short"
 Sleep 300ms
 Enter
 Sleep 4s

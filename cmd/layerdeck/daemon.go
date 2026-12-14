@@ -234,11 +234,16 @@ const lookLimit = 8 * time.Second
 // folder that exists. ok is false when the config cannot be read: its own
 // problem says why, and nothing was asked.
 func lookReleases(ctx context.Context, force, keep bool) (l update.Looks, cfg config.Config, ok bool) {
+	return lookReleasesWithin(ctx, lookLimit, force, keep)
+}
+
+// lookReleasesWithin is lookReleases with its own bound on the look.
+func lookReleasesWithin(ctx context.Context, limit time.Duration, force, keep bool) (l update.Looks, cfg config.Config, ok bool) {
 	cfg, err := config.LoadReadOnly()
 	if err != nil {
 		return update.Looks{}, cfg, false
 	}
-	ctx, cancel := context.WithTimeout(ctx, lookLimit)
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	asked := true
 	if force {

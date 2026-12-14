@@ -43,6 +43,7 @@ type releases struct {
 	mu     sync.Mutex
 	paths  map[string][]byte
 	seen   []string
+	hold   chan struct{}
 }
 
 func newReleases(t *testing.T) *releases {
@@ -56,7 +57,12 @@ func newReleases(t *testing.T) *releases {
 		r.mu.Lock()
 		body, ok := r.paths[req.URL.Path]
 		r.seen = append(r.seen, req.URL.Path)
+		hold := r.hold
 		r.mu.Unlock()
+		if hold != nil { // a website that does not answer
+			<-hold
+			return
+		}
 		if !ok {
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte(`{"error":"no_release","message":"No layerdeck release is published on the stable channel yet."}`))
@@ -75,6 +81,16 @@ func newReleases(t *testing.T) *releases {
 	}
 	t.Cleanup(func() { updateSource = old })
 	return r
+}
+
+// hang makes the website stop answering until the test ends.
+func (r *releases) hang() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.hold = make(chan struct{})
+	t := r.t
+	hold := r.hold
+	t.Cleanup(func() { close(hold) }) // before the server closes: cleanups run last first
 }
 
 func releaseBinary(v, name string) []byte { return []byte("binary " + name + " " + v) }
