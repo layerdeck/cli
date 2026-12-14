@@ -35,6 +35,7 @@ const usage = `layerdeck — Layerdeck's client in one file.
     layerdeck init [--non-interactive]    # set this computer up, step by step; see init --help
     layerdeck link                        # link this computer to your account
     layerdeck unlink                      # revoke its token and clear what it saved
+    layerdeck uninstall [--dry-run] [--yes]   # remove the client, its service, config and state
     layerdeck run                         # the daemon: the website's Test button and saved items
     layerdeck status [--json]             # what the daemon does, and what is wrong with its fix
     layerdeck doctor [--offline]          # check the setup, changing nothing
@@ -59,7 +60,7 @@ var later = map[string]bool{}
 // known is every first argument that names a command, never a G-code path.
 func known(name string) bool {
 	switch name {
-	case "help", "-h", "--help", "version", "--version", "link", "listen", "print", "outbox", "printers", "run", "status", "doctor", "service", "ams", "update", "verify", "logs", "config", "unlink":
+	case "help", "-h", "--help", "version", "--version", "link", "listen", "print", "outbox", "printers", "run", "status", "doctor", "service", "ams", "update", "verify", "logs", "config", "unlink", "uninstall":
 		return true
 	}
 	if name == "init" {
@@ -160,6 +161,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runConfig(args[1:], stdout, stderr)
 	case command == "unlink":
 		return runUnlink(context.Background(), args[1:], stdout, stderr)
+	case command == "uninstall":
+		return runUninstall(context.Background(), args[1:], stdout, stderr)
 	case command == "init":
 		return runInit(args[1:], stdout, stderr)
 	}

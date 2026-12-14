@@ -98,6 +98,7 @@ A change takes effect at once.
 | `layerdeck doctor [--offline]` | Check the whole setup, changing nothing |
 | `layerdeck logs [-n N] [-f]` | The daemon's recent log lines |
 | `layerdeck link` / `unlink` | Link this computer, or revoke its token and clear what it saved |
+| `layerdeck uninstall [--dry-run] [--yes]` | Remove the client from this computer; see [Remove](#remove) |
 | `layerdeck service install \| uninstall \| restart` | Run the daemon in the background as your own user |
 | `layerdeck run` | The daemon, in the foreground |
 | `layerdeck PATH.gcode` | The slicer hook: record a print |
@@ -180,6 +181,31 @@ With `"auto_update": true` the daemon does the same by itself.
 
 On Windows, the running files are renamed to `.old` and removed at the
 next start.
+
+## Remove
+
+```sh
+layerdeck uninstall --dry-run   # list what it removes
+layerdeck uninstall             # list it, ask, then remove it
+```
+
+`uninstall` stops and removes the background service, then deletes the
+config folder (the token and the printers' access codes), the state folder
+(saved items and the local history), and the binary: the whole install
+folder when the installer made it (`~/layerdeck`, or
+`%LOCALAPPDATA%\Layerdeck` on Windows), else the binary file only. On
+Linux and macOS it also removes `~/.local/bin/layerdeck` when that is a
+link to this binary, and on macOS the service's log. On Windows it takes
+the install folder out of your `PATH`. Without a terminal it needs
+`--yes`.
+
+Windows cannot delete a running program: a hidden PowerShell deletes the
+binary and its folder right after `uninstall` ends. If it could not start,
+`uninstall` prints the line to run.
+
+A binary from Nix, Homebrew or a folder you cannot write stays; remove it
+the way you installed it. `uninstall` does not revoke the token: revoke it
+on the website, on the Scripts page, or run `layerdeck unlink` first.
 
 ## Windows
 
