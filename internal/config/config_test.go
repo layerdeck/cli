@@ -245,7 +245,11 @@ func TestSecretPathExpandsTheHomeFolderOnly(t *testing.T) {
 
 func TestSaveTokenWritesAHomeRelativeTokenFileWhereItReadsIt(t *testing.T) {
 	useTempPath(t)
-	home, _ := os.UserHomeDir()
+	// A home of its own: the run's shared home keeps the token file, so a
+	// second run (-count=2) would find it before the first link.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	c := Config{TokenFile: "~/secrets/token"}
 	if tok, err := c.TokenValue(); err != nil || tok != "" {
 		t.Fatalf("before the first link: %q, %v", tok, err)

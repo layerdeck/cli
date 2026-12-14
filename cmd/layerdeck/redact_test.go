@@ -95,17 +95,22 @@ func TestNoOutputShowsATokenOrAnAccessCode(t *testing.T) {
 	}
 	t.Cleanup(func() { discover = old })
 	stop, stderr := daemonUp(t)
+	// The daemon writes the account's printers into the config on its
+	// own schedule: the printer can connect before the config names it,
+	// and the screen takes the name from the config.
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		st, err := control.GetStatus(context.Background(), netx.Dial(), control.Path(), time.Second)
 		printerUp := slices.ContainsFunc(st.Printers, func(p control.Part) bool {
 			return p.Name == "printer/"+serial && p.State == watcher.StateConnected
 		})
-		if err == nil && st.Listener.State == "connected" && printerUp {
+		cfg, _ := config.LoadReadOnly()
+		named := slices.ContainsFunc(cfg.Printers, func(p config.Printer) bool { return p.Serial == serial && p.Name == "Bench" })
+		if err == nil && st.Listener.State == "connected" && printerUp && named {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the listener or the printer did not connect: %+v, %v", st, err)
+			t.Fatalf("the listener or the printer did not connect, or the config does not name the printer: %+v, %v, %+v", st, err, cfg.Printers)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -113,6 +118,23 @@ func TestNoOutputShowsATokenOrAnAccessCode(t *testing.T) {
 	// server.
 	printer.Report([]byte(`{"print":{"command":"push_status","gcode_state":"RUNNING","task_id":"612345678",` +
 		`"gcode_start_time":"1764324000","mc_percent":12,"subtask_name":"benchy"}}`))
+	// The daemon runs in this process, and each command below sets up the
+	// one logger and closes it again, which leaves it on stderr, where an
+	// info line is dropped: a job line logged between two commands is in
+	// neither the log nor the daemon's recent lines. So the commands start
+	// once the daemon has logged the job. A real daemon has a process and
+	// a logger of its own.
+	started := serial + ": print 612345678 started"
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		if raw, _ := os.ReadFile(log); strings.Contains(string(raw), started) {
+			break
+		}
+		if time.Now().After(deadline) {
+			raw, _ := os.ReadFile(log)
+			t.Fatalf("the daemon did not log the job within 5 s:\n%s", raw)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 
 	outputs := map[string]string{}
 	for _, args := range [][]string{{"status", "--json"}, {"status"}, {"doctor"}, {"printers", "--seconds", "1"}, {"printers", "--seconds", "1", "--json"},
@@ -165,7 +187,7 @@ func TestNoOutputShowsATokenOrAnAccessCode(t *testing.T) {
 	if !strings.Contains(outputs["listen"], "listen stops here") {
 		t.Errorf("listen did not step aside for the daemon:\n%s", outputs["listen"])
 	}
-	if !strings.Contains(outputs["logs -n 1000"], serial+": print 612345678 started") {
+	if !strings.Contains(outputs["logs -n 1000"], started) {
 		t.Errorf("logs does not show the daemon's lines:\n%s", outputs["logs -n 1000"])
 	}
 	if !strings.Contains(outputs["the log"], "daemon") {
@@ -174,7 +196,7 @@ func TestNoOutputShowsATokenOrAnAccessCode(t *testing.T) {
 	if !strings.Contains(outputs["doctor"], "ok    printer   printer/"+serial+": connected") {
 		t.Errorf("doctor does not show the followed printer:\n%s", outputs["doctor"])
 	}
-	if !strings.Contains(outputs["the log"], serial+": print 612345678 started") {
+	if !strings.Contains(outputs["the log"], started) {
 		t.Errorf("the log does not hold the job the daemon followed:\n%s", outputs["the log"])
 	}
 	if !strings.Contains(outputs["the screen's printer page"], "access code set") ||

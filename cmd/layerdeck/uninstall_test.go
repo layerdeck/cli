@@ -352,8 +352,21 @@ func TestUninstallWithoutATerminalRefusesUnlessYes(t *testing.T) {
 			}
 		}
 	}
-	if !exists(in.Home) || !exists(filepath.Join(in.Home, ".config")) {
-		t.Errorf("a folder around the client's was removed")
+	// The folders around the client's are this system's: ~/.config and
+	// ~/.local/state on Linux, ~/Library/Application Support on macOS,
+	// %LOCALAPPDATA% on Windows, where there is no ~/.config at all.
+	removed := []string{filepath.Join(in.Home, "layerdeck"), in.ConfigDir, in.StateDir}
+	for _, p := range removed {
+		around := filepath.Dir(p)
+		if slices.ContainsFunc(removed, func(r string) bool { return within(runtime.GOOS, around, r) }) {
+			continue // the state folder inside the config folder, on Windows
+		}
+		if !exists(around) {
+			t.Errorf("%s, the folder around %s, was removed", around, p)
+		}
+	}
+	if !exists(in.Home) {
+		t.Errorf("the home folder %s was removed", in.Home)
 	}
 	if !strings.Contains(out, "this computer's token stays valid until you revoke it on the website: ") {
 		t.Errorf("stdout %q", out)
