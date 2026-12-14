@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -110,12 +111,24 @@ func capped(s string) string {
 	return s
 }
 
+// OS is the system name the stream sends for goos: linux, macos or
+// windows, and any other GOOS as it is.
+func OS(goos string) string {
+	if goos == "darwin" {
+		return "macos"
+	}
+	return goos
+}
+
 // Query is the stream's query in listen_events' order, encoded as
-// urllib.parse.urlencode does: script, version, host, the launch info, and
-// outbox only when items wait.
-func Query(script, ver, host string, info launch.Info, waiting int) string {
+// urllib.parse.urlencode does: script, version, host, then os (see OS) and
+// arch (a GOARCH such as amd64 or arm64), which the Python scripts never
+// sent and a server that does not know them ignores, then the launch info,
+// and outbox only when items wait.
+func Query(script, ver, host, osName, arch string, info launch.Info, waiting int) string {
 	pairs := [][2]string{
 		{"script", capped(script)}, {"version", capped(ver)}, {"host", capped(host)},
+		{"os", osName}, {"arch", arch},
 		{"command", info.Command}, {"runner", info.Runner}, {"pid", strconv.Itoa(info.PID)}, {"started_at", info.StartedAt},
 	}
 	if waiting > 0 {
@@ -274,7 +287,7 @@ func (l *Listener) session(ctx context.Context, server, token string, wake chan<
 	timer := time.AfterFunc(l.Silence, cancel)
 	defer timer.Stop()
 	waiting := l.Store.Count() // what the scripts page shows as waiting to send
-	query := Query(l.Script, l.Version, api.HostLabel(), l.Launch(), waiting)
+	query := Query(l.Script, l.Version, api.HostLabel(), OS(runtime.GOOS), runtime.GOARCH, l.Launch(), waiting)
 	resp, err := l.Client.Stream(sctx, server, "/v1/bridge/events?"+query, token, l.userAgent())
 	if err != nil {
 		return err

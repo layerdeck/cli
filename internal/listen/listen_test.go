@@ -60,11 +60,27 @@ func TestTheQueryMatchesPython(t *testing.T) {
 	}
 	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
 	info := launch.Info{Command: "layerdeck listen --server https://api.example", Runner: "terminal", PID: 4242, StartedAt: "2026-12-02T08:53:40Z"}
-	if got := Query("layerdeck", "2.0.0-alpha.1", "bench-pi", info, 3); got != lines[0] {
+	// Python sent no os or arch; the Go client adds them right after host.
+	for i, line := range lines {
+		lines[i] = strings.Replace(line, "&host=bench-pi&", "&host=bench-pi&os=linux&arch=arm64&", 1)
+	}
+	if got := Query("layerdeck", "2.0.0-alpha.1", "bench-pi", "linux", "arm64", info, 3); got != lines[0] {
 		t.Errorf("with outbox:\n got  %s\n want %s", got, lines[0])
 	}
-	if got := Query("layerdeck", "2.0.0-alpha.1", "bench-pi", info, 0); got != lines[1] {
+	if got := Query("layerdeck", "2.0.0-alpha.1", "bench-pi", "linux", "arm64", info, 0); got != lines[1] {
 		t.Errorf("without outbox:\n got  %s\n want %s", got, lines[1])
+	}
+}
+
+func TestTheQueryNamesTheSystem(t *testing.T) {
+	for goos, want := range map[string]string{"linux": "linux", "darwin": "macos", "windows": "windows", "freebsd": "freebsd"} {
+		if got := OS(goos); got != want {
+			t.Errorf("OS(%q) = %q, want %q", goos, got, want)
+		}
+	}
+	q := Query("layerdeck", "2.0.0", "pc", "macos", "arm64", launch.Info{PID: 1}, 0)
+	if !strings.HasPrefix(q, "script=layerdeck&version=2.0.0&host=pc&os=macos&arch=arm64&command=&") {
+		t.Errorf("query %s", q)
 	}
 }
 
@@ -297,7 +313,7 @@ func TestAnUnreadableTokenFileIsSaidOnceAndRetriedSlowly(t *testing.T) {
 
 func TestTheQueryCutsLongValuesTo64Characters(t *testing.T) {
 	long := strings.Repeat("h", 100)
-	q := Query("layerdeck", "2.0.0", long, launch.Info{PID: 1}, 0)
+	q := Query("layerdeck", "2.0.0", long, "linux", "amd64", launch.Info{PID: 1}, 0)
 	if !strings.Contains(q, "&host="+strings.Repeat("h", 64)+"&") {
 		t.Errorf("query %s", q)
 	}
@@ -305,7 +321,7 @@ func TestTheQueryCutsLongValuesTo64Characters(t *testing.T) {
 
 func TestTheQueryCutsMultibyteValuesByCharacters(t *testing.T) {
 	long := strings.Repeat("é", 100)
-	q := Query("layerdeck", "2.0.0", long, launch.Info{PID: 1}, 0)
+	q := Query("layerdeck", "2.0.0", long, "linux", "amd64", launch.Info{PID: 1}, 0)
 	if want := "&host=" + strings.Repeat(url.QueryEscape("é"), 64) + "&"; !strings.Contains(q, want) {
 		t.Errorf("query %s", q)
 	}
