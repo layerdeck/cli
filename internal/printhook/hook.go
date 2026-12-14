@@ -28,9 +28,11 @@ import (
 	"github.com/layerdeck/cli/internal/listen"
 	"github.com/layerdeck/cli/internal/logx"
 	"github.com/layerdeck/cli/internal/netx"
+	"github.com/layerdeck/cli/internal/out"
 	"github.com/layerdeck/cli/internal/outbox"
 	"github.com/layerdeck/cli/internal/pyfmt"
 	"github.com/layerdeck/cli/internal/state"
+	"github.com/layerdeck/cli/internal/style"
 	"github.com/layerdeck/cli/internal/telemetry"
 	"github.com/layerdeck/cli/internal/termsafe"
 	"github.com/layerdeck/cli/internal/version"
@@ -163,8 +165,10 @@ func Main(args []string, stdout, stderr io.Writer) (code int) {
 		return 0
 	}
 	logx.Setup(LogPath())
+	e := out.New(stderr, os.Getenv, false)
 	if err != nil {
-		fmt.Fprintf(stderr, "layerdeck: %v\n%s", err, usage)
+		e.Error("layerdeck: ", err.Error(), out.Fix{})
+		fmt.Fprint(stderr, usage)
 		if pathGiven { // the slicer's call: never fail the slice
 			logx.Warnf("layerdeck: %v; this slice is not recorded; fix the post-processing line", err)
 			return 0
@@ -180,7 +184,7 @@ func Main(args []string, stdout, stderr io.Writer) (code int) {
 			// The fallback is the default server with no credentials: never
 			// link, switch, save or send on it.
 			logx.Warnf("%v; nothing was saved or sent", err)
-			fmt.Fprintf(stderr, "layerdeck: %v; nothing was saved or sent\n", err)
+			e.Error("layerdeck: ", err.Error()+". Nothing was saved or sent", out.Fix{})
 			if opts.GCode != "" {
 				return 0
 			}
@@ -198,7 +202,7 @@ func Main(args []string, stdout, stderr io.Writer) (code int) {
 			// Never go on against the old server: link and listen fail, and
 			// the slicer's call sends nothing, but must not fail the slice.
 			logx.Warnf("%v", err)
-			fmt.Fprintf(stderr, "layerdeck: %v\n", err)
+			e.Error("layerdeck: ", err.Error(), out.Fix{})
 			if opts.GCode != "" {
 				return 0
 			}
@@ -212,18 +216,18 @@ func Main(args []string, stdout, stderr io.Writer) (code int) {
 
 	switch {
 	case opts.Link:
-		return runLink(context.Background(), linker, &cfg, stderr)
+		return runLink(context.Background(), linker, &cfg, e)
 	case opts.Listen:
-		return runListen(client, OpenStore(client), stderr)
+		return runListen(client, OpenStore(client), stderr, e)
 	case opts.GCode == "":
 		fmt.Fprint(stderr, usage)
 		return 0 // a misconfigured hook must still not fail the slice
 	case opts.Preview != "":
-		return writePreview(opts.GCode, opts.Preview, stderr)
+		return writePreview(opts.GCode, opts.Preview, e)
 	case opts.Flush:
 		_, est, err := build(opts.GCode)
 		if err != nil {
-			fmt.Fprintf(stderr, "cannot read %s: %v\n", opts.GCode, err)
+			e.Fail(fmt.Sprintf("cannot read %s: %v", opts.GCode, err))
 			return 1
 		}
 		fmt.Fprintln(stdout, gcode.FormatFlush(est))
@@ -291,7 +295,7 @@ func setServer(cfg config.Config, server string, dryRun bool, deadline time.Time
 	}
 	put := config.Line("server", to.String())
 	if why := config.ReadOnly(); why != "" {
-		return cfg, fmt.Errorf("--server %s is not used: %w; to use this server, put this line in it: %s",
+		return cfg, fmt.Errorf("--server %s is not used: %w. To use this server, put this line in it: %s",
 			to, &config.ReadOnlyError{Path: config.Path(), Reason: why}, put)
 	}
 	// No queue writer runs from here until the old server's records are
@@ -303,7 +307,7 @@ func setServer(cfg config.Config, server string, dryRun bool, deadline time.Time
 	}
 	lock, err := state.LockQueue(wait)
 	if err != nil {
-		return cfg, fmt.Errorf("--server %s is not used: the outbox %s is busy or unsafe (%s); try again in a moment",
+		return cfg, fmt.Errorf("--server %s is not used: the outbox %s is busy or unsafe (%s). Try again in a moment",
 			to, state.OutboxDir(), reason(err))
 	}
 	defer func() { _ = lock.Unlock() }()
@@ -312,7 +316,7 @@ func setServer(cfg config.Config, server string, dryRun bool, deadline time.Time
 	// Load ignores it for the new one.
 	if err := config.SavePending(&next); err != nil {
 		if saved, lerr := config.Load(); lerr != nil || !api.SameServer(saved.ServerOrDefault(), to.String()) {
-			return cfg, fmt.Errorf("--server %s is not used: %w; to use this server, put this line in the config: %s",
+			return cfg, fmt.Errorf("--server %s is not used: %w. To use this server, put this line in the config: %s",
 				to, err, put)
 		}
 		logx.Warnf("the server is now %s, but the pending link %s could not be removed (%s); it is not used for %s",
@@ -342,17 +346,18 @@ func setServer(cfg config.Config, server string, dryRun bool, deadline time.Time
 	return next, nil
 }
 
-func runLink(ctx context.Context, linker *link.Linker, cfg *config.Config, stderr io.Writer) int {
+func runLink(ctx context.Context, linker *link.Linker, cfg *config.Config, e *out.Out) int {
 	token, err := linker.Interactive(ctx, cfg, linkWait())
 	if err != nil {
-		fmt.Fprintf(stderr, "link failed: %s\n", requestReason(err, cfg.ServerOrDefault()))
+		reason := requestReason(err, cfg.ServerOrDefault())
+		e.Line(style.Bad, "Link failed: "+reason, "link failed: "+reason)
 		return 1
 	}
 	if token == "" {
-		fmt.Fprintf(stderr, "not approved yet; approve it in the browser, then run: %s\n", hint.Command("link"))
+		e.Error("", "not approved yet", out.Try("Approve it in the browser, then run", hint.Command("link")))
 		return 1
 	}
-	fmt.Fprintln(stderr, "linked")
+	e.Success("linked")
 	tellDaemon()
 	return 0
 }
@@ -366,15 +371,15 @@ func tellDaemon() {
 	}
 }
 
-func runListen(client *api.Client, store *outbox.Store, stderr io.Writer) int {
+func runListen(client *api.Client, store *outbox.Store, stderr io.Writer, e *out.Out) int {
 	// A running daemon already holds the stream and sends saved items; a
 	// second stream would show this computer twice on the website.
 	if hello, err := control.Call(context.Background(), netx.Dial(), control.Path(), control.PokeTimeout, control.Message{}); err == nil {
-		fmt.Fprintf(stderr, "the Layerdeck daemon (run %s) already answers the website's Test button and sends saved items, so listen stops here; see it with: %s\n",
-			hello.RunID, hint.Command("status"))
+		e.Info(fmt.Sprintf("the Layerdeck daemon (run %s) already answers the website's Test button and sends saved items, so listen stops here. See it with: %s",
+			hello.RunID, hint.Command("status")))
 		return 0
 	}
-	fmt.Fprintf(stderr, "%s %s listening for website tests; Ctrl-C to stop\n", ScriptName, version.Version)
+	e.Info(fmt.Sprintf("%s %s listening for website tests. Ctrl-C to stop", ScriptName, version.Version))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	listen.New(client, store, ScriptName, version.Version, stderr).Run(ctx)
@@ -395,8 +400,8 @@ func sameFile(a, b string) bool {
 // replaceFile writes data to a temporary file beside out and renames it
 // over out: nothing is written through a link at out, and a reader never
 // sees half a picture.
-func replaceFile(out string, data []byte) error {
-	f, err := os.CreateTemp(filepath.Dir(out), ".layerdeck-preview-*")
+func replaceFile(dest string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(dest), ".layerdeck-preview-*")
 	if err != nil {
 		return err
 	}
@@ -409,7 +414,7 @@ func replaceFile(out string, data []byte) error {
 		_ = os.Remove(tmp)
 		return err
 	}
-	if err := os.Rename(tmp, out); err != nil {
+	if err := os.Rename(tmp, dest); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}
@@ -417,35 +422,35 @@ func replaceFile(out string, data []byte) error {
 }
 
 // writePreview is --preview: the preview the print would carry, written to
-// out. The G-code is never written: out may not be the G-code itself.
-func writePreview(path, out string, stderr io.Writer) int {
-	if sameFile(path, out) {
-		fmt.Fprintf(stderr, "%s is the G-code itself (the same file, a link to it, or a hard link of it); choose another file for the preview\n", out)
+// dest. The G-code is never written: dest may not be the G-code itself.
+func writePreview(path, dest string, e *out.Out) int {
+	if sameFile(path, dest) {
+		e.Fail(fmt.Sprintf("%s is the G-code itself (the same file, a link to it, or a hard link of it). Choose another file for the preview", dest))
 		return 1
 	}
 	p := gcode.ThumbnailPreview(path)
 	if p == nil {
 		info, err := gcode.Parse(path)
 		if err != nil {
-			fmt.Fprintf(stderr, "cannot read %s: %v\n", path, err)
+			e.Fail(fmt.Sprintf("cannot read %s: %v", path, err))
 			return 1
 		}
 		p = gcode.RenderedPreview(path, info, "iso")
 	}
 	if p == nil {
-		fmt.Fprintf(stderr, "%s has no thumbnail and no toolpath to draw\n", path)
+		e.Fail(fmt.Sprintf("%s has no thumbnail and no toolpath to draw", path))
 		return 1
 	}
 	data, err := base64.StdEncoding.DecodeString(p.DataB64)
 	if err != nil {
-		fmt.Fprintf(stderr, "the preview of %s is not valid base64: %v\n", path, err)
+		e.Fail(fmt.Sprintf("the preview of %s is not valid base64: %v", path, err))
 		return 1
 	}
-	if err := replaceFile(out, data); err != nil {
-		fmt.Fprintf(stderr, "cannot write the preview to %s: %v\n", out, err)
+	if err := replaceFile(dest, data); err != nil {
+		e.Fail(fmt.Sprintf("cannot write the preview to %s: %v", dest, err))
 		return 1
 	}
-	fmt.Fprintf(stderr, "wrote the %s preview (%s) to %s\n", p.Kind, p.ContentType, out)
+	e.Success(fmt.Sprintf("wrote the %s preview (%s) to %s", p.Kind, p.ContentType, dest))
 	return 0
 }
 
@@ -514,20 +519,20 @@ func requestReason(err error, server string) string {
 		case he.Status == http.StatusUnauthorized || he.Status == http.StatusForbidden:
 			return hint.RejectedToken()
 		case he.Status == http.StatusTooManyRequests:
-			return fmt.Sprintf("%s asked to wait (HTTP 429); try again in a minute", at)
+			return fmt.Sprintf("%s asked to wait (HTTP 429). Try again in a minute", at)
 		case he.Status == http.StatusNotFound || he.Status == http.StatusGone:
-			return fmt.Sprintf("%s answered HTTP %d, so it is not a Layerdeck server that knows this link; check the address, or set it with: %s",
+			return fmt.Sprintf("%s answered HTTP %d, so it is not a Layerdeck server that knows this link. Check the address, or set it with: %s",
 				at, he.Status, hint.Command("link", "--server", "URL"))
 		case he.Status >= 500:
-			return fmt.Sprintf("%s has an error (HTTP %d); try again in a few minutes", at, he.Status)
+			return fmt.Sprintf("%s has an error (HTTP %d). Try again in a few minutes", at, he.Status)
 		}
-		return fmt.Sprintf("%s refused the request (HTTP %d); check that the address is a Layerdeck server", at, he.Status)
+		return fmt.Sprintf("%s refused the request (HTTP %d). Check that the address is a Layerdeck server", at, he.Status)
 	case errors.Is(err, context.DeadlineExceeded):
-		return fmt.Sprintf("%s did not answer in time; try again in a moment", at)
+		return fmt.Sprintf("%s did not answer in time. Try again in a moment", at)
 	case errors.Is(err, context.Canceled):
-		return fmt.Sprintf("the request to %s was stopped before it was answered; run it again", at)
+		return fmt.Sprintf("the request to %s was stopped before it was answered. Run it again", at)
 	case errors.As(err, &ue):
-		return bounded(fmt.Sprintf("could not reach %s (%s); check the address and your network connection", at, ue.Err))
+		return bounded(fmt.Sprintf("could not reach %s (%s). Check the address and your network connection", at, ue.Err))
 	}
 	return reason(err)
 }
@@ -603,7 +608,7 @@ func submit(ctx context.Context, client *api.Client, linker *link.Linker, cfg *c
 	path string, dryRun bool, deadline time.Time, stdout, stderr io.Writer) error {
 	body, est, err := build(path)
 	if err != nil {
-		return fmt.Errorf("cannot read the G-code %s (%s), so no print is recorded; slice again, or check that the file exists and this user can read it",
+		return fmt.Errorf("cannot read the G-code %s (%s), so no print is recorded. Slice again, or check that the file exists and this user can read it",
 			path, bounded(err.Error()))
 	}
 	// The estimate is advice for the next slice; the print carries its

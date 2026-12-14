@@ -18,6 +18,7 @@ import (
 	"github.com/layerdeck/cli/internal/logx"
 	"github.com/layerdeck/cli/internal/me"
 	"github.com/layerdeck/cli/internal/netx"
+	"github.com/layerdeck/cli/internal/out"
 	"github.com/layerdeck/cli/internal/printhook"
 	"github.com/layerdeck/cli/internal/screen"
 	"github.com/layerdeck/cli/internal/service"
@@ -42,7 +43,7 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	if err != nil {
-		fmt.Fprintf(stderr, "layerdeck init: %v\n%s", err, setup.Usage)
+		usageError(stderr, "layerdeck init: ", err.Error(), setup.Usage)
 		return 2
 	}
 	logx.Setup(printhook.LogPath())
@@ -52,15 +53,15 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 		failed, err := runWizard(d, style.For(stdout, os.Getenv).HasColor(), setup.DefaultWaits)
 		switch {
 		case err != nil:
-			fmt.Fprintf(stderr, "layerdeck init: the setup screen stopped (%v); run it without a screen with: %s\n",
-				err, hint.Command("init", "--non-interactive"))
+			lines(stderr).Error("layerdeck init: ", fmt.Sprintf("the setup screen stopped (%v)", err),
+				out.Try("Run it without a screen with", hint.Command("init", "--non-interactive")))
 			return 1
 		case failed:
 			return 1
 		}
 		return 0
 	}
-	return setup.Headless(context.Background(), d, o, stdout, setup.DefaultWaits)
+	return setup.Headless(context.Background(), d, o, lines(stdout), setup.DefaultWaits)
 }
 
 // initDeps is init's view of this computer: the config, the server, the
@@ -98,7 +99,7 @@ func initDeps(stdout, stderr io.Writer) setup.Deps {
 		},
 		LinkServer: func(_ context.Context, server string) error {
 			if code := printhook.Main([]string{"--link", "--server", server}, stdout, stderr); code != 0 {
-				return fmt.Errorf("linking to %s did not finish; its messages above say why", api.Shown(server))
+				return fmt.Errorf("linking to %s did not finish. Its messages above say why", api.Shown(server))
 			}
 			return nil
 		},

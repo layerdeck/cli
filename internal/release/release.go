@@ -96,7 +96,7 @@ func CheckTag(tag string) (string, error) {
 		return "", fmt.Errorf("release tag %q: %w", tag, err)
 	}
 	if len(sv.Pre) == 0 && !StableReleases {
-		return "", fmt.Errorf("release tag %q is a stable version; until phase 4 every release is a pre-release, like %s-alpha.1", tag, tag)
+		return "", fmt.Errorf("release tag %q is a stable version. Until phase 4 every release is a pre-release, like %s-alpha.1", tag, tag)
 	}
 	return v, nil
 }
@@ -369,7 +369,7 @@ func SameFiles(local, attached string) error {
 	}
 	if len(problems) > 0 {
 		slices.Sort(problems)
-		return fmt.Errorf("the release's attachments are not the signed files: %s", strings.Join(problems, "; "))
+		return fmt.Errorf("the release's attachments are not the signed files: %s", strings.Join(problems, ", "))
 	}
 	return nil
 }
@@ -425,7 +425,7 @@ func ReadTested(path string) ([]string, error) {
 			continue
 		}
 		if _, ok := Platforms[line]; !ok {
-			return nil, fmt.Errorf("%s: %q is not a platform; use linux, darwin or windows", path, line)
+			return nil, fmt.Errorf("%s: %q is not a platform. Use linux, darwin or windows", path, line)
 		}
 		out = append(out, line)
 	}
@@ -486,7 +486,7 @@ func TestedLine(tested []string) string {
 		says = "Tested on a real machine: " + strings.Join(yes, ", ") + "."
 	}
 	if len(no) > 0 {
-		says += " " + strings.Join(no, ", ") + ": checked by CI only, not yet tested on a real machine. It may not work; please report what happens."
+		says += " " + strings.Join(no, ", ") + ": checked by CI only, not yet tested on a real machine. It may not work. Please report what happens."
 	}
 	return says
 }

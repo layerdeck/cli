@@ -153,7 +153,7 @@ func openListener(ctx context.Context, port string) (*listener, error) {
 	pc, err := lc.ListenPacket(ctx, "udp4", net.JoinHostPort("", port))
 	if err != nil {
 		return nil, fmt.Errorf("could not listen for printer announcements on UDP %s "+
-			"(Bambu Studio on this computer may hold it; close it and try again): %w", port, err)
+			"(Bambu Studio on this computer may hold it. Close it and try again): %w", port, err)
 	}
 	return &listener{pc: pc, accept: fromItself}, nil
 }

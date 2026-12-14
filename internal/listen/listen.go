@@ -38,7 +38,7 @@ var errNotLinked = errors.New("not linked")
 type tokenError struct{ err error }
 
 func (e *tokenError) Error() string {
-	return e.err.Error() + "; let this user read it, or point token_file in " + config.Path() +
+	return e.err.Error() + ". Let this user read it, or point token_file in " + config.Path() +
 		" at a file it can read (trying again every few minutes)"
 }
 
@@ -217,7 +217,7 @@ func (l *Listener) Stream(ctx context.Context, wake chan<- struct{}) {
 		case errors.As(err, &broken), errors.As(err, &newer):
 			// Never the fallback's default server: nothing is sent until
 			// the config is fixed.
-			l.sayOnce(err.Error()+" (nothing is sent; trying again every few minutes)", &said)
+			l.sayOnce(err.Error()+" (nothing is sent, trying again every few minutes)", &said)
 			l.state(StateConfigError, err.Error())
 			backoff = maxBackoff
 		case errors.As(err, &unreadable):
@@ -240,9 +240,9 @@ func (l *Listener) Stream(ctx context.Context, wake chan<- struct{}) {
 			logx.Infof("saved items changed; reconnecting the event stream to say so")
 		case err != nil:
 			logx.Infof("event stream lost (%v); reconnecting in %.0f s", err, backoff.Seconds())
-			l.state(StateRetrying, fmt.Sprintf("event stream lost (%v); reconnecting in %.0f s", err, backoff.Seconds()))
+			l.state(StateRetrying, fmt.Sprintf("event stream lost (%v). Reconnecting in %.0f s", err, backoff.Seconds()))
 		default:
-			l.state(StateRetrying, fmt.Sprintf("the event stream ended; reconnecting in %.0f s", backoff.Seconds()))
+			l.state(StateRetrying, fmt.Sprintf("the event stream ended. Reconnecting in %.0f s", backoff.Seconds()))
 		}
 		if !l.Wait(ctx, backoff) {
 			return

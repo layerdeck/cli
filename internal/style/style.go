@@ -9,6 +9,8 @@ import (
 	"io"
 	"os"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/layerdeck/cli/internal/launch"
 )
@@ -115,4 +117,14 @@ func Pad(text string, width int) string {
 		return text
 	}
 	return text + strings.Repeat(" ", width-n)
+}
+
+// Capital is text with its first letter in capitals: a clause that starts
+// a sentence after a full stop, or a line after a mark.
+func Capital(text string) string {
+	r, size := utf8.DecodeRuneInString(text)
+	if size == 0 {
+		return text
+	}
+	return string(unicode.ToUpper(r)) + text[size:]
 }

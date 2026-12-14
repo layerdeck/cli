@@ -201,7 +201,7 @@ func (c *Conn) Request(ctx context.Context, cmd map[string]any) error {
 }
 
 // ErrNoFullReport: the printer sent no full AMS status in time.
-var ErrNoFullReport = errors.New("the printer sent no full AMS status; is an AMS connected and LAN access on?")
+var ErrNoFullReport = errors.New("the printer sent no full AMS status. Is an AMS connected and LAN access on?")
 
 // Snapshot merges reports into st until it holds a full report and the AMS
 // models get_version names, or until the version grace after the full

@@ -73,7 +73,7 @@ func TestLaunchdBootstrapIsTriedAgainWhileTheOldJobGoes(t *testing.T) {
 	bootstrap = "launchctl bootstrap gui/501 " + agentPath(g)
 	g.run.On(bootstrap, busy)
 	err := g.manager("darwin").Install(context.Background(), service.InstallOptions{})
-	if err == nil || !strings.Contains(err.Error(), "Input/output error") || !strings.Contains(err.Error(), "see why in "+filepath.Join(g.env.Home, "Library", "Logs", "layerdeck.log")) {
+	if err == nil || !strings.Contains(err.Error(), "Input/output error") || !strings.Contains(err.Error(), "See why in "+filepath.Join(g.env.Home, "Library", "Logs", "layerdeck.log")) {
 		t.Fatalf("err %v", err)
 	}
 	if n := strings.Count(g.calls(), bootstrap); n != 3 {
@@ -207,7 +207,7 @@ func TestLaunchdUninstallAndRestart(t *testing.T) {
 	if st := m.Status(context.Background()); st.State != service.Missing || st.Running {
 		t.Errorf("status %+v", st)
 	}
-	if err := m.Uninstall(context.Background()); err != nil || !strings.Contains(f.stdout.String(), "not installed; nothing to remove") {
+	if err := m.Uninstall(context.Background()); err != nil || !strings.Contains(f.stdout.String(), "not installed. Nothing to remove") {
 		t.Errorf("uninstall again: %v %q", err, f.stdout)
 	}
 }
@@ -249,7 +249,7 @@ func TestLaunchdLeavesANixDarwinSystemAgentAndNeverBootsItOut(t *testing.T) {
 	if st := m.Status(context.Background()); st.State != service.Managed || st.Path != sys {
 		t.Errorf("status %+v", st)
 	}
-	if err := m.Uninstall(context.Background()); err == nil || !strings.Contains(err.Error(), sys) || !strings.Contains(err.Error(), "remove it where it is configured") {
+	if err := m.Uninstall(context.Background()); err == nil || !strings.Contains(err.Error(), sys) || !strings.Contains(err.Error(), "Remove it where it is configured") {
 		t.Errorf("uninstall: %v", err)
 	}
 	if strings.Contains(f.calls(), "bootout") {
@@ -281,7 +281,7 @@ func TestLaunchdOwnAgentBesideASystemWideOne(t *testing.T) {
 	if _, err := os.Lstat(agentPath(f)); err == nil {
 		t.Error("the own agent is still there")
 	}
-	if !strings.Contains(f.stdout.String(), "is still configured outside Layerdeck (the system's own configuration: nix-darwin, or a system package) at "+sys+"; remove it there") {
+	if !strings.Contains(f.stdout.String(), "is still configured outside Layerdeck (the system's own configuration: nix-darwin, or a system package) at "+sys+". Remove it there") {
 		t.Errorf("stdout %q", f.stdout)
 	}
 	// The loaded job is the own agent's: it is booted out.

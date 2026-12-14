@@ -18,6 +18,7 @@ import (
 	"github.com/layerdeck/cli/internal/control/controltest"
 	"github.com/layerdeck/cli/internal/hint"
 	"github.com/layerdeck/cli/internal/progress/progresstest"
+	"github.com/layerdeck/cli/internal/style"
 	"github.com/layerdeck/cli/internal/update"
 )
 
@@ -203,7 +204,8 @@ func TestCtrlCInATerminalLeavesItClean(t *testing.T) {
 	lines := screenOf(t, raw)
 	want := []string{
 		"✓ Found 2.0.0-alpha.3 on the pre-release channel",
-		"✗ Stopped. This layerdeck 2.0.0-alpha.2 is unchanged. Update later with: " + hint.Command("update"),
+		"✗ Stopped. This layerdeck 2.0.0-alpha.2 is unchanged",
+		"  Try: update later with " + hint.Command("update"),
 	}
 	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
 		t.Errorf("screen\n got %q\nwant %q", lines, want)
@@ -252,7 +254,7 @@ func TestPlainInATerminal(t *testing.T) {
 }
 
 // update --check shows a spinner only while it waits for the website,
-// then the lines it always printed.
+// then the lines it always printed, each channel with its mark.
 func TestUpdateCheckInATerminalEndsWithItsLines(t *testing.T) {
 	r := newReleases(t)
 	r.publish("2.0.0-alpha.3", true)
@@ -267,8 +269,19 @@ func TestUpdateCheckInATerminalEndsWithItsLines(t *testing.T) {
 	}
 	raw := term.raw(t)
 	lines := screenOf(t, raw)
-	if strings.Join(lines, "\n")+"\n" != plain.String() || !strings.Contains(raw, "Asking ") {
-		t.Errorf("screen %q\nplain %q\nraw %q", lines, plain.String(), raw)
+	want := []string{
+		"layerdeck 2.0.0-alpha.2",
+		"i auto-update off, pre-release channel",
+		"! pre-release  2.0.0-alpha.3 available, run " + hint.Command("update"),
+		"i stable       none published yet",
+	}
+	if strings.Join(lines, "\n") != strings.Join(want, "\n") || !strings.Contains(raw, "Asking ") {
+		t.Errorf("screen %q\nwant %q\nraw %q", lines, want, raw)
+	}
+	wantPlain := "layerdeck 2.0.0-alpha.2\nauto-update off, pre-release channel\n" +
+		"pre-release  2.0.0-alpha.3 available, run " + hint.Command("update") + "\nstable       none published yet\n"
+	if plain.String() != wantPlain {
+		t.Errorf("plain %q\nwant  %q", plain.String(), wantPlain)
 	}
 }
 
@@ -288,7 +301,7 @@ func TestUpdateInATerminalSaysWhenTheDaemonStillRunsTheOldVersion(t *testing.T) 
 		t.Fatalf("exit %d", code)
 	}
 	lines := screenOf(t, term.raw(t))
-	if want := "! The daemon runs " + other + ", not " + exe + ", so it still runs 2.0.0-alpha.2. " + capital(update.Managed(other)); len(lines) != 5 || lines[4] != want {
+	if want := "! The daemon runs " + other + ", not " + exe + ", so it still runs 2.0.0-alpha.2. " + style.Capital(update.Managed(other)); len(lines) != 5 || lines[4] != want {
 		t.Errorf("screen %q\nwant last %q", lines, want)
 	}
 
@@ -300,8 +313,9 @@ func TestUpdateInATerminalSaysWhenTheDaemonStillRunsTheOldVersion(t *testing.T) 
 		t.Fatalf("exit %d", code)
 	}
 	lines = screenOf(t, term.raw(t))
-	want := "✗ The daemon started again but runs 2.0.0-alpha.3, not 2.0.0-alpha.4. Restart it with: " + hint.Command("service", "restart")
-	if len(lines) != 5 || lines[4] != want {
+	want := []string{"✗ The daemon started again but runs 2.0.0-alpha.3, not 2.0.0-alpha.4",
+		"  Try: restart it with " + hint.Command("service", "restart")}
+	if len(lines) != 6 || lines[4] != want[0] || lines[5] != want[1] {
 		t.Errorf("screen %q\nwant last %q", lines, want)
 	}
 }

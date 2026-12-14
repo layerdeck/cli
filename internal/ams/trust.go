@@ -39,8 +39,8 @@ func (r *runner) connect(ctx context.Context, entry config.Printer) (*bambu.Conn
 		return nil, r.connectError(entry, dp, err)
 	}
 	if !r.trusted(trust.Presented, fmt.Sprintf("Printer %s at %s presents a certificate with sha256", entry.Serial, entry.IP),
-		"Only accept it on a network you trust; nothing has been sent yet.", "Trust this printer? [y/N] ") {
-		return nil, fmt.Errorf("not trusting the certificate of printer %s (sha256 %s); run this in a terminal to approve it, "+
+		"Only accept it on a network you trust. Nothing has been sent yet.", "Trust this printer? [y/N] ") {
+		return nil, fmt.Errorf("not trusting the certificate of printer %s (sha256 %s). Run this in a terminal to approve it, "+
 			"or trust it with: %s", entry.Serial, trust.Presented, trustCommand(entry.Serial, trust.Presented))
 	}
 	r.pin(ctx, entry.Serial, "cert_sha256", trust.Presented, func(p *config.Printer) { p.CertSHA256 = trust.Presented })
@@ -98,7 +98,7 @@ func (r *runner) pin(ctx context.Context, serial, key, fingerprint string, set f
 		return true, nil
 	})
 	if err != nil {
-		r.say("%s: the certificate is trusted for this run only: %v; put %s in the entry of printer %s in %s",
+		r.say("%s: the certificate is trusted for this run only: %v. Put %s in the entry of printer %s in %s",
 			serial, err, config.Line(key, fingerprint), serial, config.Path())
 		return
 	}
@@ -115,20 +115,20 @@ func (r *runner) connectError(entry config.Printer, dp driver.Printer, err error
 	case err == nil:
 		return nil
 	case errors.As(err, &trust) && errors.Is(err, driver.ErrCertificateChanged):
-		return fmt.Errorf("printer %s at %s presented a different TLS certificate than before (sha256 %s); "+
-			"not sending the access code. If you replaced or reset the printer, run: %s",
+		return fmt.Errorf("printer %s at %s presented a different TLS certificate than before (sha256 %s). "+
+			"Not sending the access code. If you replaced or reset the printer, run: %s",
 			serial, entry.IP, trust.Presented, hint.Command("ams", "--serial", serial, "--repin"))
 	case errors.As(err, &trust):
-		return fmt.Errorf("the certificate of printer %s is not trusted yet (sha256 %s); trust it with: %s",
+		return fmt.Errorf("the certificate of printer %s is not trusted yet (sha256 %s). Trust it with: %s",
 			serial, trust.Presented, trustCommand(serial, trust.Presented))
 	case errors.Is(err, driver.ErrWrongPrinter):
-		return fmt.Errorf("%w; check the address of printer %s, or pass the serial of the printer at %s with --serial",
+		return fmt.Errorf("%w. Check the address of printer %s, or pass the serial of the printer at %s with --serial",
 			err, serial, entry.IP)
 	case errors.Is(err, driver.ErrCAFile):
-		return fmt.Errorf("%w; check that %s holds the CA certificate (PEM) that signed the certificate of printer %s",
+		return fmt.Errorf("%w. Check that %s holds the CA certificate (PEM) that signed the certificate of printer %s",
 			err, config.SecretPath(dp.CAFile), serial)
 	case errors.Is(err, driver.ErrAccessRefused):
-		return fmt.Errorf("printer %s refused the LAN access code; check the code on the printer's screen and %s",
+		return fmt.Errorf("printer %s refused the LAN access code. Check the code on the printer's screen and %s",
 			serial, codeFix(entry))
 	}
 	return err

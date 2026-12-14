@@ -13,6 +13,7 @@ import (
 
 	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/hint"
+	"github.com/layerdeck/cli/internal/style"
 )
 
 // SystemdUnit is the one systemd user unit. Python's units match
@@ -188,7 +189,7 @@ func (m *systemdManager) systemctl(ctx context.Context, args ...string) (string,
 // session is service_manager_note for Linux: nil when systemctl is here
 // and a systemd user session answers it.
 func (m *systemdManager) session(ctx context.Context) error {
-	byHand := "; run the daemon by hand instead, and keep it running: " + hint.Command("run")
+	byHand := ". Run the daemon by hand instead, and keep it running: " + hint.Command("run")
 	if !m.env.Run.Has("systemctl") {
 		return errors.New("no background service here: systemctl is not on this computer" + byHand)
 	}
@@ -211,7 +212,7 @@ func (m *systemdManager) Install(ctx context.Context, o InstallOptions) error {
 	}
 	if sys := m.systemUnit(); sys != "" {
 		// found is Layerdeck's own copy, which overrides that one.
-		return fmt.Errorf("%s is configured outside Layerdeck (%s) at %s, and Layerdeck's own copy %s overrides it; remove that copy with: %s, then run: %s",
+		return fmt.Errorf("%s is configured outside Layerdeck (%s) at %s, and Layerdeck's own copy %s overrides it. Remove that copy with: %s, then run: %s",
 			SystemdUnit, systemdSystemWho, sys, found.path, hint.Command("service", "uninstall"), hint.Command("service", "install"))
 	}
 	path := found.path
@@ -220,13 +221,13 @@ func (m *systemdManager) Install(ctx context.Context, o InstallOptions) error {
 	}
 	written, err := m.write(path)
 	if err != nil {
-		return fmt.Errorf("could not write the unit file %s (%w); make %s a folder this user can write, then run: %s",
+		return fmt.Errorf("could not write the unit file %s (%w). Make %s a folder this user can write, then run: %s",
 			path, err, filepath.Dir(path), hint.Command("service", "install"))
 	}
 	if written != path {
-		fmt.Fprintf(m.env.Stdout, "%s cannot be written, so the unit went to %s, where systemd also looks\n", filepath.Dir(path), written)
+		m.env.say(style.Info, fmt.Sprintf("%s cannot be written, so the unit went to %s, where systemd also looks", filepath.Dir(path), written))
 	}
-	fmt.Fprintf(m.env.Stdout, "wrote %s\n", written)
+	m.env.say(style.Good, fmt.Sprintf("wrote %s", written))
 	enable := m.canEnable(written)
 	steps := [][]string{{"daemon-reload"}}
 	if enable {
@@ -244,9 +245,9 @@ func (m *systemdManager) Install(ctx context.Context, o InstallOptions) error {
 	}
 	switch {
 	case !o.NoStart:
-		fmt.Fprintf(m.env.Stdout, "started %s\n", SystemdUnit)
+		m.env.say(style.Good, fmt.Sprintf("started %s", SystemdUnit))
 	case enable:
-		fmt.Fprintf(m.env.Stdout, "%s starts at your next login\n", SystemdUnit)
+		m.env.say(style.Info, fmt.Sprintf("%s starts at your next login", SystemdUnit))
 	}
 	if !enable {
 		m.notAtLogin(written, o.NoStart)
@@ -278,10 +279,10 @@ func (m *systemdManager) notAtLogin(unit string, noStart bool) {
 	if noStart {
 		now = "It"
 	}
-	fmt.Fprintf(m.env.Stderr, "%s will not start at login by itself: `systemctl --user enable` makes its login link in %s, which this user cannot write, so Layerdeck did not run it. %s starts only with: %s\n"+
+	m.env.warn(fmt.Sprintf("%s will not start at login by itself: `systemctl --user enable` makes its login link in %s, which this user cannot write, so Layerdeck did not run it. %s starts only with: %s\n"+
 		"That folder is read-only when home-manager manages it. To start it at login, add this line to your home-manager config and switch:\n"+
-		"  xdg.configFile.\"systemd/user/default.target.wants/%s\".source = config.lib.file.mkOutOfStoreSymlink %q;\n",
-		SystemdUnit, dir, now, hint.Command("service", "restart"), SystemdUnit, unit)
+		"  xdg.configFile.\"systemd/user/default.target.wants/%s\".source = config.lib.file.mkOutOfStoreSymlink %q;", //tui-text:allow a line of Nix to paste
+		SystemdUnit, dir, now, hint.Command("service", "restart"), SystemdUnit, unit))
 }
 
 // logFix is where to see why the unit failed.
@@ -312,8 +313,8 @@ func (m *systemdManager) write(path string) (string, error) {
 // installManaged leaves a unit managed elsewhere as it is, says what to
 // put in it, and restarts it when it runs this program.
 func (m *systemdManager) installManaged(ctx context.Context, unit unitDir, o InstallOptions) error {
-	fmt.Fprintf(m.env.Stderr, "%s is managed outside Layerdeck (%s): %s%s. Layerdeck will not replace it. To run this layerdeck, give it these lines where it is configured:\n  %s\n",
-		SystemdUnit, unit.who(), unit.path, linkTarget(unit.path), strings.Join(append([]string{m.execStart()}, m.environment()...), "\n  "))
+	m.env.warn(fmt.Sprintf("%s is managed outside Layerdeck (%s): %s%s. Layerdeck will not replace it. To run this layerdeck, give it these lines where it is configured:\n  %s",
+		SystemdUnit, unit.who(), unit.path, linkTarget(unit.path), strings.Join(append([]string{m.execStart()}, m.environment()...), "\n  ")))
 	if o.NoStart {
 		return nil
 	}
@@ -326,7 +327,7 @@ func (m *systemdManager) installManaged(ctx context.Context, unit unitDir, o Ins
 	if _, err := m.systemctl(ctx, "restart", SystemdUnit); err != nil {
 		return failed("restart "+SystemdUnit, err, m.logFix())
 	}
-	fmt.Fprintf(m.env.Stdout, "restarted %s, which runs %s\n", SystemdUnit, m.env.Program)
+	m.env.say(style.Good, fmt.Sprintf("restarted %s, which runs %s", SystemdUnit, m.env.Program))
 	m.offerLinger(ctx, true, o.Linger)
 	return nil
 }
@@ -352,7 +353,7 @@ func (m *systemdManager) runsProgram(ctx context.Context, path string) bool {
 // out, unless lingering is on.
 func (m *systemdManager) offerLinger(ctx context.Context, started, linger bool) {
 	if !started {
-		fmt.Fprintln(m.env.Stdout, lingerHint)
+		m.env.say(style.Info, lingerHint)
 		return
 	}
 	if m.env.User == "" {
@@ -363,14 +364,14 @@ func (m *systemdManager) offerLinger(ctx context.Context, started, linger bool) 
 		return // no loginctl (not systemd-logind), or lingering is on
 	}
 	if !linger && (m.env.Ask == nil || !m.env.Ask("Keep it running while you are logged out (loginctl enable-linger)?", true)) {
-		fmt.Fprintln(m.env.Stdout, lingerHint)
+		m.env.say(style.Info, lingerHint)
 		return
 	}
 	if _, err := m.env.Run.Run(ctx, "loginctl", "enable-linger"); err != nil {
-		fmt.Fprintf(m.env.Stdout, "could not turn lingering on (%v). %s\n", err, lingerHint)
+		m.env.say(style.Warn, fmt.Sprintf("could not turn lingering on (%v). %s", err, lingerHint))
 		return
 	}
-	fmt.Fprintln(m.env.Stdout, "it keeps running while you are logged out")
+	m.env.say(style.Good, "it keeps running while you are logged out")
 }
 
 func (m *systemdManager) Uninstall(ctx context.Context) error {
@@ -380,24 +381,24 @@ func (m *systemdManager) Uninstall(ctx context.Context) error {
 	found := m.find()
 	switch {
 	case found.path == "":
-		fmt.Fprintf(m.env.Stdout, "%s is not installed; nothing to remove\n", SystemdUnit)
+		m.env.say(style.Info, fmt.Sprintf("%s is not installed. Nothing to remove", SystemdUnit))
 		return nil
 	case found.managed():
 		return refuseDelete(SystemdUnit, found.who(), found.path)
 	}
 	path := found.path
 	if _, err := m.systemctl(ctx, "disable", "--now", SystemdUnit); err != nil {
-		return failed("stop "+SystemdUnit, err, "the unit file "+path+" is left in place; once the service is stopped, delete it by hand")
+		return failed("stop "+SystemdUnit, err, "the unit file "+path+" is left in place. Once the service is stopped, delete it by hand")
 	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("stopped %s, but could not delete %s (%w); delete it by hand", SystemdUnit, path, err)
+		return fmt.Errorf("stopped %s, but could not delete %s (%w). Delete it by hand", SystemdUnit, path, err)
 	}
 	// systemd forgets the deleted unit; nothing depends on it, so a
 	// failure here changes nothing.
 	_, _ = m.systemctl(ctx, "daemon-reload")
-	fmt.Fprintf(m.env.Stdout, "removed %s\n", path)
+	m.env.say(style.Good, fmt.Sprintf("removed %s", path))
 	if sys := m.systemUnit(); sys != "" {
-		fmt.Fprintf(m.env.Stdout, "%s is still configured outside Layerdeck (%s) at %s; remove it there\n", SystemdUnit, systemdSystemWho, sys)
+		m.env.say(style.Warn, fmt.Sprintf("%s is still configured outside Layerdeck (%s) at %s. Remove it there", SystemdUnit, systemdSystemWho, sys))
 	}
 	return nil
 }
@@ -432,11 +433,11 @@ func (m *systemdManager) Restart(ctx context.Context) error {
 	}
 	switch was {
 	case "active", "activating", "reloading", "refreshing":
-		fmt.Fprintf(m.env.Stdout, "restarted %s\n", SystemdUnit)
+		m.env.say(style.Good, fmt.Sprintf("restarted %s", SystemdUnit))
 	case "failed":
-		fmt.Fprintf(m.env.Stdout, "started %s, which had failed; if it fails again, %s\n", SystemdUnit, m.logFix())
+		m.env.say(style.Warn, fmt.Sprintf("started %s, which had failed. If it fails again, %s", SystemdUnit, m.logFix()))
 	default:
-		fmt.Fprintf(m.env.Stdout, "started %s, which was stopped\n", SystemdUnit)
+		m.env.say(style.Good, fmt.Sprintf("started %s, which was stopped", SystemdUnit))
 	}
 	return nil
 }

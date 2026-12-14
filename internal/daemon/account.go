@@ -89,23 +89,23 @@ func (w *accountWorker) read(ctx context.Context, report func(state, detail stri
 	if ctx.Err() != nil {
 		return
 	}
-	keeping := "following the printers it listed last"
+	keeping := "Following the printers it listed last"
 	if !d.accountKnown() {
-		keeping = "following every printer of the config with a printer_id"
+		keeping = "Following every printer of the config with a printer_id"
 	}
-	kind, why, fix := "other", fmt.Sprintf("(%v)", err), "if this goes on, check the network and the server address"
+	kind, why, fix := "other", fmt.Sprintf("(%v)", err), "If this goes on, check the network and the server address"
 	var he *api.HTTPError
 	switch {
 	case errors.As(err, &he) && he.Status == http.StatusUnauthorized:
 		kind, why, fix = "rejected", "("+hint.RejectedToken()+")", ""
 	case errors.As(err, &he) && he.Status == http.StatusForbidden:
-		kind, why, fix = "forbidden", "(the server does not let this computer's token read them, HTTP 403; relink with: "+
+		kind, why, fix = "forbidden", "(the server does not let this computer's token read them, HTTP 403. Relink with: "+
 			hint.Command("link")+")", ""
 	}
-	msg := fmt.Sprintf("could not read the account's printers from %s %s; %s, and trying again in %s",
+	msg := fmt.Sprintf("could not read the account's printers from %s %s. %s, and trying again in %s",
 		api.Shown(server), why, keeping, d.o.AccountEvery)
 	if fix != "" {
-		msg += "; " + fix
+		msg += ". " + fix
 	}
 	if w.failing == kind {
 		logx.Infof("%s", msg)
@@ -169,7 +169,7 @@ func (w *accountWorker) merge(remote []account.Remote) (map[string]bool, error) 
 	var ro *config.ReadOnlyError
 	switch lines := changes(cfg.Printers, merged.Printers); {
 	case !errors.As(err, &ro):
-		msg := fmt.Sprintf("could not write the account's printers into the config (%v); following them anyway, and trying again in %s",
+		msg := fmt.Sprintf("could not write the account's printers into the config (%v). Following them anyway, and trying again in %s",
 			err, w.d.o.AccountEvery)
 		if cause := err.Error(); cause != w.unwritten {
 			logx.Warnf("%s", msg)
@@ -178,7 +178,7 @@ func (w *accountWorker) merge(remote []account.Remote) (map[string]bool, error) 
 			logx.Infof("%s", msg)
 		}
 	case changed && len(lines) > 0:
-		msg := fmt.Sprintf("%v; to keep it in line with the account, change it by hand: %s", ro, strings.Join(lines, "; "))
+		msg := fmt.Sprintf("%v. To keep it in line with the account, change it by hand: %s", ro, strings.Join(lines, ", "))
 		if msg != w.said {
 			logx.Warnf("%s", msg)
 			w.said = msg

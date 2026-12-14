@@ -136,10 +136,10 @@ func TestUsageErrorsExitTwoAndSayWhy(t *testing.T) {
 		{[]string{"--from-file", "x.json"}, "--from-file needs --serial: a saved report belongs to one printer"},
 		{[]string{"--serial", "SN9", "--printer-id", "nope"}, "--printer-id must be the printer's uuid from Layerdeck"},
 		{[]string{"--serial", "SN9"}, "printer SN9 is not set up: its id on Layerdeck and its address are missing from " + config.Path() +
-			"; add it with: /opt/ld/layerdeck ams --serial SN9 --printer-id UUID --printer-ip IP"},
-		{[]string{"--watch"}, "--watch is gone: the daemon follows every printer of the account; run it with /opt/ld/layerdeck run"},
+			". Add it with: /opt/ld/layerdeck ams --serial SN9 --printer-id UUID --printer-ip IP"},
+		{[]string{"--watch"}, "--watch is gone: the daemon follows every printer of the account. Run it with /opt/ld/layerdeck run"},
 		{[]string{"--all"}, "--all is gone"},
-		{[]string{"--server=https://x"}, "--server is gone: linking saves the server; link with /opt/ld/layerdeck link"},
+		{[]string{"--server=https://x"}, "--server is gone: linking saves the server. Link with /opt/ld/layerdeck link"},
 		{[]string{"--no-preview"}, `--no-preview is gone: put "ams_preview": false in ` + config.Path()},
 		{[]string{"--bogus"}, "flag provided but not defined: -bogus"},
 		{[]string{"extra"}, `unknown argument "extra"`},
@@ -230,7 +230,7 @@ func TestWhatTheServerDidWithEachSlotIsSaid(t *testing.T) {
 	}
 	for _, want := range []string{
 		"slot 0: auto_assigned",
-		"slot 1: matched automatically; undo on the printer page if it is wrong",
+		"slot 1: matched automatically. Undo on the printer page if it is wrong",
 		"slot 4: pick its spool on the printer page or run /opt/ld/layerdeck ams --serial " + w.printer.Serial + " --ask",
 	} {
 		if !strings.Contains(errOut, want) {
@@ -248,7 +248,7 @@ func TestARefusalOfTheServerIsSaidWithItsFix(t *testing.T) {
 		answer string
 		want   string
 	}{
-		{http.StatusTooManyRequests, http.Header{"Retry-After": {"42"}}, "", serial + ": the server asked to wait 42 s; try again then"},
+		{http.StatusTooManyRequests, http.Header{"Retry-After": {"42"}}, "", serial + ": the server asked to wait 42 s. Try again then"},
 		{http.StatusGone, nil, "", serial + ": printer " + serial + " was archived on the website"},
 		{http.StatusBadRequest, nil, `{"error":{"message":"trays: too many\u001b[31m"}}`, serial + ": the server answered 400: trays: too many[31m"},
 	} {

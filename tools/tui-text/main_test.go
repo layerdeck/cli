@@ -135,9 +135,76 @@ func TestTestFilesAndOtherPackagesAreNotRead(t *testing.T) {
 	}
 }
 
-// The repository's own covered packages pass: the check task lint runs.
-func TestTheCoveredPackagesPass(t *testing.T) {
-	if code, out := check(t, filepath.Join("..", ".."), covered...); code != 0 {
+func TestRegexpsCharacterReferencesAndAllowedLinesPass(t *testing.T) {
+	src := "package ui\n\n" +
+		"var re = regexp.MustCompile(`^; printing (.+)`)\n" +
+		"var x = strings.NewReplacer(\"&\", \"&amp;\", \"<\", \"&#60;\")\n" +
+		"var g = \";\" //tui-text:allow G-code's comment mark\n" +
+		"var bare = \"a; b\" //tui-text:allow\n"
+	root := tree(t, map[string]string{"ui/ui.go": src})
+	code, out := check(t, root, "ui")
+	// An allow mark with no reason allows nothing.
+	if code != 1 || strings.Count(out, "\n") != 1 || !strings.HasPrefix(out, "ui/ui.go:6:12: semicolon") {
+		t.Errorf("exit %d, out\n%s", code, out)
+	}
+}
+
+// A package nobody listed is read: the list is of what is left out.
+func TestANewPackageIsCoveredByDefault(t *testing.T) {
+	root := tree(t, map[string]string{
+		"go.mod":                          "module example.com/x\n",
+		"cmd/tool/main.go":                "package main\n\nconst usage = \"tool \u2014 a; b\"\n",
+		"internal/brandnew/brandnew.go":   "package brandnew\n\nconst msg = \"done; next\"\n",
+		"internal/brandnew/deep/deep.go":  "package deep\n\nconst msg = \"a \u00b7 b\"\n",
+		"internal/onlytests/x_test.go":    "package onlytests\n\nconst s = \"a; b\"\n",
+		"internal/brandnew/testdata/a.go": "package a\n\nconst s = \"a; b\"\n",
+		"tools/dev/main.go":               "package main\n\nconst s = \"a; b\"\n",
+		".hidden/h.go":                    "package h\n\nconst s = \"a; b\"\n",
+	})
+	pkgs, err := packages(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "cmd/tool internal/brandnew internal/brandnew/deep"
+	if got := strings.Join(pkgs, " "); got != want {
+		t.Errorf("packages %q, want %q", got, want)
+	}
+	code, out := check(t, root, pkgs...)
+	if code != 1 || strings.Count(out, "\n") != 4 {
+		t.Errorf("exit %d, out\n%s", code, out)
+	}
+}
+
+// Every excluded folder exists, so a rename does not leave one read.
+func TestEachExcludedFolderExists(t *testing.T) {
+	for dir, why := range excluded {
+		if why == "" {
+			t.Errorf("%s is excluded with no reason", dir)
+		}
+		if _, err := os.Stat(filepath.Join("..", "..", filepath.FromSlash(dir))); err != nil {
+			t.Errorf("excluded %s: %v", dir, err)
+		}
+	}
+}
+
+// The repository passes, the commands' text among it: the check task lint
+// runs.
+func TestTheRepositoryPasses(t *testing.T) {
+	root := filepath.Join("..", "..")
+	pkgs, err := packages(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, must := range []string{"cmd/layerdeck", "cmd/layerdeck-bg", "internal/progress", "internal/service", "internal/update", "internal/screen"} {
+		found := false
+		for _, p := range pkgs {
+			found = found || p == must
+		}
+		if !found {
+			t.Errorf("%s is not read", must)
+		}
+	}
+	if code, out := check(t, root, pkgs...); code != 0 {
 		t.Errorf("exit %d:\n%s", code, out)
 	}
 }

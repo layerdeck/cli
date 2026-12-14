@@ -28,7 +28,7 @@ func (r *runner) pause(ctx context.Context, serial string, lease time.Duration) 
 	case errors.Is(err, control.ErrNoDaemon):
 		return func() {}
 	case err != nil:
-		r.say("%s: the running daemon did not step aside (%v); if the printer refuses the connection, try again in a minute", serial, err)
+		r.say("%s: the running daemon did not step aside (%v). If the printer refuses the connection, try again in a minute", serial, err)
 		if id == "" {
 			return func() {}
 		}

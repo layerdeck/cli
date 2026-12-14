@@ -52,7 +52,7 @@ func replace(from, to string) error {
 			return err
 		}
 		if try >= renameTries {
-			return fmt.Errorf("%w; %w", err, ErrInUse)
+			return fmt.Errorf("%w: %w", err, ErrInUse)
 		}
 		time.Sleep(wait)
 		wait *= 2
@@ -64,7 +64,7 @@ func replace(from, to string) error {
 type UnsafeDirError struct{ Dir, Reason string }
 
 func (e *UnsafeDirError) Error() string {
-	return fmt.Sprintf("the folder %s %s; Layerdeck keeps private files there, so remove it or fix it and try again", e.Dir, e.Reason)
+	return fmt.Sprintf("the folder %s %s. Layerdeck keeps private files there, so remove it or fix it and try again", e.Dir, e.Reason)
 }
 
 // makeParents creates the missing folders above dir, 0700, and never

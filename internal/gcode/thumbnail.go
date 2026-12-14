@@ -73,7 +73,7 @@ func ReadThumbnails(path string) ([]Thumbnail, error) {
 		if len(line) == 0 {
 			return true
 		}
-		if line[0] != ';' {
+		if line[0] != ';' { //tui-text:allow G-code's comment mark
 			return false // the first command: thumbnails come before it
 		}
 		if current == nil {

@@ -198,7 +198,7 @@ func Refusal(msg map[string]any) string {
 	if !truthy(why) {
 		why = result
 	}
-	return fmt.Sprintf("the printer refused %s (%s); writing from a third-party tool may need LAN-only mode with Developer Mode on",
+	return fmt.Sprintf("the printer refused %s (%s); writing from a third-party tool may need LAN-only mode with Developer Mode on", //tui-text:allow layerdeck_ams.py's words, compared byte for byte by the parity goldens
 		command, pyRepr(why))
 }
 

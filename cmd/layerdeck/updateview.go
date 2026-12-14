@@ -7,6 +7,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/layerdeck/cli/internal/out"
 	"github.com/layerdeck/cli/internal/progress"
 	"github.com/layerdeck/cli/internal/style"
 	"github.com/layerdeck/cli/internal/update"
@@ -21,7 +22,9 @@ type updateView struct {
 	steps          *progress.Steps
 	live           bool
 	stdout, stderr io.Writer
-	errStyle       style.Style
+	// out and errOut write the result lines: marked and coloured when the
+	// view is live, plain otherwise.
+	out, errOut *out.Out
 
 	// The downloads so far, for the line that settles them: bytes of the
 	// files already done, and when the first one started.
@@ -40,9 +43,10 @@ var updateProgress = func(w io.Writer, st style.Style) *progress.Steps {
 // takes it and plain is not asked for.
 func newUpdateView(stdout, stderr io.Writer, getenv func(string) string, plain bool) *updateView {
 	st := style.For(stdout, getenv)
-	v := &updateView{stdout: stdout, stderr: stderr, errStyle: style.For(stderr, getenv)}
+	v := &updateView{stdout: stdout, stderr: stderr, out: out.Plain(stdout), errOut: out.Plain(stderr)}
 	if progress.Live(st, getenv, plain) {
 		v.live, v.steps = true, updateProgress(stdout, st)
+		v.out, v.errOut = out.New(stdout, getenv, plain), out.New(stderr, getenv, plain)
 	}
 	return v
 }
@@ -86,15 +90,19 @@ func (v *updateView) say(level style.Level, liveText, plainText string) {
 	}
 }
 
-// fail ends with a failure on stderr: live, liveText after the failure
-// mark; plain, plainText as it always was.
-func (v *updateView) fail(liveText, plainText string) {
+// fail ends with a failure on stderr: live, msg after the failure mark
+// and the fix on a Try line; plain, one line as it always was: prefix,
+// plainMsg (msg when "") and the fix.
+func (v *updateView) fail(prefix, msg, plainMsg string, fix out.Fix) {
+	if plainMsg == "" {
+		plainMsg = msg
+	}
 	if !v.live {
-		fmt.Fprintln(v.stderr, plainText)
+		v.errOut.Error(prefix, plainMsg, fix)
 		return
 	}
 	v.steps.Clear()
-	fmt.Fprintf(v.stderr, "%s %s\n", v.errStyle.Check(style.Bad), liveText)
+	v.errOut.Error("", msg, fix)
 }
 
 // warn ends with a line that needs the person, on stdout: live after the

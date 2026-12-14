@@ -358,7 +358,7 @@ func TestTheAnnouncedAddressIsNeverTheConfigs(t *testing.T) {
 	useConfig(t, []config.Printer{{Serial: "SN1", AccessCode: accessCode}})
 	heard := []driver.Found{{Serial: "SN1", Address: "192.168.1.9"}}
 	_, out, _ := command(t, fake(heard, nil, nil))
-	if !strings.Contains(out, "address:        192.168.1.9 (announced; none in the config)\n") {
+	if !strings.Contains(out, "address:        192.168.1.9 (announced, none in the config)\n") {
 		t.Errorf("stdout %q", out)
 	}
 	_, out, _ = command(t, fake(heard, nil, nil), "--json")
@@ -379,7 +379,7 @@ func TestDuplicateAndEmptySerials(t *testing.T) {
 		{Name: "no serial one", IP: "192.168.1.20"}, {Name: "no serial two", IP: "192.168.1.21"},
 	})
 	code, out, errOut := command(t, fake(nil, nil, nil))
-	if code != 0 || !strings.Contains(errOut, "sn1 is listed twice in the config; showing the first") {
+	if code != 0 || !strings.Contains(errOut, "sn1 is listed twice in the config. Showing the first") {
 		t.Errorf("exit %d, stderr %q", code, errOut)
 	}
 	for _, want := range []string{"name:           first", "no serial one", "no serial two"} {

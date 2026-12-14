@@ -977,7 +977,7 @@ func TestABrokenConfigStopsEveryRunThatWouldChangeIt(t *testing.T) {
 		if PathGiven(args) {
 			want = 0
 		}
-		if code != want || !strings.Contains(stderr, "nothing was saved or sent") {
+		if code != want || !strings.Contains(stderr, "Nothing was saved or sent") {
 			t.Errorf("%q: exit %d, stderr %q", args, code, stderr)
 		}
 		if after, _ := os.ReadFile(config.Path()); !bytes.Equal(broken, after) {
@@ -1325,7 +1325,7 @@ func TestAFailedLinkNamesTheServerTheCauseAndTheFix(t *testing.T) {
 		newHookEnv(t, &config.Config{Server: srv.url})
 		code, _, stderr := runHook("--link")
 		if code != 1 || !strings.Contains(stderr, "link failed") || !strings.Contains(stderr, "HTTP 503") ||
-			!strings.Contains(stderr, srv.url) || !strings.Contains(stderr, "try again") {
+			!strings.Contains(stderr, srv.url) || !strings.Contains(stderr, "Try again") {
 			t.Errorf("exit %d, stderr %q", code, stderr)
 		}
 	})
@@ -1351,10 +1351,10 @@ func TestARequestReasonNamesTheServerTheCauseAndTheFix(t *testing.T) {
 	const server = "https://api.example"
 	cases := map[string][]string{
 		"HTTP 401 ": {hint.RejectedToken()},
-		"HTTP 429 ": {"https://api.example", "429", "try again"},
+		"HTTP 429 ": {"https://api.example", "429", "Try again"},
 		"HTTP 410 ": {"https://api.example", "410", hint.Command("link", "--server", "URL")},
-		"HTTP 500 ": {"https://api.example", "500", "try again"},
-		"HTTP 418 ": {"https://api.example", "418", "check"},
+		"HTTP 500 ": {"https://api.example", "500", "Try again"},
+		"HTTP 418 ": {"https://api.example", "418", "Check"},
 	}
 	for name, wants := range cases {
 		status, _ := strconv.Atoi(strings.Fields(name)[1])
@@ -1371,7 +1371,7 @@ func TestARequestReasonNamesTheServerTheCauseAndTheFix(t *testing.T) {
 			t.Errorf("%v gave %q", err, got)
 		}
 	}
-	if got := requestReason(context.DeadlineExceeded, server); !strings.Contains(got, "https://api.example") || !strings.Contains(got, "try again") {
+	if got := requestReason(context.DeadlineExceeded, server); !strings.Contains(got, "https://api.example") || !strings.Contains(got, "Try again") {
 		t.Errorf("deadline gave %q", got)
 	}
 }

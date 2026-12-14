@@ -206,7 +206,7 @@ func (s *Supervisor) keep(ctx context.Context, e *entry) {
 			backoff = s.first // it ran a while: this is a new failure, not the same one
 		}
 		s.failed(e)
-		s.set(e, StateFailed, fmt.Sprintf("%v; starting it again in %s", err, backoff))
+		s.set(e, StateFailed, fmt.Sprintf("%v. Starting it again in %s", err, backoff))
 		logx.Warnf("%s failed (%v); starting it again in %s", e.worker.Name(), err, backoff)
 		t := time.NewTimer(backoff)
 		select {

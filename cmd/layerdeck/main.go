@@ -18,21 +18,23 @@ import (
 	"github.com/layerdeck/cli/internal/hint"
 	"github.com/layerdeck/cli/internal/logx"
 	"github.com/layerdeck/cli/internal/netx"
+	"github.com/layerdeck/cli/internal/out"
 	"github.com/layerdeck/cli/internal/outbox"
 	"github.com/layerdeck/cli/internal/printer/bambu"
 	"github.com/layerdeck/cli/internal/printers"
 	"github.com/layerdeck/cli/internal/printhook"
+	"github.com/layerdeck/cli/internal/style"
 	"github.com/layerdeck/cli/internal/version"
 )
 
-const usage = `layerdeck — Layerdeck's client in one file.
+const usage = `layerdeck: Layerdeck's client in one file.
 
-    layerdeck                             # in a terminal: the status and settings screen; else the overview
+    layerdeck                             # in a terminal: the status and settings screen, else the overview
     layerdeck PATH.gcode                  # the slicer hook (print is the default)
     layerdeck print PATH.gcode --dry-run  # print the payload, post nothing
     layerdeck print PATH.gcode --flush    # how much goes to purging, and how to cut it
     layerdeck print PATH.gcode --preview OUT.png   # write the plate preview, post nothing
-    layerdeck init [--non-interactive]    # set this computer up, step by step; see init --help
+    layerdeck init [--non-interactive]    # set this computer up, step by step, see init --help
     layerdeck link                        # link this computer to your account
     layerdeck unlink                      # revoke its token and clear what it saved
     layerdeck uninstall [--dry-run] [--yes]   # remove the client, its service, config and state
@@ -43,11 +45,11 @@ const usage = `layerdeck — Layerdeck's client in one file.
     layerdeck listen                      # the Test button and saved items, when no daemon runs
     layerdeck outbox [flush | clear --rejected | clear --other-servers]   # what waits to be sent
     layerdeck printers [--seconds N] [--json]   # printers here: LAN-only or cloud, bound or not
-    layerdeck ams [--serial SN] [--dry-run]     # sync a printer's AMS trays once; see ams --help
+    layerdeck ams [--serial SN] [--dry-run]     # sync a printer's AMS trays once, see ams --help
     layerdeck update [--channel C] [--check] [--to VERSION]   # install the newest signed release
     layerdeck verify                      # check this binary against its signed manifest
     layerdeck logs [-n N] [-f]            # the daemon's recent log lines
-    layerdeck config get [KEY] | set KEY VALUE   # one setting; see config --help
+    layerdeck config get [KEY] | set KEY VALUE   # one setting, see config --help
     layerdeck version [-v] [--short] [--offline] [--json]   # also --version, and whether a newer release is out
 
 Every command takes --config FILE (default: config.v2.json in the config folder).
@@ -85,7 +87,7 @@ func slicerCall(args []string) bool {
 func run(args []string, stdout, stderr io.Writer) int {
 	rest, cfgPath, err := takeConfig(args)
 	if err != nil {
-		fmt.Fprintf(stderr, "layerdeck: %v\n", err)
+		lines(stderr).Error("layerdeck: ", err.Error(), out.Fix{})
 		// rest has the valid --config pairs taken out, so the command is
 		// worked out as on the success path: "--config a outbox --config"
 		// is outbox's usage error, not a slicer call with the path "outbox".
@@ -122,7 +124,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case command == "version" || command == "--version":
 		return runVersion(context.Background(), args[1:], stdout, stderr)
 	case later[command]:
-		fmt.Fprintf(stderr, "layerdeck %s is not in this pre-release yet\n", command)
+		lines(stderr).Fail(fmt.Sprintf("layerdeck %s is not in this pre-release yet", command))
 		return 2
 	case command == "link":
 		return printhook.Main(append([]string{"--link"}, args[1:]...), stdout, stderr)
@@ -219,16 +221,16 @@ func runOutbox(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		listing := len(args) == 0 || args[0] == "list" || args[0] == "-h" || args[0] == "--help"
 		if !listing {
-			fmt.Fprintf(stderr, "layerdeck outbox: %v; nothing was sent or deleted; fix the config, then run: %s\n",
-				err, hint.Command(append([]string{"outbox"}, args...)...))
+			lines(stderr).Error("layerdeck outbox: ", err.Error()+". Nothing was sent or deleted",
+				out.Try("Fix the config, then run", hint.Command(append([]string{"outbox"}, args...)...)))
 			return 1
 		}
-		fmt.Fprintf(stderr, "layerdeck outbox: %v; listing only\n", err)
+		lines(stderr).Line(style.Warn, err.Error()+". Listing only", "layerdeck outbox: "+err.Error()+". Listing only")
 		server = ""
 	}
 	token, err := cfg.TokenValue()
 	if err != nil {
-		fmt.Fprintln(stderr, err)
+		lines(stderr).Warn(err.Error())
 	}
 	client := api.NewClient("layerdeck/"+version.Version, netx.Dial())
 	store := printhook.OpenStore(client)

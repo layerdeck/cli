@@ -193,7 +193,7 @@ func ReadToolpath(path string) (*Toolpath, error) {
 				return true
 			}
 			code := line
-			if cut := bytes.IndexByte(line, ';'); cut >= 0 {
+			if cut := bytes.IndexByte(line, ';'); cut >= 0 { //tui-text:allow G-code's comment mark
 				code = line[:cut]
 			}
 			parts := bytes.FieldsFunc(code, pyfmt.IsASCIISpace)
@@ -282,7 +282,7 @@ func ReadToolpath(path string) (*Toolpath, error) {
 				}
 			}
 			x, y, z = nx, ny, nz
-		case ';':
+		case ';': //tui-text:allow G-code's comment mark
 			if m := featureRE.FindSubmatch(line); m != nil {
 				cls = featureClass(m[1])
 			} else if layerMarkRE.Match(line) {

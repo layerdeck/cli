@@ -13,6 +13,7 @@ import (
 
 	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/hint"
+	"github.com/layerdeck/cli/internal/style"
 )
 
 // LaunchdLabel is the one launchd agent. Python's agents are
@@ -131,7 +132,7 @@ func (m *launchdManager) Install(ctx context.Context, o InstallOptions) error {
 		return err
 	}
 	if !m.env.Run.Has("launchctl") {
-		return errors.New("no background service here: launchctl is not on this computer; run the daemon by hand instead, and keep it running: " + hint.Command("run"))
+		return errors.New("no background service here: launchctl is not on this computer. Run the daemon by hand instead, and keep it running: " + hint.Command("run"))
 	}
 	found := m.find()
 	if found.path != "" && found.managed() {
@@ -140,20 +141,20 @@ func (m *launchdManager) Install(ctx context.Context, o InstallOptions) error {
 	path := m.path()
 	if sys := m.systemPath(); exists(sys) {
 		// found is Layerdeck's own agent, with the same label.
-		return fmt.Errorf("%s is configured outside Layerdeck (%s) at %s, and Layerdeck's own agent %s has the same label; remove that agent with: %s, then run: %s",
+		return fmt.Errorf("%s is configured outside Layerdeck (%s) at %s, and Layerdeck's own agent %s has the same label. Remove that agent with: %s, then run: %s",
 			LaunchdLabel, launchdSystemWho, sys, path, hint.Command("service", "uninstall"), hint.Command("service", "install"))
 	}
 	if err := os.MkdirAll(filepath.Dir(LaunchdLog(m.env)), 0o755); err != nil {
-		return fmt.Errorf("could not make the log folder %s (%w); make it a folder this user can write, then run: %s",
+		return fmt.Errorf("could not make the log folder %s (%w). Make it a folder this user can write, then run: %s",
 			filepath.Dir(LaunchdLog(m.env)), err, hint.Command("service", "install"))
 	}
 	if err := writeFile(path, LaunchdPlist(m.env)); err != nil {
-		return fmt.Errorf("could not write the agent %s (%w); make %s a folder this user can write, then run: %s",
+		return fmt.Errorf("could not write the agent %s (%w). Make %s a folder this user can write, then run: %s",
 			path, err, filepath.Dir(path), hint.Command("service", "install"))
 	}
-	fmt.Fprintf(m.env.Stdout, "wrote %s\n", path)
+	m.env.say(style.Good, fmt.Sprintf("wrote %s", path))
 	if o.NoStart {
-		fmt.Fprintf(m.env.Stdout, "%s starts at your next login\n", LaunchdLabel)
+		m.env.say(style.Info, fmt.Sprintf("%s starts at your next login", LaunchdLabel))
 		return nil
 	}
 	// A loaded agent keeps its old definition until it is booted out; one
@@ -162,7 +163,7 @@ func (m *launchdManager) Install(ctx context.Context, o InstallOptions) error {
 	if err := m.bootstrap(ctx, path); err != nil {
 		return err
 	}
-	fmt.Fprintf(m.env.Stdout, "started %s\n", LaunchdLabel)
+	m.env.say(style.Good, fmt.Sprintf("started %s", LaunchdLabel))
 	return nil
 }
 
@@ -182,8 +183,8 @@ func (m *launchdManager) bootstrap(ctx context.Context, path string) error {
 }
 
 func (m *launchdManager) installManaged(ctx context.Context, a agent, o InstallOptions) error {
-	fmt.Fprintf(m.env.Stderr, "%s is managed outside Layerdeck (%s): %s%s. Layerdeck will not replace it. To run this layerdeck, give it these ProgramArguments where it is configured: %s; and the environment variable LAYERDECK_SERVICE=1\n",
-		filepath.Base(a.path), a.who(), a.path, linkTarget(a.path), hint.JoinPOSIX(m.env.Argv()))
+	m.env.warn(fmt.Sprintf("%s is managed outside Layerdeck (%s): %s%s. Layerdeck will not replace it. To run this layerdeck, give it these ProgramArguments where it is configured: %s, and the environment variable LAYERDECK_SERVICE=1",
+		filepath.Base(a.path), a.who(), a.path, linkTarget(a.path), hint.JoinPOSIX(m.env.Argv())))
 	if o.NoStart {
 		return nil
 	}
@@ -194,7 +195,7 @@ func (m *launchdManager) installManaged(ctx context.Context, a agent, o InstallO
 	if _, err := m.launchctl(ctx, "kickstart", "-k", m.target(p.Label)); err != nil {
 		return failed("restart "+p.Label, err, m.logFix())
 	}
-	fmt.Fprintf(m.env.Stdout, "restarted %s, which runs %s\n", p.Label, m.env.Program)
+	m.env.say(style.Good, fmt.Sprintf("restarted %s, which runs %s", p.Label, m.env.Program))
 	return nil
 }
 
@@ -205,7 +206,7 @@ func (m *launchdManager) Uninstall(ctx context.Context) error {
 	found := m.find()
 	switch {
 	case found.path == "":
-		fmt.Fprintf(m.env.Stdout, "%s is not installed; nothing to remove\n", LaunchdLabel)
+		m.env.say(style.Info, fmt.Sprintf("%s is not installed. Nothing to remove", LaunchdLabel))
 		return nil
 	case found.managed():
 		return refuseDelete(filepath.Base(found.path), found.who(), found.path)
@@ -219,11 +220,11 @@ func (m *launchdManager) Uninstall(ctx context.Context) error {
 		_, _ = m.launchctl(ctx, "bootout", m.target(LaunchdLabel))
 	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("stopped %s, but could not delete %s (%w); delete it by hand", LaunchdLabel, path, err)
+		return fmt.Errorf("stopped %s, but could not delete %s (%w). Delete it by hand", LaunchdLabel, path, err)
 	}
-	fmt.Fprintf(m.env.Stdout, "removed %s\n", path)
+	m.env.say(style.Good, fmt.Sprintf("removed %s", path))
 	if exists(sys) {
-		fmt.Fprintf(m.env.Stdout, "%s is still configured outside Layerdeck (%s) at %s; remove it there\n", LaunchdLabel, launchdSystemWho, sys)
+		m.env.say(style.Warn, fmt.Sprintf("%s is still configured outside Layerdeck (%s) at %s. Remove it there", LaunchdLabel, launchdSystemWho, sys))
 	}
 	return nil
 }
@@ -273,7 +274,7 @@ func (m *launchdManager) Restart(ctx context.Context) error {
 			return err
 		}
 	}
-	fmt.Fprintf(m.env.Stdout, "restarted %s\n", label)
+	m.env.say(style.Good, fmt.Sprintf("restarted %s", label))
 	return nil
 }
 

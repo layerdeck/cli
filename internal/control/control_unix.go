@@ -41,10 +41,10 @@ type owner struct{ uid int }
 func (s *Server) checkPeer(conn net.Conn) error {
 	uid, err := peerUID(conn)
 	if err != nil {
-		return fmt.Errorf("refused a control connection from an unknown user (%w); only this user (%d) may connect", err, s.owner.uid)
+		return fmt.Errorf("refused a control connection from an unknown user (%w). Only this user (%d) may connect", err, s.owner.uid)
 	}
 	if uid != s.owner.uid {
-		return fmt.Errorf("refused a control connection from user %d; only this user (%d) may connect", uid, s.owner.uid)
+		return fmt.Errorf("refused a control connection from user %d. Only this user (%d) may connect", uid, s.owner.uid)
 	}
 	return nil
 }
@@ -58,7 +58,7 @@ var removeFile = os.Remove
 // ErrAlreadyRunning.
 func Listen(path, runID string, h Handler) (*Server, error) {
 	if len(path) > 100 {
-		return nil, withFix("the control socket path %s is longer than a Unix socket allows; set XDG_RUNTIME_DIR to a short folder", path)
+		return nil, withFix("the control socket path %s is longer than a Unix socket allows. Set XDG_RUNTIME_DIR to a short folder", path)
 	}
 	if err := fsx.PrivateDir(filepath.Dir(path)); err != nil {
 		return nil, err
@@ -66,9 +66,9 @@ func Listen(path, runID string, h Handler) (*Server, error) {
 	switch fi, err := os.Lstat(path); {
 	case errors.Is(err, os.ErrNotExist):
 	case err != nil:
-		return nil, withFix("cannot look at the control socket path %s: %w; fix its folder's permissions and try again", path, err)
+		return nil, withFix("cannot look at the control socket path %s: %w. Fix its folder's permissions and try again", path, err)
 	case fi.Mode()&os.ModeSocket == 0:
-		return nil, withFix("%s exists and is not a socket, so Layerdeck will not remove it; move it away and try again", path)
+		return nil, withFix("%s exists and is not a socket, so Layerdeck will not remove it. Move it away and try again", path)
 	default:
 		probe, cancel := context.WithTimeout(context.Background(), PokeTimeout)
 		conn, err := netx.Dial()(probe, "unix", path)
@@ -80,10 +80,10 @@ func Listen(path, runID string, h Handler) (*Server, error) {
 		// Only a refused connection proves nobody listens. A timeout, a
 		// permission error or any other failure may be a live daemon.
 		if !errors.Is(err, syscall.ECONNREFUSED) {
-			return nil, withFix("the control socket %s did not answer (%w) and may belong to a running daemon, so Layerdeck left it; stop that daemon or remove the file by hand", path, err)
+			return nil, withFix("the control socket %s did not answer (%w) and may belong to a running daemon, so Layerdeck left it. Stop that daemon or remove the file by hand", path, err)
 		}
 		if err := removeFile(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, withFix("cannot remove the stale control socket %s: %w; remove it by hand or fix the folder's permissions", path, err)
+			return nil, withFix("cannot remove the stale control socket %s: %w. Remove it by hand or fix the folder's permissions", path, err)
 		}
 	}
 	ln, err := net.Listen("unix", path)

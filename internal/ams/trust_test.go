@@ -57,7 +57,7 @@ func TestANewCertificateIsRefusedWithoutAPerson(t *testing.T) {
 	w.unpinned("")
 	fp := pinOf(w.printer)
 	code, out, errOut := w.run("", "--trust-new-cert", strings.Repeat("0", 64))
-	want := "not trusting the certificate of printer " + w.printer.Serial + " (sha256 " + fp + "); run this in a terminal " +
+	want := "not trusting the certificate of printer " + w.printer.Serial + " (sha256 " + fp + "). Run this in a terminal " +
 		"to approve it, or trust it with: /opt/ld/layerdeck ams --serial " + w.printer.Serial + " --trust-new-cert " + fp
 	if code != 1 || !strings.Contains(errOut, want) {
 		t.Errorf("exit %d, stderr %q", code, errOut)
@@ -76,8 +76,8 @@ func TestAPersonDecidesAtTheTerminal(t *testing.T) {
 		w.tty, w.stdin = true, answer
 		code, _, errOut := w.run("")
 		fp := pinOf(w.printer)
-		if !strings.Contains(errOut, "presents a certificate with sha256\n  "+fp+"\nOnly accept it on a network you trust; "+
-			"nothing has been sent yet.\nTrust this printer? [y/N] ") {
+		if !strings.Contains(errOut, "presents a certificate with sha256\n  "+fp+"\nOnly accept it on a network you trust. "+
+			"Nothing has been sent yet.\nTrust this printer? [y/N] ") {
 			t.Errorf("%q: the prompt is not in %q", answer, errOut)
 		}
 		if (code == 0) != trusted || (w.config().Printers[0].CertSHA256 == fp) != trusted {
@@ -95,7 +95,7 @@ func TestAChangedCertificateNeedsRepin(t *testing.T) {
 	fp := pinOf(w.printer)
 	code, _, errOut := w.run("", "--trust-new-cert", fp)
 	want := "printer " + w.printer.Serial + " at 127.0.0.1 presented a different TLS certificate than before (sha256 " + fp +
-		"); not sending the access code. If you replaced or reset the printer, run: /opt/ld/layerdeck ams --serial " +
+		"). Not sending the access code. If you replaced or reset the printer, run: /opt/ld/layerdeck ams --serial " +
 		w.printer.Serial + " --repin"
 	if code != 1 || !strings.Contains(errOut, want) || w.config().Printers[0].CertSHA256 != old {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
@@ -128,7 +128,7 @@ func TestACAFileDecidesWithoutAPin(t *testing.T) {
 	empty := filepath.Join(t.TempDir(), "empty.pem")
 	_ = os.WriteFile(empty, []byte("nothing"), 0o600)
 	code, _, errOut := w.run("", "--ca-file", empty)
-	if code != 1 || !strings.Contains(errOut, "holds no PEM certificate") || !strings.Contains(errOut, "check that "+empty+" holds the CA certificate") {
+	if code != 1 || !strings.Contains(errOut, "holds no PEM certificate") || !strings.Contains(errOut, "Check that "+empty+" holds the CA certificate") {
 		t.Errorf("exit %d, stderr %q", code, errOut)
 	}
 }

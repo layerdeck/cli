@@ -17,8 +17,10 @@ import (
 	"github.com/layerdeck/cli/internal/hint"
 	"github.com/layerdeck/cli/internal/launch"
 	"github.com/layerdeck/cli/internal/netx"
+	"github.com/layerdeck/cli/internal/out"
 	"github.com/layerdeck/cli/internal/problem"
 	"github.com/layerdeck/cli/internal/service"
+	"github.com/layerdeck/cli/internal/style"
 	"github.com/layerdeck/cli/internal/version"
 )
 
@@ -42,7 +44,7 @@ install     write the unit and start it, replacing the one installed before.
               (loginctl enable-linger), without asking
   --no-start  start it at the next login only
 uninstall   stop it and remove its unit.
-restart     restart it, after an update or a change to its unit; start it
+restart     restart it, after an update or a change to its unit. Start it
             when it is stopped or has failed.
 `
 
@@ -64,7 +66,7 @@ func serviceEnv(stdout, stderr io.Writer) service.Env {
 	env := service.Env{
 		Run: serviceRunner, Home: home, Program: hint.Program(), Config: problem.ConfigFile(),
 		Getenv: os.Getenv, UID: serviceUID(), User: loginName(), Version: version.Version,
-		Stdout: stdout, Stderr: stderr, Root: serviceRoot, DaemonRuns: daemonRuns,
+		Stdout: stdout, Stderr: stderr, Out: lines(stdout), Err: lines(stderr), Root: serviceRoot, DaemonRuns: daemonRuns,
 	}
 	if launch.IsTerminal(os.Stdin) {
 		env.Ask = askYesNo(bufio.NewReader(os.Stdin), stdout)
@@ -151,37 +153,39 @@ func runService(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		case action == "install" && a == "--no-start":
 			opts.NoStart = true
 		default:
-			fmt.Fprintf(stderr, "layerdeck service %s: unknown argument %q\n%s", action, a, serviceUsage)
+			usageError(stderr, "layerdeck service "+action+": ", fmt.Sprintf("unknown argument %q", a), serviceUsage)
 			return 2
 		}
 	}
 	if action != "install" && action != "uninstall" && action != "restart" {
-		fmt.Fprintf(stderr, "layerdeck service: unknown action %q\n%s", action, serviceUsage)
+		usageError(stderr, "layerdeck service: ", fmt.Sprintf("unknown action %q", action), serviceUsage)
 		return 2
 	}
+	o, e := lines(stdout), lines(stderr)
 	m := serviceManager(stdout, stderr)
 	if m == nil {
-		fmt.Fprintf(stderr, "layerdeck service: no background service on %s; run the daemon under your own supervisor with: %s\n",
-			serviceGOOS, hint.Command("run"))
+		e.Error("layerdeck service: ", "no background service on "+serviceGOOS,
+			out.Try("Run the daemon under your own supervisor with", hint.Command("run")))
 		return 2
 	}
 	var err error
 	switch action {
 	case "install":
-		warnBeforeInstall(stderr)
+		warnBeforeInstall(e)
 		if err = m.Install(ctx, opts); err == nil && !opts.NoStart {
-			fmt.Fprintf(stdout, "see what it does with: %s\n", hint.Command("status"))
+			o.Hint("see what it does with: " + hint.Command("status"))
 		}
 	case "uninstall":
 		err = m.Uninstall(ctx)
 	case "restart":
 		err = m.Restart(ctx)
 		if errors.Is(err, service.ErrNotInstalled) {
-			err = fmt.Errorf("%w; install it with: %s", err, hint.Command("service", "install"))
+			e.Error("layerdeck service restart: ", err.Error(), out.Try("Install it with", hint.Command("service", "install")))
+			return 1
 		}
 	}
 	if err != nil {
-		fmt.Fprintf(stderr, "layerdeck service %s: %v\n", action, err)
+		e.Error("layerdeck service "+action+": ", err.Error(), out.Fix{})
 		return 1
 	}
 	return 0
@@ -191,9 +195,13 @@ func runService(ctx context.Context, args []string, stdout, stderr io.Writer) in
 // yet: a config it cannot use, or no link. Neither stops the install:
 // the daemon reads the config again within seconds, so a link made later
 // needs no restart.
-func warnBeforeInstall(stderr io.Writer) {
+func warnBeforeInstall(e *out.Out) {
 	cfg, err := config.LoadReadOnly()
 	for _, p := range problem.ForConfig(cfg, err) {
-		fmt.Fprintf(stderr, "warning: %s; fix: %s. The service is installed anyway and picks up the change by itself.\n", p.Summary, p.Fix)
+		e.Line(style.Warn, p.Summary+". The service is installed anyway and picks up the change by itself.",
+			fmt.Sprintf("warning: %s. Fix: %s. The service is installed anyway and picks up the change by itself.", p.Summary, p.Fix))
+		if e.IsStyled() {
+			e.Try(out.Fix{Text: style.Capital(p.Fix)})
+		}
 	}
 }

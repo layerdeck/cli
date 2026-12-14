@@ -12,6 +12,7 @@ import (
 	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/logx"
 	"github.com/layerdeck/cli/internal/netx"
+	"github.com/layerdeck/cli/internal/out"
 	"github.com/layerdeck/cli/internal/printhook"
 	"github.com/layerdeck/cli/internal/style"
 	"github.com/layerdeck/cli/internal/update"
@@ -80,12 +81,12 @@ func runVersion(ctx context.Context, args []string, stdout, stderr io.Writer) in
 			fmt.Fprint(stdout, versionUsage)
 			return 0
 		default:
-			fmt.Fprintf(stderr, "layerdeck version: unknown argument %q\n%s", a, versionUsage)
+			usageError(stderr, "layerdeck version: ", fmt.Sprintf("unknown argument %q", a), versionUsage)
 			return 2
 		}
 	}
 	if f.asJSON && f.short {
-		fmt.Fprintf(stderr, "layerdeck version: --json and --short do not go together\n%s", versionUsage)
+		usageError(stderr, "layerdeck version: ", "--json and --short do not go together", versionUsage)
 		return 2
 	}
 	commit, date := version.Build()
@@ -105,10 +106,7 @@ func runVersion(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	if f.asJSON {
 		return printVersionJSON(stdout, stderr, r, st, commit, date)
 	}
-	fmt.Fprintf(stdout, "layerdeck %s\n", line)
-	for _, l := range r.ChannelLines() {
-		fmt.Fprintln(stdout, l)
-	}
+	updatesReport(lines(stdout), line, r, false)
 	return 0
 }
 
@@ -133,20 +131,20 @@ func versionReport(ctx context.Context, offline bool) (update.Report, control.Up
 }
 
 func printVersionJSON(stdout, stderr io.Writer, r update.Report, st control.UpdateStatus, commit, date string) int {
-	out := versionJSON{Version: version.Version, Commit: commit, Date: date, Channel: st.Channel, Site: st.Site,
+	doc := versionJSON{Version: version.Version, Commit: commit, Date: date, Channel: st.Channel, Site: st.Site,
 		Channels: []versionChannel{}}
 	looks := update.Looks{Site: st.Site, Channels: st.Channels}
 	for _, l := range r.Lines {
 		c, _ := looks.Of(l.Channel)
-		out.Channels = append(out.Channels, versionChannel{ChannelRelease: c, Text: l.Text})
+		doc.Channels = append(doc.Channels, versionChannel{ChannelRelease: c, Text: l.Text})
 		if l.Channel == st.Channel && c.Latest != "" && update.Compare(c.Latest, version.Version) > 0 {
-			out.UpdateAvailable = true
+			doc.UpdateAvailable = true
 		}
 	}
 	enc := json.NewEncoder(stdout)
 	enc.SetIndent("", "  ")
-	if err := enc.Encode(out); err != nil {
-		fmt.Fprintf(stderr, "layerdeck version: %v\n", err)
+	if err := enc.Encode(doc); err != nil {
+		lines(stderr).Error("layerdeck version: ", err.Error(), out.Fix{})
 		return 1
 	}
 	return 0

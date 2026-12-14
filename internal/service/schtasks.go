@@ -13,6 +13,7 @@ import (
 
 	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/hint"
+	"github.com/layerdeck/cli/internal/style"
 )
 
 // TaskName is the one scheduled task. Python's tasks are named
@@ -121,10 +122,10 @@ func (m *taskManager) schtasks(ctx context.Context, args ...string) (string, err
 func (m *taskManager) ready() error {
 	install := hint.Command("service", "install")
 	if !m.env.Run.Has("schtasks") {
-		return errors.New("no background service here: schtasks is not on this computer; run the daemon by hand instead, and keep it running: " + hint.Command("run"))
+		return errors.New("no background service here: schtasks is not on this computer. Run the daemon by hand instead, and keep it running: " + hint.Command("run"))
 	}
 	if !strings.EqualFold(filepath.Base(m.env.Program), "layerdeck.exe") {
-		return fmt.Errorf("this program is %s, but %s starts layerdeck.exe from its own folder; rename it to layerdeck.exe, then run: %s",
+		return fmt.Errorf("this program is %s, but %s starts layerdeck.exe from its own folder. Rename it to layerdeck.exe, then run: %s",
 			m.env.Program, Launcher, install)
 	}
 	if st, err := os.Stat(m.launcher()); err != nil || st.IsDir() {
@@ -132,7 +133,7 @@ func (m *taskManager) ready() error {
 		if m.env.Version != "" && m.env.Version != "dev" {
 			from = "https://github.com/layerdeck/cli/releases/tag/v" + m.env.Version
 		}
-		return fmt.Errorf("%s is not next to this program (%s): the task starts the daemon through it, so no window opens at each sign-in; download %s from %s, save it as %s, then run: %s",
+		return fmt.Errorf("%s is not next to this program (%s): the task starts the daemon through it, so no window opens at each sign-in. Download %s from %s, save it as %s, then run: %s",
 			Launcher, m.launcher(), LauncherAsset, from, m.launcher(), install)
 	}
 	return nil
@@ -144,10 +145,10 @@ func (m *taskManager) Install(ctx context.Context, o InstallOptions) error {
 	}
 	path := TaskXMLPath(m.env)
 	if err := writeFile(path, UTF16(TaskXML(m.env))); err != nil {
-		return fmt.Errorf("could not write the task's XML %s (%w); make %s a folder this user can write, then run: %s",
+		return fmt.Errorf("could not write the task's XML %s (%w). Make %s a folder this user can write, then run: %s",
 			path, err, filepath.Dir(path), hint.Command("service", "install"))
 	}
-	fmt.Fprintf(m.env.Stdout, "wrote %s\n", path)
+	m.env.say(style.Good, fmt.Sprintf("wrote %s", path))
 	if !o.NoStart {
 		// A task that runs keeps its old program: with IgnoreNew, /Run
 		// would do nothing. One that does not run, or does not exist,
@@ -158,14 +159,14 @@ func (m *taskManager) Install(ctx context.Context, o InstallOptions) error {
 		return failed("register the task "+TaskName, err, "check that this user may make scheduled tasks, then run: "+hint.Command("service", "install"))
 	}
 	if o.NoStart {
-		fmt.Fprintf(m.env.Stdout, "registered the task %s; it starts at your next sign-in, and a daemon it runs now keeps running until then; to start the new one now, run: %s\n",
-			TaskName, hint.Command("service", "restart"))
+		m.env.say(style.Info, fmt.Sprintf("registered the task %s. It starts at your next sign-in, and a daemon it runs now keeps running until then. To start the new one now, run: %s",
+			TaskName, hint.Command("service", "restart")))
 		return nil
 	}
 	if _, err := m.schtasks(ctx, "/Run", "/TN", TaskName); err != nil {
 		return failed("start the task "+TaskName, err, m.logFix())
 	}
-	fmt.Fprintf(m.env.Stdout, "started the task %s\n", TaskName)
+	m.env.say(style.Good, fmt.Sprintf("started the task %s", TaskName))
 	return nil
 }
 
@@ -179,7 +180,7 @@ func (m *taskManager) Uninstall(ctx context.Context) error {
 	path := TaskXMLPath(m.env)
 	if !m.env.Run.Has("schtasks") || !m.installed(ctx) {
 		_ = os.Remove(path)
-		fmt.Fprintf(m.env.Stdout, "the task %s is not installed; nothing to remove\n", TaskName)
+		m.env.say(style.Info, fmt.Sprintf("the task %s is not installed. Nothing to remove", TaskName))
 		return nil
 	}
 	// Ending the launcher ends the daemon too (its job object).
@@ -188,9 +189,9 @@ func (m *taskManager) Uninstall(ctx context.Context) error {
 		return failed("delete the task "+TaskName, err, "delete it in Task Scheduler by hand")
 	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		fmt.Fprintf(m.env.Stderr, "could not delete %s (%v); it is no longer used, so delete it by hand\n", path, err)
+		m.env.warn(fmt.Sprintf("could not delete %s (%v). It is no longer used, so delete it by hand", path, err))
 	}
-	fmt.Fprintf(m.env.Stdout, "removed the task %s\n", TaskName)
+	m.env.say(style.Good, fmt.Sprintf("removed the task %s", TaskName))
 	return nil
 }
 
@@ -202,7 +203,7 @@ func (m *taskManager) Restart(ctx context.Context) error {
 	if _, err := m.schtasks(ctx, "/Run", "/TN", TaskName); err != nil {
 		return failed("start the task "+TaskName, err, m.logFix())
 	}
-	fmt.Fprintf(m.env.Stdout, "restarted the task %s\n", TaskName)
+	m.env.say(style.Good, fmt.Sprintf("restarted the task %s", TaskName))
 	return nil
 }
 

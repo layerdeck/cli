@@ -343,7 +343,7 @@ func TestAStaleSocketThatCannotBeRemovedSaysWhy(t *testing.T) {
 	removeFile = func(string) error { return &os.PathError{Op: "remove", Path: path, Err: cause} }
 	defer func() { removeFile = old }()
 	_, err := Listen(path, "second", &counter{})
-	if err == nil || !strings.Contains(err.Error(), path) || !errors.Is(err, cause) || !strings.Contains(err.Error(), "remove it by hand") {
+	if err == nil || !strings.Contains(err.Error(), path) || !errors.Is(err, cause) || !strings.Contains(err.Error(), "Remove it by hand") {
 		t.Errorf("Listen = %v", err)
 	}
 }

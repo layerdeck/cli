@@ -20,6 +20,7 @@ import (
 	"github.com/layerdeck/cli/internal/logx"
 	"github.com/layerdeck/cli/internal/me"
 	"github.com/layerdeck/cli/internal/netx"
+	"github.com/layerdeck/cli/internal/out"
 	"github.com/layerdeck/cli/internal/outbox"
 	"github.com/layerdeck/cli/internal/printhook"
 	"github.com/layerdeck/cli/internal/screen"
@@ -57,7 +58,7 @@ func runScreen(stdout, stderr io.Writer) int {
 	}
 	d := screenDeps(opts, store)
 	if err := showScreen(d, style.For(stdout, os.Getenv).HasColor()); err != nil {
-		fmt.Fprintf(stderr, "layerdeck: the status screen stopped (%v); see the same report with: %s\n", err, hint.Command("status"))
+		lines(stderr).Error("layerdeck: ", fmt.Sprintf("the status screen stopped (%v)", err), out.Try("See the same report with", hint.Command("status")))
 		return 1
 	}
 	return 0

@@ -9,6 +9,7 @@ import (
 	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/daemon"
 	"github.com/layerdeck/cli/internal/listen"
+	"github.com/layerdeck/cli/internal/out"
 	"github.com/layerdeck/cli/internal/style"
 	"github.com/layerdeck/cli/internal/update"
 	"github.com/layerdeck/cli/internal/watcher"
@@ -137,7 +138,7 @@ func Pretty(st control.Status, now time.Time, s style.Style) string {
 		for _, p := range st.Problems {
 			b.WriteString("  " + s.Red("•") + " " + p.Summary + "\n")
 			if p.Fix != "" {
-				b.WriteString("    " + s.Cyan("fix") + " " + p.Fix + "\n")
+				b.WriteString("    " + s.Cyan("fix") + " " + out.Highlight(s, p.Fix) + "\n")
 			}
 		}
 	}

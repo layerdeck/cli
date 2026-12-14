@@ -82,7 +82,7 @@ func TestServiceUninstallAndRestart(t *testing.T) {
 	fakeServices(t, "darwin")
 	var out, errOut bytes.Buffer
 	if code := run([]string{"service", "restart"}, &out, &errOut); code != 1 ||
-		!strings.Contains(errOut.String(), "no Layerdeck service is installed; install it with: "+hint.Command("service", "install")) {
+		!strings.Contains(errOut.String(), "no Layerdeck service is installed. Install it with: "+hint.Command("service", "install")) {
 		t.Errorf("restart with none: exit %d, stderr %q", code, errOut.String())
 	}
 	for _, args := range [][]string{{"service", "install"}, {"service", "restart"}, {"service", "uninstall"}} {

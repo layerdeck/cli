@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/layerdeck/cli/internal/hint"
+	"github.com/layerdeck/cli/internal/style"
 )
 
 func (e Env) getenv(name string) string {
@@ -32,7 +33,7 @@ func (e Env) refuseRoot(action string) error {
 	if e.UID != 0 {
 		return nil
 	}
-	return fmt.Errorf("this runs as root, but the Layerdeck service is a per-user one: it runs as your own user, from your home; run it as that user, without sudo: %s",
+	return fmt.Errorf("this runs as root, but the Layerdeck service is a per-user one: it runs as your own user, from your home. Run it as that user, without sudo: %s",
 		hint.Command("service", action))
 }
 
@@ -57,19 +58,19 @@ func linkTarget(path string) string {
 
 // notRunning is the message for a managed unit that runs another program.
 func notRunning(what, path, program string) error {
-	return fmt.Errorf("%s at %s does not run %s, so Layerdeck leaves it alone; point it at this program where it is configured, or remove it there and run: %s",
+	return fmt.Errorf("%s at %s does not run %s, so Layerdeck leaves it alone. Point it at this program where it is configured, or remove it there and run: %s",
 		what, path, program, hint.Command("service", "install"))
 }
 
 // refuseDelete is the message for uninstalling a unit managed elsewhere.
 func refuseDelete(what, who, path string) error {
-	return fmt.Errorf("%s is managed outside Layerdeck (%s): %s%s; Layerdeck will not delete it; remove it where it is configured",
+	return fmt.Errorf("%s is managed outside Layerdeck (%s): %s%s. Layerdeck will not delete it. Remove it where it is configured",
 		what, who, path, linkTarget(path))
 }
 
 // failed is a command that failed while doing what, with the fix.
 func failed(what string, err error, fix string) error {
-	return fmt.Errorf("could not %s: %w; %s", what, err, fix)
+	return fmt.Errorf("could not %s: %w. %s", what, err, style.Capital(fix))
 }
 
 // writeFile writes a unit file Layerdeck owns: the folder made, the file

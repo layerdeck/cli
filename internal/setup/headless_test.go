@@ -13,6 +13,7 @@ import (
 
 	"github.com/layerdeck/cli/internal/api"
 	"github.com/layerdeck/cli/internal/config"
+	lineOut "github.com/layerdeck/cli/internal/out"
 )
 
 func headless(t *testing.T, f *fake, args ...string) (string, int) {
@@ -27,7 +28,7 @@ func headlessWith(t *testing.T, d Deps, args ...string) (string, int) {
 		t.Fatalf("%q: %v %v", args, err, help)
 	}
 	var out bytes.Buffer
-	code := Headless(context.Background(), d, o, &out, waits)
+	code := Headless(context.Background(), d, o, lineOut.Plain(&out), waits)
 	return out.String(), code
 }
 
@@ -378,7 +379,7 @@ func TestHeadlessUntestedPlatform(t *testing.T) {
 	d.GOOS = "darwin"
 	o, _, _ := ParseArgs([]string{"--non-interactive", "--skip", "account,printers,background,slicer,updates"})
 	var out bytes.Buffer
-	Headless(context.Background(), d, o, &out, waits)
+	Headless(context.Background(), d, o, lineOut.Plain(&out), waits)
 	contains(t, out.String(), "note: Not yet tested on a real Mac. It may not work. Please report what happens.")
 }
 

@@ -92,7 +92,7 @@ record:
 	}
 	r.say("wrote %s", abs)
 	if doc.Pushall == nil {
-		r.say("the printer sent no full AMS report; the file holds only what it did send")
+		r.say("the printer sent no full AMS report. The file holds only what it did send")
 	}
 	r.say("The serial, IP addresses, access code, RFID tag ids and job names are replaced by placeholders. " +
 		"Please share this file with the Layerdeck maintainers (an issue or an email): it replaces the " +

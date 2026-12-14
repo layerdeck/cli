@@ -1,22 +1,26 @@
-// Command tui-text fails when text the terminal UI shows holds a middle dot
+// Command tui-text fails when text a person reads holds a middle dot
 // (U+00B7), a long dash or a semicolon. The long dashes are the em dash
 // (U+2014) and the horizontal bar (U+2015), and the en dash (U+2013) too,
 // which is easily taken for either.
 //
 //	go run ./tools/tui-text [ROOT]   (default .)
 //
-// It reads the packages in covered: the status screen and the setup screen,
-// and the packages whose words they show (the status lines, the update
-// lines that status, doctor and update --check print as well, the problems
-// and their hints, the outbox the Outbox tab acts on, the account line and
-// the symbols). Two kinds of input:
+// It reads every package under ROOT but those in excluded, so a new
+// package is read from its first commit: the commands' help, usage,
+// messages and errors, the screens, the service and update messages, and
+// anything else that reaches stdout or stderr. Two kinds of input:
 //
 //   - every string and rune literal in the package's Go files, test files
 //     left out. Comments and Go syntax are not literals. An import path, a
-//     struct tag and the arguments of a call into logx (lines only the log
-//     file gets) are skipped. An escape sequence written whole in a literal
-//     (\x1b[38;5;1m, or \x1b[%s;%sm with format verbs as its parameters)
-//     is not text, so a ; inside one is allowed;
+//     struct tag, the arguments of a call into logx (lines only the log
+//     file gets) and of a call into regexp (a pattern) are skipped. An
+//     escape sequence written whole in a literal (\x1b[38;5;1m, or
+//     \x1b[%s;%sm with format verbs as its parameters) is not text, nor is
+//     an XML character reference (&amp;), so a ; inside one is allowed. A
+//     literal on a line that ends with the comment
+//     "//tui-text:allow REASON" is skipped: syntax of another language
+//     (G-code's comment mark, a Windows security descriptor, a line of Nix
+//     to paste) or text another implementation fixes byte for byte;
 //   - every *.txt under the package's testdata: the screens' goldens,
 //     which hold the text built at run time. Escape sequences are skipped
 //     there too.
@@ -33,26 +37,29 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 )
 
-// covered are the packages whose text a terminal screen shows.
-var covered = []string{
-	"internal/screen",
-	"internal/setup",
-	"internal/tui",
-	"internal/status",
-	"internal/update",
-	"internal/doctor",
-	"internal/problem",
-	"internal/hint",
-	"internal/me",
-	"internal/style",
-	"internal/outbox",
-	"internal/progress",
+// excluded are the folders whose text no person who runs layerdeck reads,
+// each with why. Every other folder with Go files is read, a new one too.
+var excluded = map[string]string{
+	"tools":                              "the developers' own programs, not shipped",
+	"internal/testenv":                   "the tests' network guard",
+	"internal/parity":                    "the tests' bridge to the Python reference",
+	"internal/control/controltest":       "a test double",
+	"internal/printer/driver/drivertest": "a test double",
+	"internal/service/servicetest":       "a test double",
+	"internal/progress/progresstest":     "a test's terminal",
 }
+
+// skipDirs are folders that hold no package of this module.
+var skipDirs = map[string]bool{"testdata": true, "build": true, "vendor": true, "node_modules": true}
+
+// allowMark ends a line whose literals are not text; a reason follows it.
+const allowMark = "//tui-text:allow "
 
 // banned names each refused character.
 var banned = map[rune]string{
@@ -63,8 +70,12 @@ var banned = map[rune]string{
 	';':      "semicolon",
 }
 
-// logOnly are the packages whose calls write only to the log file.
-var logOnly = map[string]bool{"logx": true}
+// notText are the packages whose call arguments are not displayed text:
+// logx writes only to the log file, regexp takes a pattern.
+var notText = map[string]bool{"logx": true, "regexp": true}
+
+// charRef is an XML character reference, such as &amp; or &#39;.
+var charRef = regexp.MustCompile(`^&(?:[A-Za-z][A-Za-z0-9]*|#[0-9]+|#[xX][0-9A-Fa-f]+);`)
 
 type finding struct {
 	Pos  string
@@ -143,6 +154,10 @@ func bannedIn(text string) []rune {
 			i += n
 			continue
 		}
+		if m := charRef.FindString(text[i:]); m != "" {
+			i += len(m)
+			continue
+		}
 		r, size := utf8.DecodeRuneInString(text[i:])
 		if _, bad := banned[r]; bad {
 			out = append(out, r)
@@ -154,9 +169,18 @@ func bannedIn(text string) []rune {
 
 // scanGo reads one Go file's literals.
 func scanGo(fset *token.FileSet, name string, src []byte) ([]finding, error) {
-	file, err := parser.ParseFile(fset, name, src, parser.SkipObjectResolution)
+	file, err := parser.ParseFile(fset, name, src, parser.SkipObjectResolution|parser.ParseComments)
 	if err != nil {
 		return nil, err
+	}
+	// A line that ends with allowMark and a reason holds no text.
+	allowed := map[int]bool{}
+	for _, cg := range file.Comments {
+		for _, c := range cg.List {
+			if strings.HasPrefix(c.Text, allowMark) && strings.TrimSpace(strings.TrimPrefix(c.Text, allowMark)) != "" {
+				allowed[fset.Position(c.Pos()).Line] = true
+			}
+		}
 	}
 	// A struct tag is metadata, not text.
 	tags := map[*ast.BasicLit]bool{}
@@ -173,12 +197,12 @@ func scanGo(fset *token.FileSet, name string, src []byte) ([]finding, error) {
 			return false
 		case *ast.CallExpr:
 			if sel, ok := n.Fun.(*ast.SelectorExpr); ok {
-				if id, ok := sel.X.(*ast.Ident); ok && logOnly[id.Name] {
+				if id, ok := sel.X.(*ast.Ident); ok && notText[id.Name] {
 					return false
 				}
 			}
 		case *ast.BasicLit:
-			if !tags[n] {
+			if !tags[n] && !allowed[fset.Position(n.Pos()).Line] {
 				out = append(out, literal(fset, n)...)
 			}
 		}
@@ -212,6 +236,37 @@ func scanText(name string, src []byte) []finding {
 		}
 	}
 	return out
+}
+
+// packages are the folders under root to read: each one with a Go file
+// that is not a test, but the excluded ones and what is under them.
+func packages(root string) ([]string, error) {
+	var pkgs []string
+	seen := map[string]bool{}
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		name := rel(root, path)
+		if d.IsDir() {
+			if path != root && (strings.HasPrefix(d.Name(), ".") || skipDirs[d.Name()]) {
+				return filepath.SkipDir
+			}
+			if _, ok := excluded[name]; ok {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") {
+			dir := filepath.ToSlash(filepath.Dir(name))
+			if !seen[dir] {
+				seen[dir] = true
+				pkgs = append(pkgs, dir)
+			}
+		}
+		return nil
+	})
+	return pkgs, err
 }
 
 // scan reads the packages in pkgs under root.
@@ -279,7 +334,7 @@ func run(root string, pkgs []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, f)
 	}
 	if len(found) > 0 {
-		fmt.Fprintf(stderr, "tui-text: %d banned characters in terminal text: use a comma, a colon or a full stop\n", len(found))
+		fmt.Fprintf(stderr, "tui-text: %d banned characters in displayed text: use a comma, a colon or a full stop\n", len(found))
 		return 1
 	}
 	return 0
@@ -290,5 +345,10 @@ func main() {
 	if len(os.Args) > 1 {
 		root = os.Args[1]
 	}
-	os.Exit(run(root, covered, os.Stdout, os.Stderr))
+	pkgs, err := packages(root)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "tui-text: %v\n", err)
+		os.Exit(2)
+	}
+	os.Exit(run(root, pkgs, os.Stdout, os.Stderr))
 }

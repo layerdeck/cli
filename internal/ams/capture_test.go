@@ -139,7 +139,7 @@ func TestACaptureWithoutAFullReportSaysSo(t *testing.T) {
 	w.driver.ConnectTimeout = 300 * time.Millisecond
 	out := filepath.Join(t.TempDir(), "c.json")
 	rc, _, errOut := w.run("", "--serial", w.printer.Serial, "--capture", out, "--capture-seconds", "1")
-	if rc != 0 || !strings.Contains(errOut, "the printer sent no full AMS report; the file holds only what it did send") {
+	if rc != 0 || !strings.Contains(errOut, "the printer sent no full AMS report. The file holds only what it did send") {
 		t.Fatalf("exit %d: %s", rc, errOut)
 	}
 	var doc map[string]any

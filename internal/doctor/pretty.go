@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/layerdeck/cli/internal/out"
 	"github.com/layerdeck/cli/internal/style"
 )
 
@@ -33,7 +34,7 @@ func pretty(w io.Writer, checks []Check, s style.Style) int {
 		counts[c.Level]++
 		fmt.Fprintf(w, "%s %s%s\n", s.Check(level(c.Level)), s.Bold(style.Pad(c.Name, nameWidth)), s.Tone(levelTone(c.Level), style.HomeIn(c.Detail)))
 		if c.Fix != "" {
-			fmt.Fprintf(w, "  %s%s %s\n", strings.Repeat(" ", nameWidth), s.Cyan("fix"), c.Fix)
+			fmt.Fprintf(w, "  %s%s %s\n", strings.Repeat(" ", nameWidth), s.Cyan("fix"), out.Highlight(s, c.Fix))
 		}
 		if c.Level == Fail {
 			code = 1

@@ -25,6 +25,7 @@ import (
 	"github.com/layerdeck/cli/internal/history"
 	"github.com/layerdeck/cli/internal/logx"
 	"github.com/layerdeck/cli/internal/netx"
+	"github.com/layerdeck/cli/internal/out"
 	"github.com/layerdeck/cli/internal/printer/bambu"
 	"github.com/layerdeck/cli/internal/printer/driver"
 	"github.com/layerdeck/cli/internal/printhook"
@@ -55,7 +56,7 @@ What the daemon does and what is wrong, each with its fix. With no daemon
 running, what the config and the outbox say. Updates says the newest
 release of each channel, from the website's signed manifests, asked again
 when the last look is 5 minutes old. --json prints the same for scripts
-and health checks; a token shows only as "set" or "not set".
+and health checks. A token shows only as "set" or "not set".
 Exit 0 when nothing is wrong, 1 when a problem is listed.
 `
 
@@ -87,11 +88,12 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 			fmt.Fprint(stderr, runUsage)
 			return 0
 		}
-		fmt.Fprintf(stderr, "layerdeck run: unknown argument %q\n%s", args[0], runUsage)
+		usageError(stderr, "layerdeck run: ", fmt.Sprintf("unknown argument %q", args[0]), runUsage)
 		return 2
 	}
 	logx.Setup(printhook.LogPath())
 	defer logx.Close()
+	e := lines(stderr)
 	logx.KeepRecent(control.MaxLogLines) // for layerdeck logs
 	defer logx.KeepRecent(0)
 	update.RemoveOld(hint.Program())
@@ -122,7 +124,7 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 			Installer: update.Installer{Exe: hint.Program(), GOOS: updateGOOS, GOARCH: updateGOARCH, Aside: updateAside}}).Check,
 		OnReady: func() {
 			started = true
-			fmt.Fprintf(stderr, "%s %s daemon running (run %s); Ctrl-C to stop\n", printhook.ScriptName, version.Version, d.RunID())
+			e.Info(fmt.Sprintf("%s %s daemon running (run %s). Ctrl-C to stop", printhook.ScriptName, version.Version, d.RunID()))
 		},
 	})
 	err := d.Run(ctx)
@@ -132,7 +134,7 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 	case errors.Is(err, daemon.ErrRestart):
 		return restartDaemon(os.Args, os.Environ(), stderr)
 	case errors.Is(err, control.ErrAlreadyRunning):
-		fmt.Fprintf(stderr, "layerdeck run: %v; see it with: %s\n", err, hint.Command("status"))
+		e.Error("layerdeck run: ", err.Error(), out.Try("See it with", hint.Command("status")))
 		return 1
 	}
 	msg := runFailure(err, socket, started)
@@ -141,7 +143,7 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 	} else {
 		logx.Errorf("the daemon did not start: %s", msg)
 	}
-	fmt.Fprintf(stderr, "layerdeck run: %s\n", msg)
+	e.Error("layerdeck run: ", msg, out.Fix{})
 	return 1
 }
 
@@ -171,12 +173,12 @@ func runFailure(err error, socket string, started bool) string {
 	case errors.As(err, &fixed), errors.As(err, &unsafe):
 		return err.Error()
 	case started:
-		return fmt.Sprintf("%v; start it again with: %s", err, hint.Command("run"))
+		return fmt.Sprintf("%v. Start it again with: %s", err, hint.Command("run"))
 	case runtime.GOOS == "windows":
-		return fmt.Sprintf("cannot serve the control pipe %s (%v); sign in as the user the slicer runs as, then start it again with: %s",
+		return fmt.Sprintf("cannot serve the control pipe %s (%v). Sign in as the user the slicer runs as, then start it again with: %s",
 			socket, err, hint.Command("run"))
 	}
-	return fmt.Sprintf("cannot serve the control socket %s (%v); make %s a folder this user owns and can write, or set XDG_RUNTIME_DIR to one, then start it again with: %s",
+	return fmt.Sprintf("cannot serve the control socket %s (%v). Make %s a folder this user owns and can write, or set XDG_RUNTIME_DIR to one, then start it again with: %s",
 		socket, err, filepath.Dir(socket), hint.Command("run"))
 }
 
@@ -191,7 +193,7 @@ func runStatus(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			fmt.Fprint(stdout, statusUsage)
 			return 0
 		default:
-			fmt.Fprintf(stderr, "layerdeck status: unknown argument %q\n%s", a, statusUsage)
+			usageError(stderr, "layerdeck status: ", fmt.Sprintf("unknown argument %q", a), statusUsage)
 			return 2
 		}
 	}
@@ -208,7 +210,7 @@ func runStatus(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(st); err != nil {
-			fmt.Fprintf(stderr, "layerdeck status: %v\n", err)
+			lines(stderr).Error("layerdeck status: ", err.Error(), out.Fix{})
 			return 1
 		}
 	} else {
@@ -270,7 +272,7 @@ func runDoctor(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			fmt.Fprint(stdout, doctorUsage)
 			return 0
 		default:
-			fmt.Fprintf(stderr, "layerdeck doctor: unknown argument %q\n%s", a, doctorUsage)
+			usageError(stderr, "layerdeck doctor: ", fmt.Sprintf("unknown argument %q", a), doctorUsage)
 			return 2
 		}
 	}

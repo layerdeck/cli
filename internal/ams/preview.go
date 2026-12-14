@@ -39,7 +39,7 @@ func (r *runner) previewTest(ctx context.Context, entry config.Printer) error {
 		fmt.Fprintf(out, "job: state %s, task_id %s, subtask_name %s, gcode_file %s\n",
 			repr(job["gcode_state"]), repr(job["task_id"]), repr(job["subtask_name"]), repr(job["gcode_file"]))
 		if subtask == "" && gcodeFile == "" {
-			fmt.Fprintln(out, "the printer names no job; start a print, or pass --preview-path /cache/NAME.gcode.3mf")
+			fmt.Fprintln(out, "the printer names no job. Start a print, or pass --preview-path /cache/NAME.gcode.3mf")
 			return errFailed
 		}
 	}
@@ -119,7 +119,7 @@ func (r *runner) trustFTPS(ctx context.Context, entry config.Printer, dp driver.
 	if dp.FTPSCertSHA256 != "" {
 		if !repin {
 			return fmt.Errorf("the FTPS server of printer %s presented a different certificate than the one pinned for it "+
-				"(sha256 %s); not sending the access code. If you replaced or reset the printer, run: %s",
+				"(sha256 %s). Not sending the access code. If you replaced or reset the printer, run: %s",
 				entry.Serial, presented, previewCommand(r.o, entry.Serial, "--repin"))
 		}
 		head = "The printer's FTPS server presents a different certificate than the one pinned for it, with sha256"
@@ -132,7 +132,7 @@ func (r *runner) trustFTPS(ctx context.Context, entry config.Printer, dp driver.
 			trust = append([]string{"--repin"}, trust...)
 		}
 		return fmt.Errorf("the FTPS server of printer %s presents a certificate that is not pinned (sha256 %s), "+
-			"so the access code was not sent; run this in a terminal to review it, or trust it with: %s",
+			"so the access code was not sent. Run this in a terminal to review it, or trust it with: %s",
 			entry.Serial, presented, previewCommand(r.o, entry.Serial, trust...))
 	}
 	r.pin(ctx, entry.Serial, "ftps_cert_sha256", presented, func(p *config.Printer) { p.FTPSCertSHA256 = presented })

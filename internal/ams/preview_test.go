@@ -103,7 +103,7 @@ func TestAPreviewTestOfAPrinterWithNoJob(t *testing.T) {
 	w := newWorld(t)
 	code, stdout, errOut := w.run("", "--serial", w.printer.Serial, "--preview-test", filepath.Join(t.TempDir(), "p.png"))
 	want := "job: state None, task_id None, subtask_name None, gcode_file None\n" +
-		"the printer names no job; start a print, or pass --preview-path /cache/NAME.gcode.3mf\n"
+		"the printer names no job. Start a print, or pass --preview-path /cache/NAME.gcode.3mf\n"
 	if code != 1 || stdout != want || errOut != "" {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, errOut)
 	}
@@ -121,7 +121,7 @@ func TestAnFTPSCertificateIsTrustedForPreviews(t *testing.T) {
 	args := []string{"--serial", w.printer.Serial, "--preview-test", out, "--preview-path", "/cache/Cube.gcode.3mf"}
 	code, _, errOut := w.run("", args...)
 	want := "the FTPS server of printer " + w.printer.Serial + " presents a certificate that is not pinned (sha256 " + fp +
-		"), so the access code was not sent; run this in a terminal to review it, or trust it with: /opt/ld/layerdeck ams --serial " +
+		"), so the access code was not sent. Run this in a terminal to review it, or trust it with: /opt/ld/layerdeck ams --serial " +
 		w.printer.Serial + " --preview-test " + out + " --preview-path /cache/Cube.gcode.3mf --trust-new-cert " + fp
 	if code != 1 || !strings.Contains(errOut, want) {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
@@ -155,7 +155,7 @@ func TestAChangedFTPSCertificateNeedsRepin(t *testing.T) {
 	w.tty, w.stdin = true, "y\n"
 	code, _, errOut := w.run("", append(args, "--trust-new-cert", fp)...)
 	want := "the FTPS server of printer " + w.printer.Serial + " presented a different certificate than the one pinned for it (sha256 " +
-		fp + "); not sending the access code. If you replaced or reset the printer, run: /opt/ld/layerdeck ams --serial " +
+		fp + "). Not sending the access code. If you replaced or reset the printer, run: /opt/ld/layerdeck ams --serial " +
 		w.printer.Serial + " --preview-test " + out + " --preview-path /cache/Cube.gcode.3mf --repin"
 	if code != 1 || !strings.Contains(errOut, want) || strings.Contains(errOut, "[y/N]") {
 		t.Fatalf("exit %d, stderr %q", code, errOut)

@@ -132,7 +132,7 @@ func TestUnlinkWithTheServerOutOfReachStillClearsHere(t *testing.T) {
 		t.Errorf("exit %d", code)
 	}
 	if !strings.Contains(errOut, "could not revoke this computer's token on "+url) ||
-		!strings.Contains(errOut, "it stays valid there until you revoke it on the website: https://web.example/workshop/scripts") {
+		!strings.Contains(errOut, "It stays valid there until you revoke it on the website: https://web.example/workshop/scripts") {
 		t.Errorf("stderr %q", errOut)
 	}
 	assertCleared(t)

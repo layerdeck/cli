@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -13,6 +14,8 @@ import (
 
 	"github.com/layerdeck/cli/internal/api"
 	"github.com/layerdeck/cli/internal/hint"
+	"github.com/layerdeck/cli/internal/out"
+	"github.com/layerdeck/cli/internal/style"
 )
 
 const usage = `usage: layerdeck outbox [list | flush | clear --rejected | clear --other-servers]
@@ -52,6 +55,7 @@ func Command(ctx context.Context, args []string, s *Store, server, token string,
 	if len(args) > 0 {
 		action = args[0]
 	}
+	o, e := out.New(stdout, os.Getenv, false), out.New(stderr, os.Getenv, false)
 	switch {
 	case action == "-h" || action == "--help":
 		fmt.Fprint(stdout, usage)
@@ -61,14 +65,14 @@ func Command(ctx context.Context, args []string, s *Store, server, token string,
 			// Without a server of its own every item would look like
 			// another server's.
 			if err := api.CheckServer(server); err != nil {
-				fmt.Fprintf(stderr, "layerdeck outbox clear --other-servers: %v. Nothing was deleted. Fix the server in the config, then run: %s\n",
-					err, hint.Command("outbox", "clear", "--other-servers"))
+				e.Error("layerdeck outbox clear --other-servers: ", err.Error()+". Nothing was deleted",
+					out.Try("Fix the server in the config, then run", hint.Command("outbox", "clear", "--other-servers")))
 				return 1
 			}
 		}
 		lock, err := s.lockQueue(time.Time{})
 		if err != nil {
-			fmt.Fprintf(stderr, "layerdeck outbox clear: %v. Try again in a moment\n", err)
+			e.Error("layerdeck outbox clear: ", err.Error(), out.Fix{Text: "Try again in a moment"})
 			return 1
 		}
 		defer func() { _ = lock.Unlock() }()
@@ -89,8 +93,8 @@ func Command(ctx context.Context, args []string, s *Store, server, token string,
 		for _, f := range files {
 			err := removeFile(f)
 			if err != nil && !errors.Is(err, fs.ErrNotExist) {
-				fmt.Fprintf(stderr, "layerdeck outbox clear: cannot delete %s (%v). Make %s writable, then run: %s\n",
-					f, err, filepath.Dir(f), hint.Command("outbox", "clear", args[1]))
+				e.Error("layerdeck outbox clear: ", fmt.Sprintf("cannot delete %s (%v)", f, err),
+					out.Try("Make "+filepath.Dir(f)+" writable, then run", hint.Command("outbox", "clear", args[1])))
 				continue
 			}
 			deleted++ // a file already gone is as good as deleted
@@ -100,10 +104,10 @@ func Command(ctx context.Context, args []string, s *Store, server, token string,
 			s.noteNotSent(gone, NotSentCleared) // a refused item is noted already
 		}
 		if deleted < len(files) {
-			fmt.Fprintf(stdout, "deleted %d of %s\n", deleted, plural(len(files), "item"))
+			o.Warn(fmt.Sprintf("deleted %d of %s", deleted, plural(len(files), "item")))
 			return 1
 		}
-		fmt.Fprintf(stdout, "deleted %s\n", plural(deleted, "item"))
+		o.Success("deleted " + plural(deleted, "item"))
 		return 0
 	case action == "flush" && len(args) == 1:
 		r := s.Flush(ctx, FlushOptions{Server: server, Token: token, Wait: 30 * time.Second})
@@ -111,9 +115,13 @@ func Command(ctx context.Context, args []string, s *Store, server, token string,
 		if r.Stopped != "" {
 			line += " (" + r.Stopped + ")"
 		}
-		fmt.Fprintln(stdout, line)
+		level := style.Good
+		if r.Waiting > 0 || len(r.Rejected) > 0 {
+			level = style.Warn
+		}
+		o.Line(level, line, line)
 		if r.OtherServer > 0 {
-			fmt.Fprintf(stdout, "%d kept for another server\n", r.OtherServer)
+			o.Info(fmt.Sprintf("%d kept for another server", r.OtherServer))
 		}
 		if r.Waiting > 0 {
 			return 1
@@ -126,9 +134,9 @@ func Command(ctx context.Context, args []string, s *Store, server, token string,
 	}
 	files := s.Files()
 	if len(files) == 0 {
-		fmt.Fprintf(stdout, "nothing waiting to send (%s)\n", s.Dir)
+		o.Success(fmt.Sprintf("nothing waiting to send (%s)", s.Dir))
 	} else {
-		fmt.Fprintf(stdout, "%d waiting to send in %s\n", len(files), s.Dir)
+		o.Info(fmt.Sprintf("%d waiting to send in %s", len(files), s.Dir))
 		rows := [][5]string{{"KIND", "AGE", "TRIES", "WHAT", "LAST ERROR"}}
 		for _, f := range files {
 			item, err := ReadItem(f)
@@ -162,12 +170,16 @@ func Command(ctx context.Context, args []string, s *Store, server, token string,
 				}
 				b.WriteString(r[i] + strings.Repeat(" ", widths[i]-len([]rune(r[i]))))
 			}
-			fmt.Fprintf(stdout, "%s  %s\n", b.String(), r[4])
+			row := b.String() + "  " + r[4]
+			if r == rows[0] {
+				row = o.Style().Bold(row)
+			}
+			fmt.Fprintln(stdout, row)
 		}
 	}
 	if rejected := s.RejectedFiles(); len(rejected) > 0 {
-		fmt.Fprintf(stdout, "%d refused by the server, kept in %s. Delete them with: %s\n",
-			len(rejected), filepath.Join(s.Dir, "rejected"), hint.Command("outbox", "clear", "--rejected"))
+		o.Warn(fmt.Sprintf("%d refused by the server, kept in %s. Delete them with: %s",
+			len(rejected), filepath.Join(s.Dir, "rejected"), hint.Command("outbox", "clear", "--rejected")))
 	}
 	return 0
 }

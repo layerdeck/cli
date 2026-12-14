@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/layerdeck/cli/internal/api"
 	"github.com/layerdeck/cli/internal/config"
+	"github.com/layerdeck/cli/internal/out"
 	"github.com/layerdeck/cli/internal/screen"
 	"github.com/layerdeck/cli/internal/style"
 )
@@ -232,7 +232,7 @@ func absolute(path string) (string, error) {
 
 // Headless runs every step from the flags, writing what it does to out,
 // and returns 0, or 1 when a step failed.
-func Headless(ctx context.Context, d Deps, o Options, out io.Writer, w Waits) int {
+func Headless(ctx context.Context, d Deps, o Options, p *out.Out, w Waits) int {
 	d.defaults()
 	st := Load(d)
 	st.Skip = o.Skip
@@ -254,15 +254,31 @@ func Headless(ctx context.Context, d Deps, o Options, out io.Writer, w Waits) in
 		st.Background.Status = d.Service(ctx)
 	}
 	failed := false
-	say := func(format string, args ...any) { fmt.Fprintf(out, format+"\n", args...) }
+	// say is a line under a step; heading a step's name. In a terminal
+	// a check gets its mark and its fix the doctor's look (package out).
+	ps, w0 := p.Style(), p.Writer()
+	say := func(format string, args ...any) {
+		fmt.Fprintln(w0, out.Highlight(ps, fmt.Sprintf(format, args...)))
+	}
+	heading := func(text string) { p.Heading(text) }
 	show := func(checks []Check) {
 		for _, c := range checks {
-			say("  %-4s  %-16s %s", word(c.Level), c.Name, c.Detail)
-			if c.Fix != "" {
-				say("  %-4s  %-16s fix: %s", "", "", c.Fix)
-			}
-			for _, l := range c.Lines {
-				say("  %-4s  %-16s   %s", "", "", l)
+			if p.IsStyled() {
+				say("  %s %s%s", ps.Check(c.Level), ps.Bold(style.Pad(c.Name, 17)), c.Detail)
+				if c.Fix != "" {
+					say("    %s%s %s", strings.Repeat(" ", 17), ps.Cyan("fix"), c.Fix)
+				}
+				for _, l := range c.Lines {
+					say("    %s%s", strings.Repeat(" ", 17), l)
+				}
+			} else {
+				say("  %-4s  %-16s %s", word(c.Level), c.Name, c.Detail)
+				if c.Fix != "" {
+					say("  %-4s  %-16s fix: %s", "", "", c.Fix)
+				}
+				for _, l := range c.Lines {
+					say("  %-4s  %-16s   %s", "", "", l)
+				}
 			}
 			if c.Level == style.Bad {
 				failed = true
@@ -270,10 +286,10 @@ func Headless(ctx context.Context, d Deps, o Options, out io.Writer, w Waits) in
 		}
 	}
 	if notice := screen.Untested(d.GOOS, d.Tested); notice != "" {
-		say("note: %s", notice)
+		p.Line(style.Info, notice, "note: "+notice)
 	}
 
-	say("1. Account")
+	heading("1. Account")
 	switch {
 	case st.Skip[StepAccount]:
 		say("  skipped")
@@ -281,7 +297,7 @@ func Headless(ctx context.Context, d Deps, o Options, out io.Writer, w Waits) in
 		st = headlessAccount(ctx, d, o, st, say, show)
 	}
 
-	say("2. Printers")
+	heading("2. Printers")
 	switch {
 	case st.Skip[StepPrinters]:
 		say("  skipped")
@@ -293,7 +309,7 @@ func Headless(ctx context.Context, d Deps, o Options, out io.Writer, w Waits) in
 		headlessPrinters(ctx, d, o, &st, say, show)
 	}
 
-	say("3. Background")
+	heading("3. Background")
 	switch {
 	case st.Skip[StepBackground]:
 		say("  skipped")
@@ -303,7 +319,7 @@ func Headless(ctx context.Context, d Deps, o Options, out io.Writer, w Waits) in
 		say("  the service is installed on apply")
 	}
 
-	say("4. Slicer")
+	heading("4. Slicer")
 	if !st.Skip[StepSlicer] {
 		say("  Put this line in the slicer's post-processing scripts. Layerdeck never changes slicer files:")
 		say("    %s", d.Command())
@@ -323,7 +339,7 @@ func Headless(ctx context.Context, d Deps, o Options, out io.Writer, w Waits) in
 		say("  skipped")
 	}
 
-	say("5. Updates")
+	heading("5. Updates")
 	if st.Skip[StepUpdates] {
 		say("  skipped")
 	} else {
@@ -350,7 +366,7 @@ func Headless(ctx context.Context, d Deps, o Options, out io.Writer, w Waits) in
 		say("  crash reports %s%s", crashes, how)
 	}
 
-	say("6. Apply")
+	heading("6. Apply")
 	w.Test = o.WaitTest
 	if o.WaitTest > 0 {
 		say("  press Test on %s within %s", st.TestPage(), o.WaitTest)

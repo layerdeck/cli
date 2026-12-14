@@ -111,7 +111,7 @@ func (s *ftpsSource) abort() {
 func (s *ftpsSource) untrusted(err error) error {
 	err = fmt.Errorf("the FTPS server of printer %s: %w", s.p.Serial, err)
 	if errors.Is(err, driver.ErrCertificateChanged) {
-		return fmt.Errorf("%w; the access code was not sent. Review the certificate with %s", err,
+		return fmt.Errorf("%w. The access code was not sent. Review the certificate with %s", err,
 			hint.Command("ams", "--serial", s.p.Serial, "--preview-test", "preview.png"))
 	}
 	return err
@@ -170,7 +170,7 @@ func (s *ftpsSource) ReadAll(ctx context.Context, path string, limit int64, w io
 	}
 	n, err := c.RetrieveTo(ctx, path, w, limit)
 	if errors.Is(err, ftps.ErrTooLarge) {
-		return n, &previewError{msg: fmt.Sprintf("%s is over %d MB; not downloading it", path, limit>>20)}
+		return n, &previewError{msg: fmt.Sprintf("%s is over %d MB. Not downloading it", path, limit>>20)}
 	}
 	return n, err
 }

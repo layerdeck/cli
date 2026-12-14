@@ -161,7 +161,7 @@ func TestNoCommandInATerminalOpensTheScreen(t *testing.T) {
 	}
 	showScreen = func(screen.Deps, bool) error { return errors.New("no tty") }
 	errOut.Reset()
-	if code := run(nil, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "the status screen stopped (no tty); see the same report with:") {
+	if code := run(nil, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "the status screen stopped (no tty). See the same report with:") {
 		t.Errorf("a failed screen: exit %d, stderr %q", code, errOut.String())
 	}
 }
@@ -366,7 +366,7 @@ func TestABrokenConfigStopsOutboxFlushAndClear(t *testing.T) {
 	for _, args := range [][]string{{"clear", "--other-servers"}, {"clear", "--rejected"}, {"flush"}} {
 		var out, errOut bytes.Buffer
 		code := run(append([]string{"outbox", "--config", cfg}, args...), &out, &errOut)
-		if code != 1 || !strings.Contains(errOut.String(), "nothing was sent or deleted") {
+		if code != 1 || !strings.Contains(errOut.String(), "Nothing was sent or deleted") {
 			t.Errorf("%q: exit %d, stderr %q", args, code, errOut.String())
 		}
 		if after, _ := os.ReadFile(cfg); !bytes.Equal(broken, after) {

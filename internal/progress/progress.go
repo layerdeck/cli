@@ -20,6 +20,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/term"
 
+	"github.com/layerdeck/cli/internal/out"
 	"github.com/layerdeck/cli/internal/style"
 )
 
@@ -40,7 +41,7 @@ var frames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "�
 // NO_COLOR, TERM=dumb or an old Windows console, see style.For), outside
 // CI, and plain not asked for.
 func Live(s style.Style, getenv func(string) string, plain bool) bool {
-	return !plain && s.IsTerminal() && s.HasColor() && getenv("CI") == ""
+	return out.Dressed(s, getenv, plain)
 }
 
 // Options are what a test fixes; the zero value is a real terminal's.
@@ -187,12 +188,12 @@ func (s *Steps) draw() {
 		return
 	}
 	line := s.line(s.width())
-	out := clearLine + line
+	text := clearLine + line
 	if !s.hidden {
-		out = hideCursor + out
+		text = hideCursor + text
 		s.hidden = true
 	}
-	_, _ = io.WriteString(s.w, out)
+	_, _ = io.WriteString(s.w, text)
 	s.shown = true
 }
 
@@ -229,7 +230,7 @@ func (s *Steps) Done(level style.Level, text string) {
 		return
 	}
 	s.erase()
-	_, _ = fmt.Fprintf(s.w, "%s %s\n", s.st.Check(level), text)
+	_, _ = fmt.Fprintf(s.w, "%s %s\n", s.st.Check(level), out.Highlight(s.st, text))
 }
 
 // Clear takes the live line off the screen, settling nothing: before the

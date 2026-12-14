@@ -139,11 +139,11 @@ func TestConfigSetOnAReadOnlyConfigShowsTheLineToAdd(t *testing.T) {
 		t.Skip("root writes a read-only file")
 	}
 	code, _, errOut := runOut(t, "config", "set", "auto_update", "true")
-	if code != 1 || !strings.Contains(errOut, "is read-only") || !strings.Contains(errOut, `put this line in it: "auto_update": true`) {
+	if code != 1 || !strings.Contains(errOut, "is read-only") || !strings.Contains(errOut, `Put this line in it: "auto_update": true`) {
 		t.Errorf("exit %d, stderr %q", code, errOut)
 	}
 	code, _, errOut = runOut(t, "config", "set", "printers.01P00A1.ip", "192.168.1.60")
-	if code != 1 || !strings.Contains(errOut, `put this line in the entry of "01P00A1" under "printers": "ip": "192.168.1.60"`) {
+	if code != 1 || !strings.Contains(errOut, `Put this line in the entry of "01P00A1" under "printers": "ip": "192.168.1.60"`) {
 		t.Errorf("exit %d, stderr %q", code, errOut)
 	}
 }
@@ -159,7 +159,7 @@ func TestConfigSetServerSwitchesServers(t *testing.T) {
 	if err != nil || cfg.Server != "https://api.two.example" || cfg.Token != "" {
 		t.Errorf("saved %+v %v", cfg, err)
 	}
-	if code, _, errOut := runOut(t, "config", "set", "server", "http://api.two.example"); code != 1 || !strings.Contains(errOut, "layerdeck config set server: ") || !strings.Contains(errOut, "nothing was changed") {
+	if code, _, errOut := runOut(t, "config", "set", "server", "http://api.two.example"); code != 1 || !strings.Contains(errOut, "layerdeck config set server: ") || !strings.Contains(errOut, "Nothing was changed") {
 		t.Errorf("exit %d, stderr %q", code, errOut)
 	}
 }

@@ -62,7 +62,7 @@ func bigAtoi(digits []byte) int {
 }
 
 func isComment(line []byte) bool {
-	return bytes.HasPrefix(bytes.TrimLeft(line, pyfmt.ASCIISpace), []byte(";"))
+	return bytes.HasPrefix(bytes.TrimLeft(line, pyfmt.ASCIISpace), []byte(";")) //tui-text:allow G-code's comment mark
 }
 
 func hasM73Layers(path string) (bool, error) {
@@ -131,7 +131,7 @@ func ScanToolpath(path string) (Scan, error) {
 		}
 		if moveRE.Match(line) {
 			code := line
-			if cut := bytes.IndexByte(line, ';'); cut >= 0 {
+			if cut := bytes.IndexByte(line, ';'); cut >= 0 { //tui-text:allow G-code's comment mark
 				code = line[:cut]
 			}
 			if m := eRE.FindSubmatch(code); m != nil {

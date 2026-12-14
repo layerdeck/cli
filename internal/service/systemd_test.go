@@ -382,7 +382,7 @@ func TestSystemdLeavesAHomeManagerUnitAndRestartsItWhenItRunsThisProgram(t *test
 		t.Fatal(err)
 	}
 	err := m.Uninstall(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "Layerdeck will not delete it; remove it where it is configured") {
+	if err == nil || !strings.Contains(err.Error(), "Layerdeck will not delete it. Remove it where it is configured") {
 		t.Errorf("uninstall: %v", err)
 	}
 	if strings.Contains(f.calls(), "disable") {
@@ -462,7 +462,7 @@ func TestSystemdInstallWithNoStartOnlyExplainsAManagedUnit(t *testing.T) {
 func TestSystemdUninstall(t *testing.T) {
 	f := newFixture(t)
 	m := f.manager("linux")
-	if err := m.Uninstall(context.Background()); err != nil || !strings.Contains(f.stdout.String(), "not installed; nothing to remove") || f.calls() != "" {
+	if err := m.Uninstall(context.Background()); err != nil || !strings.Contains(f.stdout.String(), "not installed. Nothing to remove") || f.calls() != "" {
 		t.Fatalf("nothing installed: %v %q %q", err, f.stdout, f.calls())
 	}
 	if err := m.Install(context.Background(), service.InstallOptions{}); err != nil {
@@ -504,7 +504,7 @@ func TestSystemdRestartStartsAStoppedOrFailedUnitAndSaysWhich(t *testing.T) {
 	for _, want := range []string{
 		"restarted layerdeck.service\n",
 		"started layerdeck.service, which was stopped\n",
-		"started layerdeck.service, which had failed; if it fails again, see why with: journalctl --user -u layerdeck.service\n",
+		"started layerdeck.service, which had failed. If it fails again, see why with: journalctl --user -u layerdeck.service\n",
 	} {
 		f.stdout.Reset()
 		before := len(f.run.Calls())
@@ -617,7 +617,7 @@ func TestSystemdLeavesASystemWideUnitAndWritesNoCopyThatOverridesIt(t *testing.T
 				t.Errorf("status %+v", st)
 			}
 			err := m.Uninstall(context.Background())
-			if err == nil || !strings.Contains(err.Error(), sys) || !strings.Contains(err.Error(), "remove it where it is configured") {
+			if err == nil || !strings.Contains(err.Error(), sys) || !strings.Contains(err.Error(), "Remove it where it is configured") {
 				t.Errorf("uninstall: %v", err)
 			}
 		})
@@ -646,7 +646,7 @@ func TestSystemdOwnCopyOverASystemWideUnit(t *testing.T) {
 	// install does not write the copy that hides it again.
 	err := m.Install(context.Background(), service.InstallOptions{})
 	if err == nil || !strings.Contains(err.Error(), "configured outside Layerdeck (the system's own configuration: NixOS, or a system package) at "+sys) ||
-		!strings.Contains(err.Error(), "remove that copy with: "+hint.Command("service", "uninstall")) {
+		!strings.Contains(err.Error(), "Remove that copy with: "+hint.Command("service", "uninstall")) {
 		t.Errorf("install: %v", err)
 	}
 	f.stdout.Reset()
@@ -656,7 +656,7 @@ func TestSystemdOwnCopyOverASystemWideUnit(t *testing.T) {
 	if _, err := os.Lstat(userUnit(f)); err == nil {
 		t.Error("the own copy is still there")
 	}
-	if want := "layerdeck.service is still configured outside Layerdeck (the system's own configuration: NixOS, or a system package) at " + sys + "; remove it there"; !strings.Contains(f.stdout.String(), want) {
+	if want := "layerdeck.service is still configured outside Layerdeck (the system's own configuration: NixOS, or a system package) at " + sys + ". Remove it there"; !strings.Contains(f.stdout.String(), want) {
 		t.Errorf("stdout %q, want %q", f.stdout, want)
 	}
 }
@@ -673,7 +673,7 @@ func TestTheServiceRefusesToRunAsRoot(t *testing.T) {
 		} {
 			err := do()
 			if err == nil || !strings.Contains(err.Error(), "this runs as root, but the Layerdeck service is a per-user one") ||
-				!strings.Contains(err.Error(), "run it as that user, without sudo: "+hint.Command("service", action)) {
+				!strings.Contains(err.Error(), "Run it as that user, without sudo: "+hint.Command("service", action)) {
 				t.Errorf("%s %s: %v", goos, action, err)
 			}
 		}

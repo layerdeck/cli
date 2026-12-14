@@ -19,7 +19,7 @@ func TestLogsWithNoDaemonNamesWhereTheLogIs(t *testing.T) {
 	if code := run([]string{"logs"}, &out, &errOut); code != 1 {
 		t.Errorf("exit %d", code)
 	}
-	if !strings.Contains(errOut.String(), "no Layerdeck daemon is running") || !strings.Contains(errOut.String(), "its log is the file "+printhook.LogPath()) {
+	if !strings.Contains(errOut.String(), "no Layerdeck daemon is running") || !strings.Contains(errOut.String(), "Its log is the file "+printhook.LogPath()) {
 		t.Errorf("stderr %q", errOut.String())
 	}
 	if code := run([]string{"logs", "-n", "0"}, &out, &errOut); code != 2 {
@@ -76,8 +76,8 @@ func TestFollowingPrintsEachNewLineOnce(t *testing.T) {
 	if code := followLogs(ctx, a.fetch, control.Logs{Run: "A", Last: 2}, a.pace(time.Minute), &out, &errOut); code != 0 {
 		t.Errorf("exit %d, stderr %q", code, errOut.String())
 	}
-	want := "c\nd\ne\n--- the Layerdeck daemon started again (run B); its log from its first line kept:\nb1\nb2\nb3\n" +
-		"--- the Layerdeck daemon started again; its log from its first line kept:\nold daemon\n"
+	want := "c\nd\ne\n--- the Layerdeck daemon started again (run B). Its log from its first line kept:\nb1\nb2\nb3\n" +
+		"--- the Layerdeck daemon started again. Its log from its first line kept:\nold daemon\n"
 	if out.String() != want {
 		t.Errorf("printed %q", out.String())
 	}
@@ -116,7 +116,7 @@ func TestFollowingWaitsForARestartingDaemon(t *testing.T) {
 	if code := followLogs(ctx, a.fetch, control.Logs{Run: "A", Last: 4}, a.pace(30*time.Second), &out, &errOut); code != 0 {
 		t.Errorf("exit %d, stderr %q", code, errOut.String())
 	}
-	if !strings.Contains(out.String(), "started again (run B)") || !strings.Contains(errOut.String(), "waiting up to 30s for it to start again") {
+	if !strings.Contains(out.String(), "started again (run B)") || !strings.Contains(errOut.String(), "Waiting up to 30s for it to start again") {
 		t.Errorf("stdout %q, stderr %q", out.String(), errOut.String())
 	}
 

@@ -85,8 +85,8 @@ func SplitList(value string) []string {
 		return []string{}
 	}
 	sep := ","
-	if strings.Contains(value, ";") {
-		sep = ";"
+	if strings.Contains(value, ";") { //tui-text:allow the slicer config's list separator
+		sep = ";" //tui-text:allow the slicer config's list separator
 	}
 	parts := strings.Split(value, sep)
 	out := make([]string, len(parts))
@@ -115,7 +115,7 @@ func commentPairs(chunk []byte) []pair {
 	var out []pair
 	for _, raw := range pyfmt.SplitLines(pyfmt.Decode(chunk)) {
 		line := pyfmt.Strip(raw)
-		if !strings.HasPrefix(line, ";") {
+		if !strings.HasPrefix(line, ";") { //tui-text:allow G-code's comment mark
 			continue
 		}
 		body := line[1:]

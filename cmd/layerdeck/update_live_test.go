@@ -35,7 +35,7 @@ func TestUpdateThroughAPipeIsPlainExactly(t *testing.T) {
 	}
 	want := "updated " + exe + " from 2.0.0-alpha.2 to 2.0.0-alpha.3\n" +
 		"the daemon restarts once no print event waits in memory and the outbox is not sending, within 2m0s...\n" +
-		"the daemon runs 2.0.0-alpha.3 now; see it with: " + hint.Command("status") + "\n"
+		"the daemon runs 2.0.0-alpha.3 now. See it with: " + hint.Command("status") + "\n"
 	if got, errs := stdout.text(t), stderr.text(t); got != want || errs != "" {
 		t.Errorf("stdout\n got %q\nwant %q\nstderr %q", got, want, errs)
 	}
@@ -125,7 +125,7 @@ func TestUpdateStoppedMidDownloadLeavesTheBinary(t *testing.T) {
 	if left := tempLeft(t, exe); len(left) != 0 {
 		t.Errorf("left behind: %v", left)
 	}
-	want := "layerdeck update: stopped; this layerdeck 2.0.0-alpha.2 is unchanged; update later with: " + hint.Command("update") + "\n"
+	want := "layerdeck update: stopped. This layerdeck 2.0.0-alpha.2 is unchanged. Update later with: " + hint.Command("update") + "\n"
 	if errOut.String() != want || out.String() != "" {
 		t.Errorf("stdout %q, stderr %q", out.String(), errOut.String())
 	}

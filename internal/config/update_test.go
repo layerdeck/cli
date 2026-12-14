@@ -156,7 +156,7 @@ func TestAHeldLockMakesUpdateWaitThenFail(t *testing.T) {
 	if waited := time.Since(started); waited < 150*time.Millisecond {
 		t.Errorf("Update gave up after %v, without waiting", waited)
 	}
-	if !errors.Is(err, fsx.ErrBusy) || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "try again") {
+	if !errors.Is(err, fsx.ErrBusy) || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "Try again") {
 		t.Errorf("Update = %v", err)
 	}
 }

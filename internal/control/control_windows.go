@@ -27,7 +27,7 @@ const pipePrefix = `\\.\pipe\`
 var ownSID = sync.OnceValues(func() (string, error) {
 	u, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
-		return "", withFix("cannot read this user's SID from the process token (%w), and the control pipe needs it to stay private to this user; run Layerdeck again from this user's own sign-in session", err)
+		return "", withFix("cannot read this user's SID from the process token (%w), and the control pipe needs it to stay private to this user. Run Layerdeck again from this user's own sign-in session", err)
 	}
 	return u.User.Sid.String(), nil
 })
@@ -88,27 +88,27 @@ func checkServer(conn net.Conn, path, want string) error {
 	}
 	var pid uint32
 	if err := windows.GetNamedPipeServerProcessId(h, &pid); err != nil {
-		return withFix("cannot tell which process serves the control pipe %s (%w), so Layerdeck did not use it; start this user's daemon again", path, err)
+		return withFix("cannot tell which process serves the control pipe %s (%w), so Layerdeck did not use it. Start this user's daemon again", path, err)
 	}
 	got, err := processSID(pid)
 	if err != nil {
-		return withFix("the control pipe %s may be %w: process %d, which serves it, did not show its user (%w), so Layerdeck did not use it; an administrator can end process %d so this user's daemon can serve the pipe", path, errForeignPipe, pid, err, pid)
+		return withFix("the control pipe %s may be %w: process %d, which serves it, did not show its user (%w), so Layerdeck did not use it. An administrator can end process %d so this user's daemon can serve the pipe", path, errForeignPipe, pid, err, pid)
 	}
 	if got != want {
-		return withFix("the control pipe %s is %w: process %d runs as %s, not as this user (%s), so Layerdeck did not use it; an administrator can end process %d so this user's daemon can serve the pipe", path, errForeignPipe, pid, got, want, pid)
+		return withFix("the control pipe %s is %w: process %d runs as %s, not as this user (%s), so Layerdeck did not use it. An administrator can end process %d so this user's daemon can serve the pipe", path, errForeignPipe, pid, got, want, pid)
 	}
 	return nil
 }
 
 // pipeSDDL allows the user everything and everyone else nothing; P keeps
 // inherited entries out.
-func pipeSDDL(sid string) string { return "D:P(A;;GA;;;" + sid + ")" }
+func pipeSDDL(sid string) string { return "D:P(A;;GA;;;" + sid + ")" } //tui-text:allow a Windows security descriptor (SDDL)
 
 // Listen creates the pipe at path, open only to this user. A pipe a
 // daemon already serves is ErrAlreadyRunning.
 func Listen(path, runID string, h Handler) (*Server, error) {
 	if !strings.HasPrefix(path, pipePrefix) {
-		return nil, withFix("%s is not a pipe on this computer; a control pipe's name starts with %s", path, pipePrefix)
+		return nil, withFix("%s is not a pipe on this computer. A control pipe's name starts with %s", path, pipePrefix)
 	}
 	sid, err := ownSID()
 	if err != nil {
@@ -127,7 +127,7 @@ func Listen(path, runID string, h Handler) (*Server, error) {
 			}
 			return nil, ErrAlreadyRunning
 		}
-		return nil, withFix("cannot serve the control pipe %s (%w); it may belong to another daemon of this user, which %s shows, or to another user's process; stop that daemon, or have an administrator end that process, and try again", path, err, hint.Command("status"))
+		return nil, withFix("cannot serve the control pipe %s (%w). It may belong to another daemon of this user, which %s shows, or to another user's process. Stop that daemon, or have an administrator end that process, and try again", path, err, hint.Command("status"))
 	}
 	return &Server{ln: ln, runID: runID, owner: owner{sid: sid}, handler: h, done: make(chan struct{})}, nil
 }
@@ -138,10 +138,10 @@ func (s *Server) checkPeer(conn net.Conn) error {
 	want := s.owner.sid
 	got, err := clientSID(conn)
 	if err != nil {
-		return fmt.Errorf("refused a control connection from an unknown user (%w); only this user may connect", err)
+		return fmt.Errorf("refused a control connection from an unknown user (%w). Only this user may connect", err)
 	}
 	if got != want {
-		return fmt.Errorf("refused a control connection from %s; only this user (%s) may connect", got, want)
+		return fmt.Errorf("refused a control connection from %s. Only this user (%s) may connect", got, want)
 	}
 	return nil
 }

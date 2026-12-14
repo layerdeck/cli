@@ -241,7 +241,7 @@ func (s *session) run(d *Driver, model string) {
 		case <-deadline.C:
 			// A full report waiting for get_version is left to the grace.
 			if snapshot && !state.Complete() {
-				s.end(errors.New("the printer sent no full AMS status; is an AMS connected and LAN access on?"))
+				s.end(errors.New("the printer sent no full AMS status. Is an AMS connected and LAN access on?"))
 				return
 			}
 		case <-grace:

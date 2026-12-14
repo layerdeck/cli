@@ -214,7 +214,7 @@ type BrokenError struct {
 }
 
 func (e *BrokenError) Error() string {
-	return fmt.Sprintf("the config %s cannot be read as a Layerdeck config (%v); fix it or delete it", e.Path, e.Err)
+	return fmt.Sprintf("the config %s cannot be read as a Layerdeck config (%v). Fix it or delete it", e.Path, e.Err)
 }
 
 // NewerError: a newer layerdeck wrote the config.
@@ -224,7 +224,7 @@ type NewerError struct {
 }
 
 func (e *NewerError) Error() string {
-	return fmt.Sprintf("the config %s is version %d, written by a newer layerdeck; update this one", e.Path, e.Version)
+	return fmt.Sprintf("the config %s is version %d, written by a newer layerdeck. Update this one", e.Path, e.Version)
 }
 
 // ReadOnlyError: the config must not be written.
@@ -407,7 +407,7 @@ func ReadOnly() string {
 	if fi, err := os.Lstat(path); err == nil {
 		if fi.Mode()&fs.ModeSymlink != 0 {
 			target, _ := filepath.EvalSymlinks(path)
-			return fmt.Sprintf("it is a link to %s (managed elsewhere, such as Nix); change that file instead", target)
+			return fmt.Sprintf("it is a link to %s (managed elsewhere, such as Nix). Change that file instead", target)
 		}
 		raw, err := os.ReadFile(path)
 		if err != nil {
@@ -417,7 +417,7 @@ func ReadOnly() string {
 		// field is as broken as invalid JSON.
 		var whole Config
 		if err := json.Unmarshal(raw, &whole); err != nil {
-			return fmt.Sprintf("it cannot be read as a Layerdeck config (%v); fix it or delete it", err)
+			return fmt.Sprintf("it cannot be read as a Layerdeck config (%v). Fix it or delete it", err)
 		}
 		if whole.Version > Version {
 			return fmt.Sprintf("it is version %d, written by a newer layerdeck", whole.Version)
@@ -468,10 +468,10 @@ func Save(c Config) error {
 			if why := ReadOnly(); why != "" {
 				return &ReadOnlyError{Path: path, Reason: why}
 			}
-			return fmt.Errorf("could not replace the config %s (%w); close the program that holds it and try again", path, err)
+			return fmt.Errorf("could not replace the config %s (%w). Close the program that holds it and try again", path, err)
 		}
 		if errors.Is(err, fs.ErrPermission) {
-			return &ReadOnlyError{Path: path, Reason: fmt.Sprintf("it cannot be written (%v); make it writable, or put the change in it by hand", err)}
+			return &ReadOnlyError{Path: path, Reason: fmt.Sprintf("it cannot be written (%v). Make it writable, or put the change in it by hand", err)}
 		}
 		return err
 	}
@@ -489,11 +489,11 @@ func tokenFileReadOnly(path string) string {
 		return fmt.Sprintf("it cannot be read (%v)", err)
 	case fi.Mode()&fs.ModeSymlink != 0:
 		target, _ := filepath.EvalSymlinks(path)
-		return fmt.Sprintf("it is a link to %s (managed elsewhere, such as agenix, sops-nix or Nix); put the new token there yourself", target)
+		return fmt.Sprintf("it is a link to %s (managed elsewhere, such as agenix, sops-nix or Nix). Put the new token there yourself", target)
 	case !fi.Mode().IsRegular():
 		return "it is not a regular file"
 	case fi.Mode().Perm()&0o200 == 0:
-		return "it has no write permission for its owner (managed by an administrator?); put the new token there yourself"
+		return "it has no write permission for its owner (managed by an administrator?). Put the new token there yourself"
 	}
 	return tokenFolderReadOnly(filepath.Dir(path))
 }
@@ -506,30 +506,30 @@ func tokenFileReadOnly(path string) string {
 // anything else that is not a folder, where a folder should be is refused,
 // as MkdirAll would refuse it.
 func tokenFolderReadOnly(dir string) string {
-	fix := "choose a token_file in a folder you can write"
+	fix := "Choose a token_file in a folder you can write"
 	for p := dir; ; {
 		st, err := os.Stat(p)
 		switch {
 		case err == nil && !st.IsDir() && p == dir:
-			return fmt.Sprintf("its folder %s is not a folder; %s", dir, fix)
+			return fmt.Sprintf("its folder %s is not a folder. %s", dir, fix)
 		case err == nil && !st.IsDir():
-			return fmt.Sprintf("its folder %s cannot be made, because %s is not a folder; %s", dir, p, fix)
+			return fmt.Sprintf("its folder %s cannot be made, because %s is not a folder. %s", dir, p, fix)
 		case err == nil:
 			if err := writable(p); err != nil {
 				if p == dir {
-					return fmt.Sprintf("its folder %s cannot be written (%v); %s", dir, err, fix)
+					return fmt.Sprintf("its folder %s cannot be written (%v). %s", dir, err, fix)
 				}
-				return fmt.Sprintf("its folder %s cannot be made, because %s cannot be written (%v); %s", dir, p, err, fix)
+				return fmt.Sprintf("its folder %s cannot be made, because %s cannot be written (%v). %s", dir, p, err, fix)
 			}
 			return ""
 		case !errors.Is(err, fs.ErrNotExist):
 			// ENOTDIR (a file higher up), EACCES and the like: MkdirAll
 			// would fail on them too.
-			return fmt.Sprintf("its folder %s cannot be made (%v); %s", dir, err, fix)
+			return fmt.Sprintf("its folder %s cannot be made (%v). %s", dir, err, fix)
 		}
 		up := filepath.Dir(p)
 		if up == p {
-			return fmt.Sprintf("its folder %s cannot be made: nothing above it exists; %s", dir, fix)
+			return fmt.Sprintf("its folder %s cannot be made: nothing above it exists. %s", dir, fix)
 		}
 		p = up
 	}
@@ -616,7 +616,7 @@ func lock() (*fsx.Lock, error) {
 		l, err = fsx.TryLock(path, lockWait)
 	}
 	if errors.Is(err, fsx.ErrBusy) {
-		return nil, fmt.Errorf("the config %s is being changed by another Layerdeck process (its lock %s is %w); try again in a moment",
+		return nil, fmt.Errorf("the config %s is being changed by another Layerdeck process (its lock %s is %w). Try again in a moment",
 			Path(), path, err)
 	}
 	if err != nil {

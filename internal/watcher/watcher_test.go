@@ -584,9 +584,9 @@ func TestAProblemOnlyAPersonCanFixWaitsForASettingsChange(t *testing.T) {
 		{&driver.TrustError{Err: driver.ErrCertificateChanged, Presented: "abc123"}, StateCertificateChanged, "ams --serial 01P00A000000001 --repin"},
 		{driver.ErrAccessRefused, StateAccessRefused, `"access_code_file": "FILE"`},
 		{fmt.Errorf("%w for printer 01P00A000000001: its certificate is not signed by ca.pem", driver.ErrCAFile),
-			StateCAFile, `not signed by ca.pem; check that the file holds the CA certificate (PEM) that signed the certificate of printer 01P00A000000001, or name another with "ca_file": "FILE" in the entry of printer 01P00A000000001 in `},
+			StateCAFile, `not signed by ca.pem. Check that the file holds the CA certificate (PEM) that signed the certificate of printer 01P00A000000001, or name another with "ca_file": "FILE" in the entry of printer 01P00A000000001 in `},
 		{fmt.Errorf("%w: the certificate at 192.168.1.110 names \"X\", not serial 01P00A000000001", driver.ErrWrongPrinter),
-			StateWrongPrinter, `not serial 01P00A000000001; put the address of printer 01P00A000000001 as "ip": "ADDRESS" in the entry of printer 01P00A000000001 in `},
+			StateWrongPrinter, `not serial 01P00A000000001. Put the address of printer 01P00A000000001 as "ip": "ADDRESS" in the entry of printer 01P00A000000001 in `},
 	} {
 		t.Run(c.state, func(t *testing.T) {
 			r := newRig(t, printerConfig())
@@ -771,7 +771,7 @@ func TestAFixedAccessCodeFileWakesAStuckWatcher(t *testing.T) {
 		r.run()
 		// The entry names a file already: the fix is that file, not a new line.
 		if detail := r.state(StateNoAccessCode); !strings.Contains(detail, "write the code from the printer's screen to "+file) ||
-			!strings.Contains(detail, "create the file") || !strings.Contains(detail, "printer 01P00A000000001") ||
+			!strings.Contains(detail, "Create the file") || !strings.Contains(detail, "printer 01P00A000000001") ||
 			strings.Contains(detail, `"access_code_file": "FILE"`) {
 			t.Fatalf("detail = %q", detail)
 		}
@@ -799,7 +799,7 @@ func TestAnEmptyAccessCodeFileIsNamed(t *testing.T) {
 	writeCode(t, p.AccessCodeFile, "")
 	r := newRig(t, p)
 	r.run()
-	if detail := r.state(StateNoAccessCode); !strings.Contains(detail, "write the code from the printer's screen to "+p.AccessCodeFile) ||
+	if detail := r.state(StateNoAccessCode); !strings.Contains(detail, "Write the code from the printer's screen to "+p.AccessCodeFile) ||
 		!strings.Contains(detail, "printer 01P00A000000001") {
 		t.Fatalf("detail = %q", detail)
 	}

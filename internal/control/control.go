@@ -201,7 +201,7 @@ func (s *Server) handle(conn net.Conn) {
 	}
 	if hello.Version != ProtocolVersion {
 		_ = send(conn, Message{Type: "error", Error: fmt.Sprintf(
-			"this daemon speaks control protocol %d and the client speaks %d; run the same layerdeck version for both", ProtocolVersion, hello.Version)})
+			"this daemon speaks control protocol %d and the client speaks %d. Run the same layerdeck version for both", ProtocolVersion, hello.Version)})
 		return
 	}
 	if send(conn, Message{Type: "handshake", Version: ProtocolVersion, RunID: s.runID}) != nil {

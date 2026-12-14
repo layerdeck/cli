@@ -14,7 +14,9 @@ import (
 	"github.com/layerdeck/cli/internal/hint"
 	"github.com/layerdeck/cli/internal/logx"
 	"github.com/layerdeck/cli/internal/netx"
+	"github.com/layerdeck/cli/internal/out"
 	"github.com/layerdeck/cli/internal/printhook"
+	"github.com/layerdeck/cli/internal/style"
 	"github.com/layerdeck/cli/internal/update"
 	"github.com/layerdeck/cli/internal/version"
 )
@@ -25,13 +27,13 @@ const configUsage = `usage: layerdeck config get [KEY]
 Reads or changes one setting in config.v2.json. get with no key lists them
 all. A running daemon applies a change at once. A secret is never given on
 the command line, where the shell's history would keep it: token and
-printers.SERIAL.access_code show only as "set" or "not set"; set the token
+printers.SERIAL.access_code show only as "set" or "not set". Set the token
 with layerdeck link, or put it in a file and set token_file
 (access_code_file for a printer). A read-only config (Nix, an
 administrator) is not changed: set prints the line to put in it.
 
   server                     the API server, https (http only to this
-                             machine); a new one drops the old one's token,
+                             machine). A new one drops the old one's token,
                              pending link and saved items
   site                       the website, for updates (link saves it)
   auto_update                true or false: the daemon updates itself
@@ -64,7 +66,7 @@ the printer fields).
 type errSecret struct{ key, how string }
 
 func (e errSecret) Error() string {
-	return fmt.Sprintf("%s is a secret and is never given on the command line, where the shell's history would keep it; %s", e.key, e.how)
+	return fmt.Sprintf("%s is a secret and is never given on the command line, where the shell's history would keep it. %s", e.key, style.Capital(e.how))
 }
 
 var errGetOnly = errors.New("can be read here but not set")
@@ -195,7 +197,7 @@ func findPrinter(c *config.Config, serial string) (*config.Printer, error) {
 			return &c.Printers[i], nil
 		}
 	}
-	return nil, fmt.Errorf("the config has no printer %s; see the printers with: %s", serial, hint.Command("config", "get"))
+	return nil, fmt.Errorf("the config has no printer %s. See the printers with: %s", serial, hint.Command("config", "get"))
 }
 
 // getKey is one key's value as config get shows it.
@@ -222,7 +224,7 @@ func getKey(c config.Config, key string) (string, error) {
 }
 
 func unknownKey(key string) error {
-	return fmt.Errorf("there is no setting %q; see them all with: %s", key, hint.Command("config", "--help"))
+	return fmt.Errorf("there is no setting %q. See them all with: %s", key, hint.Command("config", "--help"))
 }
 
 // setKey changes key to value in c.
@@ -235,7 +237,7 @@ func setKey(c *config.Config, key, value string) error {
 			return fmt.Errorf("%s %w: a certificate is trusted with layerdeck ams --trust-new-cert, and the printer id comes from your account", key, errGetOnly)
 		case "ip":
 			if strings.ContainsAny(value, " /\\@") {
-				return fmt.Errorf("%q is not a printer address; give its IP address or host name", value)
+				return fmt.Errorf("%q is not a printer address. Give its IP address or host name", value)
 			}
 		}
 		p, err := findPrinter(c, serial)
@@ -290,7 +292,7 @@ func runConfig(args []string, stdout, stderr io.Writer) int {
 	case args[0] == "get" && len(args) <= 2:
 		cfg, err := config.LoadReadOnly()
 		if err != nil {
-			fmt.Fprintf(stderr, "layerdeck config: %v\n", err)
+			lines(stderr).Error("layerdeck config: ", err.Error(), out.Fix{})
 			return 1
 		}
 		if len(args) == 1 {
@@ -299,7 +301,7 @@ func runConfig(args []string, stdout, stderr io.Writer) int {
 		}
 		v, err := getKey(cfg, args[1])
 		if err != nil {
-			fmt.Fprintf(stderr, "layerdeck config get: %v\n", err)
+			lines(stderr).Error("layerdeck config get: ", err.Error(), out.Fix{})
 			return 1
 		}
 		fmt.Fprintln(stdout, v)
@@ -307,22 +309,24 @@ func runConfig(args []string, stdout, stderr io.Writer) int {
 	case args[0] == "set" && len(args) == 3:
 		return configSet(args[1], args[2], stdout, stderr)
 	}
-	fmt.Fprintf(stderr, "layerdeck config: %q is not a config command\n%s", strings.Join(args, " "), configUsage)
+	usageError(stderr, "layerdeck config: ", fmt.Sprintf("%q is not a config command", strings.Join(args, " ")), configUsage)
 	return 2
 }
 
 func configSet(key, value string, stdout, stderr io.Writer) int {
+	o, e := lines(stdout), lines(stderr)
 	if key == "server" {
 		if _, err := api.ParseServer(value); err != nil {
-			fmt.Fprintf(stderr, "layerdeck config set server: %v; nothing was changed\n", err)
+			e.Error("layerdeck config set server: ", err.Error()+". Nothing was changed", out.Fix{})
 			return 1
 		}
 		cfg, err := printhook.SwitchServer(value)
 		if err != nil {
-			fmt.Fprintf(stderr, "layerdeck config set: %v\n", err)
+			e.Error("layerdeck config set: ", err.Error(), out.Fix{})
 			return 1
 		}
-		fmt.Fprintf(stdout, "server = %s\n", api.Shown(cfg.ServerOrDefault()))
+		line := "server = " + api.Shown(cfg.ServerOrDefault())
+		o.Line(style.Good, "Set "+line, line)
 		tellDaemonReload()
 		return 0
 	}
@@ -333,7 +337,7 @@ func configSet(key, value string, stdout, stderr io.Writer) int {
 		probe.Printers = []config.Printer{{Serial: serial}}
 	}
 	if err := setKey(&probe, key, value); err != nil {
-		fmt.Fprintf(stderr, "layerdeck config set %s: %v\n", key, err)
+		e.Error("layerdeck config set "+key+": ", err.Error(), out.Fix{})
 		return 1
 	}
 	var shown string
@@ -347,13 +351,13 @@ func configSet(key, value string, stdout, stderr io.Writer) int {
 	var ro *config.ReadOnlyError
 	switch {
 	case errors.As(err, &ro):
-		fmt.Fprintf(stderr, "layerdeck config set: %v; %s\n", ro, lineToAdd(key, value))
+		e.Error("layerdeck config set: ", ro.Error(), out.Fix{Text: style.Capital(lineToAdd(key, value))})
 		return 1
 	case err != nil:
-		fmt.Fprintf(stderr, "layerdeck config set %s: %v\n", key, err)
+		e.Error("layerdeck config set "+key+": ", err.Error(), out.Fix{})
 		return 1
 	}
-	fmt.Fprintf(stdout, "%s = %s\n", key, shown)
+	o.Line(style.Good, "Set "+key+" = "+shown, key+" = "+shown)
 	tellDaemonReload()
 	return 0
 }

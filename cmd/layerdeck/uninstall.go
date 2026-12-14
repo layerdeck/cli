@@ -17,8 +17,10 @@ import (
 	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/hint"
 	"github.com/layerdeck/cli/internal/launch"
+	"github.com/layerdeck/cli/internal/out"
 	"github.com/layerdeck/cli/internal/service"
 	"github.com/layerdeck/cli/internal/state"
+	"github.com/layerdeck/cli/internal/style"
 	"github.com/layerdeck/cli/internal/update"
 )
 
@@ -26,15 +28,15 @@ const uninstallUsage = `usage: layerdeck uninstall [--dry-run] [--yes]
 
 Removes the Layerdeck client from this computer, all of it:
 
-  1. the background service: stopped and removed, as service uninstall does;
-  2. the config folder, with the token and the printers' access codes;
+  1. the background service: stopped and removed, as service uninstall does.
+  2. the config folder, with the token and the printers' access codes.
   3. the state folder: the saved items waiting to be sent, the local
-     history and the learned printer addresses;
+     history and the learned printer addresses.
   4. this binary: its whole install folder when it is the installer's
-     (~/layerdeck; on Windows %LOCALAPPDATA%\Layerdeck\bin, inside the
-     config folder), else this file only;
+     (~/layerdeck, on Windows %LOCALAPPDATA%\Layerdeck\bin, inside the
+     config folder), else this file only.
   5. Linux and macOS: ~/.local/bin/layerdeck, only when it is a link to
-     this binary; macOS: the service's log ~/Library/Logs/layerdeck.log;
+     this binary. macOS: the service's log ~/Library/Logs/layerdeck.log.
      Windows: the %LOCALAPPDATA%\Layerdeck\bin entry in your PATH.
 
 It lists what it removes and asks first. Nothing else is touched: a
@@ -44,14 +46,14 @@ the config folder.
 
 Windows cannot delete a running program, so the last step there (this
 binary, its folder and the PATH entry) runs in a hidden PowerShell that
-starts when this command ends; uninstall prints the line to run by hand in
+starts when this command ends. Uninstall prints the line to run by hand in
 case it could not.
 
 The token is not revoked: revoke it on the website, on the Scripts page.
 To revoke it from here first, run unlink before uninstall.
 
   --dry-run  list what would be removed, and remove nothing
-  --yes      remove without asking; needed without a terminal
+  --yes      remove without asking. Needed without a terminal
 
 Exit 0 when everything listed is gone (or scheduled, on Windows), 1 when
 something could not be removed or you answered no, 2 on a usage error.
@@ -173,7 +175,7 @@ func planUninstall(in uninstallIn) uninstallPlan {
 		switch {
 		case !exists(dir):
 		case !safeTree(in.GOOS, dir, in.Home):
-			p.Leave = append(p.Leave, fmt.Sprintf("%s (%s): not a Layerdeck folder name, so it is not deleted; remove it yourself", dir, what))
+			p.Leave = append(p.Leave, fmt.Sprintf("%s (%s): not a Layerdeck folder name, so it is not deleted. Remove it yourself", dir, what))
 		default:
 			p.Remove = append(p.Remove, removal{Path: dir, What: what, Tree: true})
 		}
@@ -201,7 +203,7 @@ func planUninstall(in uninstallIn) uninstallPlan {
 		tree(in.StateDir, "the state: the saved items waiting to be sent, the local history, the learned printer addresses")
 	}
 	if in.ConfigFile != "" && !covered(in.ConfigFile) && exists(in.ConfigFile) {
-		p.Leave = append(p.Leave, in.ConfigFile+" (the config given with --config): not in the config folder; remove it yourself")
+		p.Leave = append(p.Leave, in.ConfigFile+" (the config given with --config): not in the config folder. Remove it yourself")
 	}
 	if in.GOOS == "darwin" {
 		file(service.LaunchdLog(service.Env{Home: in.Home}), "the background service's log")
@@ -311,7 +313,7 @@ func runUninstall(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		case "--yes", "-y":
 			yes = true
 		default:
-			fmt.Fprintf(stderr, "layerdeck uninstall: unknown argument %q\n%s", a, uninstallUsage)
+			usageError(stderr, "layerdeck uninstall: ", fmt.Sprintf("unknown argument %q", a), uninstallUsage)
 			return 2
 		}
 	}
@@ -320,33 +322,34 @@ func runUninstall(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	cfg, _ := config.LoadReadOnly()
 	revoke := revokePage(cfg)
 
+	o, e := lines(stdout), lines(stderr)
 	m := serviceManager(stdout, stderr)
 	var svc string
 	if m != nil {
 		st := serviceStatus(ctx)
 		switch st.State {
 		case service.Managed:
-			fmt.Fprintf(stderr, "layerdeck uninstall: the background service %s is managed outside Layerdeck (%s); remove it where it is configured, then run uninstall again; nothing was removed\n",
-				m.Unit(), st.Path)
+			e.Error("layerdeck uninstall: ", fmt.Sprintf("the background service %s is managed outside Layerdeck (%s)", m.Unit(), st.Path),
+				out.Fix{Text: "Remove it where it is configured, then run uninstall again. Nothing was removed"})
 			return 1
 		case service.Installed:
 			svc = m.Unit()
 		}
 	}
 
-	printPlan(stdout, svc, plan, revoke)
+	printPlan(o, svc, plan, revoke)
 	if dryRun {
-		fmt.Fprintln(stdout, "--dry-run: nothing was removed")
+		o.Line(style.Info, "Dry run: nothing was removed", "--dry-run: nothing was removed")
 		return 0
 	}
 	if !yes {
 		if !uninstallTerminal() {
-			fmt.Fprintf(stderr, "layerdeck uninstall: there is no terminal to ask in, so nothing was removed; to remove all of the above, run: %s\n",
-				hint.Command("uninstall", "--yes"))
+			e.Error("layerdeck uninstall: ", "there is no terminal to ask in, so nothing was removed",
+				out.Try("To remove all of the above, run", hint.Command("uninstall", "--yes")))
 			return 2
 		}
 		if !askYesNo(bufio.NewReader(uninstallInput), stdout)("Remove all of this?", false) {
-			fmt.Fprintln(stdout, "nothing was removed")
+			o.Info("nothing was removed")
 			return 1
 		}
 	}
@@ -355,13 +358,17 @@ func runUninstall(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	// one (no user bus over SSH), and with none it only says so.
 	if m != nil {
 		if err := m.Uninstall(ctx); err != nil {
-			fmt.Fprintf(stderr, "layerdeck uninstall: %v; nothing else was removed\n", err)
+			e.Error("layerdeck uninstall: ", err.Error()+". Nothing else was removed", out.Fix{})
 			return 1
 		}
 	}
 	if daemonStillRuns(ctx) {
-		fmt.Fprintf(stderr, "layerdeck uninstall: a Layerdeck daemon still runs, started outside the service (in a terminal?); stop it, then run: %s; nothing else was removed\n",
-			hint.Command("uninstall"))
+		e.Line(style.Bad, "A Layerdeck daemon still runs, started outside the service (in a terminal?). Nothing else was removed",
+			fmt.Sprintf("layerdeck uninstall: a Layerdeck daemon still runs, started outside the service (in a terminal?). Stop it, then run: %s. Nothing else was removed",
+				hint.Command("uninstall")))
+		if e.IsStyled() {
+			e.Try(out.Try("Stop it, then run", hint.Command("uninstall")))
+		}
 		return 1
 	}
 
@@ -375,13 +382,13 @@ func runUninstall(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		}
 		switch {
 		case err == nil || errors.Is(err, fs.ErrNotExist):
-			fmt.Fprintf(stdout, "removed %s\n", r.Path)
+			o.Success("removed " + r.Path)
 		case in.GOOS == "windows":
 			// The running binary, at least, is still there: the final
 			// step deletes what is left once this process has ended.
 		default:
 			ok = false
-			fmt.Fprintf(stderr, "could not remove %s (%v); remove it yourself\n", r.Path, err)
+			e.Error("", fmt.Sprintf("could not remove %s (%v)", r.Path, err), out.Fix{Text: "Remove it yourself"})
 		}
 	}
 	if in.GOOS == "windows" {
@@ -394,16 +401,16 @@ func runUninstall(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		script := windowsFinalStep(uninstallPID(), left, plan.InstallDir)
 		if err := uninstallSpawn(script); err != nil {
 			ok = false
-			fmt.Fprintf(stderr, "could not start the last step (%v); once this command has ended, finish it in PowerShell with:\n  powershell -NoProfile -EncodedCommand %s\n",
-				err, encodePowerShell(windowsFinalStep(0, left, plan.InstallDir)))
+			e.Fail(fmt.Sprintf("could not start the last step (%v). Once this command has ended, finish it in PowerShell with:\n  powershell -NoProfile -EncodedCommand %s",
+				err, encodePowerShell(windowsFinalStep(0, left, plan.InstallDir))))
 		} else if len(left) > 0 {
-			fmt.Fprintf(stdout, "Windows deletes %s once this command has ended, and takes %s out of your PATH; if anything is still there in a minute, run in PowerShell:\n  %s\n",
-				strings.Join(left, " and "), windowsPathEntry, removeItemLine(left))
+			o.Info(fmt.Sprintf("Windows deletes %s once this command has ended, and takes %s out of your PATH. If anything is still there in a minute, run in PowerShell:\n  %s",
+				strings.Join(left, " and "), windowsPathEntry, removeItemLine(left)))
 		} else {
-			fmt.Fprintf(stdout, "Windows takes %s out of your PATH once this command has ended\n", windowsPathEntry)
+			o.Info(fmt.Sprintf("Windows takes %s out of your PATH once this command has ended", windowsPathEntry))
 		}
 	}
-	fmt.Fprintf(stdout, "this computer's token stays valid until you revoke it on the website: %s\n", revoke)
+	o.Info("this computer's token stays valid until you revoke it on the website: " + revoke)
 	if ok {
 		return 0
 	}
@@ -426,30 +433,38 @@ func daemonStillRuns(ctx context.Context) bool {
 }
 
 // printPlan says what uninstall removes and what it leaves.
-func printPlan(w io.Writer, unit string, p uninstallPlan, revoke string) {
-	fmt.Fprintln(w, "layerdeck uninstall removes:")
+func printPlan(o *out.Out, unit string, p uninstallPlan, revoke string) {
+	w, st := o.Writer(), o.Style()
+	item := func(text, what string) {
+		line := "  " + out.Highlight(st, text)
+		if what != "" {
+			line += "  " + st.Dim("("+what+")")
+		}
+		fmt.Fprintln(w, line)
+	}
+	o.Heading("layerdeck uninstall removes:")
 	if unit != "" {
-		fmt.Fprintf(w, "  the background service %s (stopped, then removed)\n", unit)
+		item("the background service "+unit+" (stopped, then removed)", "")
 	}
 	for _, r := range p.Remove {
-		fmt.Fprintf(w, "  %s  (%s)\n", r.Path, r.What)
+		item(r.Path, r.What)
 	}
 	if p.PathEntry {
-		fmt.Fprintf(w, "  %s in your PATH\n", windowsPathEntry)
+		item(windowsPathEntry+" in your PATH", "")
 	}
 	if unit == "" && len(p.Remove) == 0 && !p.PathEntry {
-		fmt.Fprintln(w, "  nothing: no Layerdeck service, folder or binary was found")
+		item("nothing: no Layerdeck service, folder or binary was found", "")
 	}
 	if unit == "" {
-		fmt.Fprintln(w, "No background service is installed.")
+		o.Info("No background service is installed.")
 	}
 	if len(p.Leave) > 0 {
-		fmt.Fprintln(w, "It leaves:")
+		o.Heading("It leaves:")
 		for _, l := range p.Leave {
-			fmt.Fprintf(w, "  %s\n", l)
+			item(l, "")
 		}
 	}
-	fmt.Fprintf(w, "It does not revoke this computer's token: revoke it on the website, %s\n", revoke)
+	o.Info("It does not revoke this computer's token: revoke it on the website, " + revoke)
 }
 
 // psQuote is s as a PowerShell single-quoted string.
@@ -473,7 +488,7 @@ func windowsFinalStep(pid int, paths []string, binDir string) string {
 	var b strings.Builder
 	b.WriteString("$ErrorActionPreference = 'SilentlyContinue'\n")
 	b.WriteString("$k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)\n")
-	fmt.Fprintf(&b, "$k.SetValue('Path', (($k.GetValue('Path', '', 'DoNotExpandEnvironmentNames') -split ';') | Where-Object { $_ -and $_ -ne %s -and $_ -ne %s }) -join ';', 'ExpandString')\n",
+	fmt.Fprintf(&b, "$k.SetValue('Path', (($k.GetValue('Path', '', 'DoNotExpandEnvironmentNames') -split ';') | Where-Object { $_ -and $_ -ne %s -and $_ -ne %s }) -join ';', 'ExpandString')\n", //tui-text:allow PowerShell
 		psQuote(windowsPathEntry), psQuote(binDir))
 	b.WriteString("$k.Close()\n")
 	b.WriteString("[Environment]::SetEnvironmentVariable('LayerdeckPathChanged', $null, 'User')\n")
@@ -486,7 +501,7 @@ func windowsFinalStep(pid int, paths []string, binDir string) string {
 			quoted[i] = psQuote(p)
 		}
 		fmt.Fprintf(&b, "$paths = @(%s)\n", strings.Join(quoted, ", "))
-		b.WriteString("for ($i = 0; $i -lt 30; $i++) {\n")
+		b.WriteString("for ($i = 0; $i -lt 30; $i++) {\n") //tui-text:allow PowerShell
 		b.WriteString("  $left = @($paths | Where-Object { Test-Path -LiteralPath $_ })\n")
 		b.WriteString("  if ($left.Count -eq 0) { break }\n")
 		b.WriteString("  $left | ForEach-Object { Remove-Item -LiteralPath $_ -Recurse -Force }\n")

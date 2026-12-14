@@ -18,6 +18,7 @@ import (
 	"github.com/layerdeck/cli/internal/logx"
 	"github.com/layerdeck/cli/internal/printer/bambu"
 	"github.com/layerdeck/cli/internal/printer/driver"
+	"github.com/layerdeck/cli/internal/style"
 	"github.com/layerdeck/cli/internal/watcher"
 )
 
@@ -147,11 +148,11 @@ func (r *runner) accessCode(entry config.Printer) (string, error) {
 	}
 	code, err := entry.AccessCodeValue()
 	if err != nil {
-		return "", fmt.Errorf("no LAN access code for printer %s (%w); %s", entry.Serial, err, codeFix(entry))
+		return "", fmt.Errorf("no LAN access code for printer %s (%w). %s", entry.Serial, err, style.Capital(codeFix(entry)))
 	}
 	if code == "" {
-		return "", fmt.Errorf("no LAN access code for printer %s; %s (the code is on the printer's screen), "+
-			"or set LAYERDECK_ACCESS_CODE and pass --serial %s", entry.Serial, codeFix(entry), entry.Serial)
+		return "", fmt.Errorf("no LAN access code for printer %s. %s (the code is on the printer's screen), "+
+			"or set LAYERDECK_ACCESS_CODE and pass --serial %s", entry.Serial, style.Capital(codeFix(entry)), entry.Serial)
 	}
 	return code, nil
 }
@@ -222,7 +223,7 @@ func (r *runner) sync(ctx context.Context, p *printer, observed time.Time) ([]ma
 		}
 		switch status {
 		case "auto_assigned":
-			r.say("slot %d: matched automatically; undo on the printer page if it is wrong", int(index)+1)
+			r.say("slot %d: matched automatically. Undo on the printer page if it is wrong", int(index)+1)
 		case "needs_confirmation":
 			if r.o.ask {
 				break // the question follows
@@ -244,13 +245,13 @@ func serverError(serial string, err error) error {
 	case http.StatusUnauthorized:
 		return errors.New(hint.RejectedToken())
 	case http.StatusGone:
-		return fmt.Errorf("printer %s was archived on the website; restore it there to sync it again", serial)
+		return fmt.Errorf("printer %s was archived on the website. Restore it there to sync it again", serial)
 	case http.StatusTooManyRequests:
 		wait := "a minute"
 		if s := he.Header.Get("Retry-After"); s != "" {
 			wait = clean(s) + " s"
 		}
-		return fmt.Errorf("the server asked to wait %s; try again then", wait)
+		return fmt.Errorf("the server asked to wait %s. Try again then", wait)
 	}
 	if msg := serverMessage(he.Body); msg != "" {
 		return fmt.Errorf("the server answered %d: %s", he.Status, msg)

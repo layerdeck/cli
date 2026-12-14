@@ -103,7 +103,7 @@ func (l *Linker) Start(ctx context.Context, cfg *config.Config, announce bool) (
 // refused before anything is sent: its claim secret is that server's.
 func (l *Linker) ClaimOnce(ctx context.Context, cfg *config.Config, p config.PendingLink) (string, error) {
 	if p.Server != "" && !api.SameServer(p.Server, cfg.ServerOrDefault()) {
-		return "", fmt.Errorf("the pending link %s was started with %s, not %s, so its claim secret is not sent; start a new link with: %s",
+		return "", fmt.Errorf("the pending link %s was started with %s, not %s, so its claim secret is not sent. Start a new link with: %s",
 			p.Code, api.Shown(p.Server), api.Shown(cfg.ServerOrDefault()), hint.Command("link"))
 	}
 	status, body, err := l.Client.Do(ctx, http.MethodPost, cfg.ServerOrDefault(), "/v1/link/claim",
@@ -168,7 +168,7 @@ func pendingFor(cfg config.Config) *config.PendingLink {
 // EnsureToken and Interactive call it before any request.
 func canSaveToken(cfg config.Config) error {
 	if why := config.ReadOnly(); why != "" && cfg.TokenFile == "" {
-		return fmt.Errorf("%w; it cannot take a token, so add %s to it naming a file this user can write, then run: %s",
+		return fmt.Errorf("%w. It cannot take a token, so add %s to it naming a file this user can write, then run: %s",
 			&config.ReadOnlyError{Path: config.Path(), Reason: why}, config.Line("token_file", "FILE"), hint.Command("link"))
 	}
 	return config.CheckTokenFile(cfg)

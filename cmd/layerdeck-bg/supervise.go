@@ -44,7 +44,7 @@ func supervise(ctx context.Context, start func() (int, error), wait func(context
 			what, code = err.Error(), 1
 		}
 		if what != last {
-			logf("%s; it starts again in a minute, and again after each failure, while the scheduled task runs", what)
+			logf("%s. It starts again in a minute, and again after each failure, while the scheduled task runs", what)
 			last = what
 		}
 		wait(ctx, restartDelay)
@@ -86,7 +86,7 @@ func handOver(nested bool, runNew func() (int, error), logf func(string, ...any)
 		code, err := runNew()
 		switch {
 		case err != nil:
-			logf("could not start the updated launcher (%v); sign out and in again, or restart the computer, to start it", err)
+			logf("could not start the updated launcher (%v). Sign out and in again, or restart the computer, to start it", err)
 			return 1
 		case code != relaunchExitCode:
 			return code

@@ -189,7 +189,7 @@ func TestStatusAndDoctorLeavePythonsOutboxAlone(t *testing.T) {
 func TestRunFailureMessages(t *testing.T) {
 	defer hint.SetProgram("/opt/ld/layerdeck")()
 	sock := filepath.Join(t.TempDir(), "layerdeck", "control.sock")
-	fixed := &control.FixedError{Err: errors.New(sock + " exists and is not a socket, so Layerdeck will not remove it; move it away and try again")}
+	fixed := &control.FixedError{Err: errors.New(sock + " exists and is not a socket, so Layerdeck will not remove it. Move it away and try again")}
 	if got := runFailure(fixed, sock, false); got != fixed.Error() {
 		t.Errorf("a fixed error: %q", got)
 	}
@@ -207,7 +207,7 @@ func TestRunFailureMessages(t *testing.T) {
 		t.Errorf("a raw error does not name the folder: %q", got)
 	}
 	lost := errors.New("the control socket " + sock + " stopped serving (EOF)")
-	if got := runFailure(lost, sock, true); !strings.HasSuffix(got, "; start it again with: /opt/ld/layerdeck run") {
+	if got := runFailure(lost, sock, true); !strings.HasSuffix(got, ". Start it again with: /opt/ld/layerdeck run") {
 		t.Errorf("a lost socket: %q", got)
 	}
 }
@@ -239,7 +239,7 @@ func TestRunThatCannotStartShowsListensFix(t *testing.T) {
 	if code := runDaemon(context.Background(), nil, &errOut); code != 1 {
 		t.Fatalf("exit %d", code)
 	}
-	if got := errOut.String(); !strings.Contains(got, "move it away and try again") || strings.Contains(got, "start it again") {
+	if got := errOut.String(); !strings.Contains(got, "Move it away and try again") || strings.Contains(got, "start it again") {
 		t.Errorf("stderr %q", got)
 	}
 	logged, err := os.ReadFile(log)

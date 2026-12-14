@@ -18,6 +18,7 @@ import (
 	"github.com/layerdeck/cli/internal/history"
 	"github.com/layerdeck/cli/internal/logx"
 	"github.com/layerdeck/cli/internal/netx"
+	"github.com/layerdeck/cli/internal/out"
 	"github.com/layerdeck/cli/internal/outbox"
 	"github.com/layerdeck/cli/internal/printhook"
 	"github.com/layerdeck/cli/internal/state"
@@ -44,42 +45,43 @@ func runUnlink(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			fmt.Fprint(stdout, unlinkUsage)
 			return 0
 		}
-		fmt.Fprintf(stderr, "layerdeck unlink: unknown argument %q\n%s", args[0], unlinkUsage)
+		usageError(stderr, "layerdeck unlink: ", fmt.Sprintf("unknown argument %q", args[0]), unlinkUsage)
 		return 2
 	}
 	logx.Setup(printhook.LogPath())
 	defer logx.Close()
+	o, e := lines(stdout), lines(stderr)
 	cfg, err := config.Load()
 	if err != nil {
-		fmt.Fprintf(stderr, "layerdeck unlink: %v; nothing was changed\n", err)
+		e.Error("layerdeck unlink: ", err.Error()+". Nothing was changed", out.Fix{})
 		return 1
 	}
 	token, err := cfg.TokenValue()
 	if err != nil {
-		fmt.Fprintf(stderr, "layerdeck unlink: %v; nothing was changed\n", err)
+		e.Error("layerdeck unlink: ", err.Error()+". Nothing was changed", out.Fix{})
 		return 1
 	}
 	ok := true
 	server := api.Shown(cfg.ServerOrDefault())
 	if token == "" {
-		fmt.Fprintln(stdout, "this computer has no token, so there is none to revoke")
+		o.Info("this computer has no token, so there is none to revoke")
 	} else if err := revokeToken(ctx, cfg.ServerOrDefault(), token); err != nil {
 		ok = false
-		fmt.Fprintf(stderr, "could not revoke this computer's token on %s (%v); it stays valid there until you revoke it on the website: %s\n",
-			server, err, revokePage(cfg))
+		e.Fail(fmt.Sprintf("could not revoke this computer's token on %s (%v). It stays valid there until you revoke it on the website: %s",
+			server, err, revokePage(cfg)))
 		logx.Warnf("unlink: the token could not be revoked on %s (%v); it is removed here only", server, err)
 	} else {
-		fmt.Fprintf(stdout, "revoked this computer's token on %s\n", server)
+		o.Success("revoked this computer's token on " + server)
 		logx.Infof("unlink: revoked this computer's token on %s", server)
 	}
-	if !forgetToken(stdout, stderr) {
+	if !forgetToken(o, e) {
 		ok = false
 	}
-	if !clearState(stdout, stderr) {
+	if !clearState(o, e) {
 		ok = false
 	}
 	tellDaemonReload()
-	fmt.Fprintf(stdout, "link this computer again with: %s\n", hint.Command("link"))
+	o.Hint("link this computer again with: " + hint.Command("link"))
 	if ok {
 		return 0
 	}
@@ -111,7 +113,7 @@ func revokePage(cfg config.Config) string {
 
 // forgetToken removes the token and any pending link from the config, and
 // the token_file when it is this user's to remove.
-func forgetToken(stdout, stderr io.Writer) bool {
+func forgetToken(o, e *out.Out) bool {
 	var tokenFile string
 	err := config.Update(func(c *config.Config) (bool, error) {
 		changed := c.Token != "" || c.PendingLink != nil
@@ -124,27 +126,28 @@ func forgetToken(stdout, stderr io.Writer) bool {
 		cfg, _ := config.LoadReadOnly()
 		tokenFile = cfg.TokenFile
 		if cfg.Token != "" {
-			fmt.Fprintf(stderr, "%v; remove the line %q from it by hand\n", ro, "token")
+			e.Error("", ro.Error(), out.Fix{Text: fmt.Sprintf("Remove the line %q from it by hand", "token")})
 			return false
 		}
 	case err != nil:
-		fmt.Fprintf(stderr, "could not remove the token from the config (%v); remove the line %q from %s by hand\n", err, "token", config.Path())
+		e.Error("", fmt.Sprintf("could not remove the token from the config (%v)", err),
+			out.Fix{Text: fmt.Sprintf("Remove the line %q from %s by hand", "token", config.Path())})
 		return false
 	}
 	if tokenFile == "" {
-		fmt.Fprintln(stdout, "removed the token from the config")
+		o.Success("removed the token from the config")
 		return true
 	}
 	path := config.SecretPath(tokenFile)
 	if err := config.CheckTokenFile(config.Config{TokenFile: tokenFile}); err != nil {
-		fmt.Fprintf(stderr, "%v; empty %s yourself\n", err, path)
+		e.Error("", err.Error(), out.Fix{Text: "Empty " + path + " yourself"})
 		return false
 	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		fmt.Fprintf(stderr, "could not remove the token file %s (%v); remove it yourself\n", path, err)
+		e.Error("", fmt.Sprintf("could not remove the token file %s (%v)", path, err), out.Fix{Text: "Remove it yourself"})
 		return false
 	}
-	fmt.Fprintf(stdout, "removed the token file %s\n", path)
+	o.Success("removed the token file " + path)
 	return true
 }
 
@@ -152,11 +155,11 @@ func forgetToken(stdout, stderr io.Writer) bool {
 // saved item, waiting or rejected, whatever its server; this config's
 // pending link; the local history; the learned printer addresses. Python's
 // outbox, when it is this one too, is left as it is.
-func clearState(stdout, stderr io.Writer) bool {
+func clearState(o, e *out.Out) bool {
 	lock, err := state.LockQueue(2 * time.Second)
 	if err != nil {
-		fmt.Fprintf(stderr, "could not clear the saved items in %s (%v); clear them with: %s\n",
-			state.OutboxDir(), err, hint.Command("outbox", "clear", "--other-servers"))
+		e.Error("", fmt.Sprintf("could not clear the saved items in %s (%v)", state.OutboxDir(), err),
+			out.Try("Clear them with", hint.Command("outbox", "clear", "--other-servers")))
 		return false
 	}
 	defer func() { _ = lock.Unlock() }()
@@ -166,19 +169,19 @@ func clearState(stdout, stderr io.Writer) bool {
 		Keep:   []string{outbox.PythonDir(config.PythonPath())},
 	})
 	if err != nil {
-		fmt.Fprintf(stderr, "could not clear the saved items in %s (%v)\n", state.OutboxDir(), err)
+		e.Fail(fmt.Sprintf("could not clear the saved items in %s (%v)", state.OutboxDir(), err))
 		return false
 	}
 	ok := true
 	if err := history.Clear(); err != nil {
-		fmt.Fprintf(stderr, "could not remove %s (%v); remove it yourself\n", history.Path(), err)
+		e.Error("", fmt.Sprintf("could not remove %s (%v)", history.Path(), err), out.Fix{Text: "Remove it yourself"})
 		ok = false
 	}
 	if err := os.Remove(addrbook.Path()); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		fmt.Fprintf(stderr, "could not remove %s (%v); remove it yourself\n", addrbook.Path(), err)
+		e.Error("", fmt.Sprintf("could not remove %s (%v)", addrbook.Path(), err), out.Fix{Text: "Remove it yourself"})
 		ok = false
 	}
-	fmt.Fprintf(stdout, "cleared the state folder %s: %d saved items, the local history and the learned printer addresses\n", state.Dir(), dropped)
+	o.Success(fmt.Sprintf("cleared the state folder %s: %d saved items, the local history and the learned printer addresses", state.Dir(), dropped))
 	logx.Infof("unlink: cleared %s (%d saved items)", state.Dir(), dropped)
 	return ok
 }

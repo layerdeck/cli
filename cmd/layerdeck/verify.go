@@ -8,8 +8,10 @@ import (
 	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/hint"
 	"github.com/layerdeck/cli/internal/logx"
+	"github.com/layerdeck/cli/internal/out"
 	"github.com/layerdeck/cli/internal/printhook"
 	"github.com/layerdeck/cli/internal/release"
+	"github.com/layerdeck/cli/internal/style"
 	"github.com/layerdeck/cli/internal/update"
 	"github.com/layerdeck/cli/internal/version"
 )
@@ -31,57 +33,66 @@ func runVerify(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			fmt.Fprint(stdout, verifyUsage)
 			return 0
 		}
-		fmt.Fprintf(stderr, "layerdeck verify: unknown argument %q\n%s", args[0], verifyUsage)
+		usageError(stderr, "layerdeck verify: ", fmt.Sprintf("unknown argument %q", args[0]), verifyUsage)
 		return 2
 	}
 	logx.Setup(printhook.LogPath())
 	defer logx.Close()
+	o := lines(stdout)
+	// failed is a FAILED: line on stdout (install.ps1 shows verify's output
+	// as it is), with the fix on a Try line in a terminal.
+	failed := func(msg string, fix out.Fix) int {
+		plain := "FAILED: " + msg
+		if fix.Text != "" {
+			plain += ". " + fix.Plain()
+		}
+		o.Line(style.Bad, msg, plain)
+		if o.IsStyled() {
+			o.Try(fix)
+		}
+		return 1
+	}
 	current := version.Version
 	channel, err := release.Channel(current)
 	if err != nil {
-		fmt.Fprintf(stdout, "FAILED: this layerdeck is a build of version %q, not a release, so no signed manifest names it\n", current)
-		return 1
+		return failed(fmt.Sprintf("this layerdeck is a build of version %q, not a release, so no signed manifest names it", current), out.Fix{})
 	}
 	cfg, err := config.LoadReadOnly()
 	if err != nil {
-		fmt.Fprintf(stdout, "FAILED: %v\n", err)
-		return 1
+		return failed(err.Error(), out.Fix{})
 	}
 	site, err := update.Site(cfg)
 	if err != nil {
-		fmt.Fprintf(stdout, "FAILED: %v\n", err)
-		return 1
+		return failed(err.Error(), out.Fix{})
 	}
 	m, err := updateSource(site).Manifest(ctx, channel)
 	if err != nil {
-		fmt.Fprintf(stdout, "FAILED: %v\n", err)
-		return 1
+		return failed(err.Error(), out.Fix{})
 	}
 	if m.Version != current {
-		fmt.Fprintf(stdout, "FAILED: the %s channel now serves %s, not this layerdeck's %s, so this binary cannot be checked against a signed manifest; update it with: %s\n",
-			channel, m.Version, current, hint.Command("update"))
-		return 1
+		return failed(fmt.Sprintf("the %s channel now serves %s, not this layerdeck's %s, so this binary cannot be checked against a signed manifest",
+			channel, m.Version, current), out.Try("Update it with", hint.Command("update")))
 	}
 	targets, err := update.Targets(hint.Program(), updateGOOS, updateGOARCH)
 	if err != nil {
-		fmt.Fprintf(stdout, "FAILED: %v\n", err)
-		return 1
+		return failed(err.Error(), out.Fix{})
 	}
-	failed := false
+	bad := false
 	for _, v := range update.Verify(targets, m) {
 		switch {
 		case v.Err != nil:
-			failed = true
-			fmt.Fprintf(stdout, "FAILED: %s: %v\n", v.Path, v.Err)
+			bad = true
+			failed(fmt.Sprintf("%s: %v", v.Path, v.Err), out.Fix{})
 		case !v.OK():
-			failed = true
-			fmt.Fprintf(stdout, "FAILED: %s is not the released %s: its SHA-256 is %s, the signed manifest of %s says %s; install the release again with: %s\n",
-				v.Path, v.Asset, v.SHA256, m.Version, v.Want, hint.Command("update", "--to", m.Version))
+			bad = true
+			failed(fmt.Sprintf("%s is not the released %s: its SHA-256 is %s, the signed manifest of %s says %s", v.Path, v.Asset, v.SHA256, m.Version, v.Want),
+				out.Try("Install the release again with", hint.Command("update", "--to", m.Version)))
 		default:
-			fmt.Fprintf(stdout, "ok: %s is the released %s of layerdeck %s (SHA-256 %s)\n", v.Path, v.Asset, m.Version, v.SHA256)
+			text := fmt.Sprintf("%s is the released %s of layerdeck %s (SHA-256 %s)", v.Path, v.Asset, m.Version, v.SHA256)
+			o.Line(style.Good, text, "ok: "+text)
 		}
 	}
-	if failed {
+	if bad {
 		return 1
 	}
 	return 0

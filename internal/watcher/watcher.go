@@ -379,8 +379,8 @@ func (w *Watcher) connect(ctx context.Context, p driver.Printer, report func(sta
 		// Not wrapped: it is not the printer's problem, so it must not
 		// read as one a person has to fix.
 		logx.Infof("%s: no connection at %s, %s (%v); trying the next address", serial, c.address, c.from, err)
-		skipped = fmt.Errorf("printer %s did not work at %s, %s (%v), and the config gives no address; "+
-			"put the printer's address as %s in the entry of printer %s in %s", serial, c.address, c.from, err,
+		skipped = fmt.Errorf("printer %s did not work at %s, %s (%v), and the config gives no address. "+
+			"Put the printer's address as %s in the entry of printer %s in %s", serial, c.address, c.from, err,
 			config.Line("ip", "ADDRESS"), serial, config.Path())
 	}
 	switch {
@@ -545,14 +545,14 @@ func (w *Watcher) stuck(err error) (state, detail string, ok bool) {
 	var trust *driver.TrustError
 	switch {
 	case errors.Is(err, errArchived):
-		return StateArchived, "printer " + serial + " was archived on the website; restore it there to follow it again", true
+		return StateArchived, "printer " + serial + " was archived on the website. Restore it there to follow it again", true
 	case errors.Is(err, driver.ErrNoAddress):
-		return StateNoAddress, "no address for printer " + serial + "; put " + config.Line("ip", "ADDRESS") + " " + entry, true
+		return StateNoAddress, "no address for printer " + serial + ". Put " + config.Line("ip", "ADDRESS") + " " + entry, true
 	case errors.Is(err, driver.ErrNoAccessCode):
 		return StateNoAccessCode, w.noAccessCode(err, entry), true
 	case errors.As(err, &trust) && errors.Is(err, driver.ErrNotTrusted):
 		return StateNotTrusted, "the certificate of printer " + serial + " is not trusted yet (sha256 " + trust.Presented +
-			"); trust it with " + hint.Command("ams", "--serial", serial, "--trust-new-cert", trust.Presented), true
+			"). Trust it with " + hint.Command("ams", "--serial", serial, "--trust-new-cert", trust.Presented), true
 	case errors.As(err, &trust) && errors.Is(err, driver.ErrCertificateChanged):
 		head := "printer " + serial + " presented a different certificate than before (sha256 " +
 			trust.Presented + "), so the access code was not sent"
@@ -566,17 +566,17 @@ func (w *Watcher) stuck(err error) (state, detail string, ok bool) {
 			return StateWrongPrinter, err.Error() + ". " + elsewhere, true
 		}
 		// The CA file is fine: the address or the serial is not.
-		return StateWrongPrinter, err.Error() + "; put the address of printer " + serial + " as " + config.Line("ip", "ADDRESS") +
+		return StateWrongPrinter, err.Error() + ". Put the address of printer " + serial + " as " + config.Line("ip", "ADDRESS") +
 			" " + entry + ", or, if the printer at that address is the one you mean, its serial as " + config.Line("serial", "SERIAL"), true
 	case errors.Is(err, driver.ErrCAFile):
-		return StateCAFile, err.Error() + "; check that the file holds the CA certificate (PEM) that signed the certificate of printer " +
+		return StateCAFile, err.Error() + ". Check that the file holds the CA certificate (PEM) that signed the certificate of printer " +
 			serial + ", or name another with " + config.Line("ca_file", "FILE") + " " + entry, true
 	case errors.Is(err, driver.ErrAccessRefused):
 		fix := "put " + config.Line("access_code_file", "FILE") + " " + entry
 		if file := w.printer.AccessCodeFile; file != "" {
 			fix = "write it to " + config.SecretPath(file)
 		}
-		return StateAccessRefused, "printer " + serial + " refused the LAN access code; check the code on the printer's screen and " + fix, true
+		return StateAccessRefused, "printer " + serial + " refused the LAN access code. Check the code on the printer's screen and " + fix, true
 	}
 	return "", "", false
 }
@@ -593,7 +593,7 @@ func (w *Watcher) elsewhere(entry string) (string, bool) {
 		return "The printer announced itself at " + address + ", and is being tried there", true
 	}
 	return "The printer announced itself at " + address + ", but did not connect there either (" + why.Error() +
-		"); if that is the printer, put " + config.Line("ip", address) + " " + entry, true
+		"). If that is the printer, put " + config.Line("ip", address) + " " + entry, true
 }
 
 // noAccessCode is the detail for a missing access code. An entry that names
@@ -603,14 +603,14 @@ func (w *Watcher) noAccessCode(err error, entry string) string {
 	head := "no LAN access code for printer " + w.printer.Serial
 	file := w.printer.AccessCodeFile
 	if file == "" {
-		return head + "; put " + config.Line("access_code_file", "FILE") + " " + entry + " (the code is on the printer's screen)"
+		return head + ". Put " + config.Line("access_code_file", "FILE") + " " + entry + " (the code is on the printer's screen)"
 	}
 	path := config.SecretPath(file)
 	if pe := (*fs.PathError)(nil); errors.As(err, &pe) {
-		return head + ": cannot read " + path + " (" + pe.Err.Error() + "); create the file or make it readable, " +
+		return head + ": cannot read " + path + " (" + pe.Err.Error() + "). Create the file or make it readable, " +
 			"and write the code from the printer's screen to " + path
 	}
-	return head + ": " + path + " is empty; write the code from the printer's screen to " + path
+	return head + ": " + path + " is empty. Write the code from the printer's screen to " + path
 }
 
 // follow handles one session's events until it ends.

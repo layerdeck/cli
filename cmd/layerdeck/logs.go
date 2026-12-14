@@ -13,8 +13,10 @@ import (
 
 	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/netx"
+	"github.com/layerdeck/cli/internal/out"
 	"github.com/layerdeck/cli/internal/printhook"
 	"github.com/layerdeck/cli/internal/service"
+	"github.com/layerdeck/cli/internal/style"
 )
 
 const logsUsage = `usage: layerdeck logs [-n N] [-f]
@@ -53,15 +55,15 @@ func runLogsUntil(ctx context.Context, args []string, stdout, stderr io.Writer) 
 			fmt.Fprint(stdout, logsUsage)
 			return 0
 		}
-		fmt.Fprintf(stderr, "layerdeck logs: %v\n%s", err, logsUsage)
+		usageError(stderr, "layerdeck logs: ", err.Error(), logsUsage)
 		return 2
 	}
 	if fs.NArg() > 0 {
-		fmt.Fprintf(stderr, "layerdeck logs: unknown argument %q\n%s", fs.Arg(0), logsUsage)
+		usageError(stderr, "layerdeck logs: ", fmt.Sprintf("unknown argument %q", fs.Arg(0)), logsUsage)
 		return 2
 	}
 	if *n < 1 || *n > control.MaxLogLines {
-		fmt.Fprintf(stderr, "layerdeck logs: -n must be 1 to %d\n", control.MaxLogLines)
+		lines(stderr).Error("layerdeck logs: ", fmt.Sprintf("-n must be 1 to %d", control.MaxLogLines), out.Fix{})
 		return 2
 	}
 	fetch := func(count int, after int) (control.Logs, error) {
@@ -69,10 +71,15 @@ func runLogsUntil(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	}
 	got, err := fetch(*n, 0)
 	if err != nil {
+		e := lines(stderr)
 		if errors.Is(err, control.ErrNoDaemon) {
-			fmt.Fprintf(stderr, "no Layerdeck daemon is running, so no recent lines are kept; %s\n", logPlaces())
+			e.Line(style.Info, "No Layerdeck daemon is running, so no recent lines are kept",
+				"no Layerdeck daemon is running, so no recent lines are kept. "+logPlaces())
+			if e.IsStyled() {
+				e.Hint(logPlaces())
+			}
 		} else {
-			fmt.Fprintf(stderr, "layerdeck logs: %v; %s\n", err, logPlaces())
+			e.ErrorNote("layerdeck logs: ", err.Error(), logPlaces())
 		}
 		return 1
 	}
@@ -99,6 +106,7 @@ type followPace struct {
 // daemon does not answer, as while it restarts, it asks again for up to
 // gone, then says where the log is and returns 1.
 func followLogs(ctx context.Context, fetch func(int, int) (control.Logs, error), seen control.Logs, f followPace, stdout, stderr io.Writer) int {
+	o, e := lines(stdout), lines(stderr)
 	after, run := seen.Last, seen.Run
 	t := time.NewTimer(f.poll)
 	defer t.Stop()
@@ -118,7 +126,8 @@ func followLogs(ctx context.Context, fetch func(int, int) (control.Logs, error),
 				if got.Run != "" {
 					which = " (run " + got.Run + ")"
 				}
-				fmt.Fprintf(stdout, "--- the Layerdeck daemon started again%s; its log from its first line kept:\n", which)
+				o.Line(style.Info, "The Layerdeck daemon started again"+which+". Its log from its first line kept:",
+					"--- the Layerdeck daemon started again"+which+". Its log from its first line kept:")
 			}
 		}
 		switch {
@@ -126,10 +135,11 @@ func followLogs(ctx context.Context, fetch func(int, int) (control.Logs, error),
 			return 0
 		case err != nil && lost.IsZero():
 			lost = f.now()
-			fmt.Fprintf(stderr, "layerdeck logs: the daemon does not answer (%v); waiting up to %s for it to start again\n", err, f.gone)
+			e.Line(style.Warn, fmt.Sprintf("The daemon does not answer (%v). Waiting up to %s for it to start again", err, f.gone),
+				fmt.Sprintf("layerdeck logs: the daemon does not answer (%v). Waiting up to %s for it to start again", err, f.gone))
 			continue
 		case err != nil && f.now().Sub(lost) >= f.gone:
-			fmt.Fprintf(stderr, "layerdeck logs: the daemon has not answered for %s (%v); %s\n", f.gone, err, logPlaces())
+			e.ErrorNote("layerdeck logs: ", fmt.Sprintf("the daemon has not answered for %s (%v)", f.gone, err), logPlaces())
 			return 1
 		case err != nil:
 			continue
@@ -145,14 +155,14 @@ func followLogs(ctx context.Context, fetch func(int, int) (control.Logs, error),
 // logPlaces names where the daemon's log is, and what its service
 // manager keeps of its output.
 func logPlaces() string {
-	where := "its log is the file " + printhook.LogPath()
+	where := "Its log is the file " + printhook.LogPath()
 	switch serviceGOOS {
 	case "linux":
-		where += "; what the service printed is in: journalctl --user -u " + service.SystemdUnit
+		where += ". What the service printed is in: journalctl --user -u " + service.SystemdUnit
 	case "darwin":
 		home, err := os.UserHomeDir()
 		if err == nil {
-			where += "; what the service printed is in " + service.LaunchdLog(service.Env{Home: home})
+			where += ". What the service printed is in " + service.LaunchdLog(service.Env{Home: home})
 		}
 	}
 	return where

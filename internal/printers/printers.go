@@ -10,13 +10,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/layerdeck/cli/internal/config"
+	"github.com/layerdeck/cli/internal/out"
 	"github.com/layerdeck/cli/internal/printer/driver"
+	"github.com/layerdeck/cli/internal/style"
 	"github.com/layerdeck/cli/internal/termsafe"
 )
 
@@ -115,7 +118,8 @@ func Command(ctx context.Context, args []string, discover Discover, stdout, stde
 		return 0
 	}
 	if err != nil {
-		fmt.Fprintf(stderr, "layerdeck printers: %v\n%s", err, usage)
+		out.New(stderr, os.Getenv, false).Error("layerdeck printers: ", err.Error(), out.Fix{})
+		fmt.Fprint(stderr, usage)
 		return 2
 	}
 	cfg, err := config.Load()
@@ -124,7 +128,7 @@ func Command(ctx context.Context, args []string, discover Discover, stdout, stde
 		if path := config.Path(); !strings.Contains(msg, path) {
 			msg = fmt.Sprintf("cannot read the config %s: %v", path, err)
 		}
-		fmt.Fprintf(stderr, "layerdeck printers: %s\n", msg)
+		out.New(stderr, os.Getenv, false).Error("layerdeck printers: ", msg, out.Fix{})
 		return 1
 	}
 	return Run(ctx, cfg, time.Duration(o.seconds)*time.Second, o.json, discover, stdout, stderr)
@@ -132,32 +136,37 @@ func Command(ctx context.Context, args []string, discover Discover, stdout, stde
 
 // Run listens for wait and writes the configured and heard printers.
 func Run(ctx context.Context, cfg config.Config, wait time.Duration, asJSON bool, discover Discover, stdout, stderr io.Writer) int {
-	fmt.Fprintf(stderr, "listening for printer announcements for %d s…\n", int(wait.Seconds()))
+	e := out.New(stderr, os.Getenv, false)
+	e.Info(fmt.Sprintf("listening for printer announcements for %d s…", int(wait.Seconds())))
 	found, listenErr := discover(ctx, wait)
 	for _, serial := range Duplicates(cfg.Printers) {
-		fmt.Fprintf(stderr, "layerdeck printers: %s is listed twice in the config; showing the first\n", serial)
+		msg := serial + " is listed twice in the config. Showing the first"
+		e.Line(style.Warn, msg, "layerdeck printers: "+msg)
 	}
 	rows := Merge(cfg.Printers, found)
 	if asJSON {
 		if err := writeJSON(stdout, rows); err != nil {
-			fmt.Fprintf(stderr, "layerdeck printers: %v\n", err)
+			e.Error("layerdeck printers: ", err.Error(), out.Fix{})
 			return 1
 		}
 	} else {
-		writeText(stdout, rows, listenErr == nil)
+		writeText(out.New(stdout, os.Getenv, false), rows, listenErr == nil)
 	}
 	switch {
 	case listenErr != nil:
-		fmt.Fprintf(stderr, "layerdeck printers: %v; the printers above are the config's only\n", listenErr)
+		e.Error("layerdeck printers: ", listenErr.Error()+". The printers above are the config's only", out.Fix{})
 		return 1
 	case len(found) == 0:
-		fmt.Fprint(stderr, nothingHeard)
+		e.Line(style.Warn, strings.TrimSuffix(nothingHeard, "\n"), "")
+		if !e.IsStyled() {
+			fmt.Fprint(stderr, nothingHeard)
+		}
 	}
 	return 0
 }
 
 const nothingHeard = `No printer announced itself. Likely causes:
-  - the printer is off, or on another network than this computer;
+  - the printer is off, or on another network than this computer.
   - a firewall on this computer drops UDP 2021: allow UDP 2021 from the local network.
 The printer's own screen also shows whether it is in LAN-only mode (Settings, Network).
 `
@@ -267,13 +276,14 @@ func said(p Printer, value string) string {
 
 // writeText writes one block per printer; listened is false when the
 // listener did not start.
-func writeText(w io.Writer, rows []Printer, listened bool) {
+func writeText(o *out.Out, rows []Printer, listened bool) {
+	w := o.Writer()
 	switch {
 	case len(rows) == 0 && listened:
-		fmt.Fprintln(w, "No printers: none in the config, none heard.")
+		o.Info("No printers: none in the config, none heard.")
 		return
 	case len(rows) == 0:
-		fmt.Fprintln(w, "No printers in the config, and none could be heard: the listener did not start.")
+		o.Warn("No printers in the config, and none could be heard: the listener did not start.")
 		return
 	}
 	for i, p := range rows {
@@ -284,14 +294,19 @@ func writeText(w io.Writer, rows []Printer, listened bool) {
 		if serial == "" {
 			serial = "(no serial)"
 		}
-		where := "in the config, heard"
+		where, level := "in the config, heard", style.Good
 		switch {
 		case !p.Heard:
-			where = "in the config, NOT HEARD"
+			where, level = "in the config, NOT HEARD", style.Warn
 		case !p.InConfig:
-			where = "heard, NOT IN THE CONFIG"
+			where, level = "heard, NOT IN THE CONFIG", style.Warn
 		}
-		fmt.Fprintf(w, "%s (%s)\n", serial, where)
+		if o.IsStyled() {
+			st := o.Style()
+			fmt.Fprintf(w, "%s %s %s\n", st.Check(level), st.Bold(serial), st.Dim("("+where+")"))
+		} else {
+			fmt.Fprintf(w, "%s (%s)\n", serial, where)
+		}
 		line := func(label, value string) { fmt.Fprintf(w, "  %-15s %s\n", label+":", value) }
 		name := p.Name
 		if name == "" {
@@ -328,7 +343,7 @@ func address(p Printer) string {
 	case !p.InConfig:
 		return p.AnnouncedAddress + " (announced)"
 	case p.Address == "" && p.AnnouncedAddress != "":
-		return p.AnnouncedAddress + " (announced; none in the config)"
+		return p.AnnouncedAddress + " (announced, none in the config)"
 	case p.Address == "":
 		return "none in the config"
 	case p.AnnouncedAddress != "" && p.AnnouncedAddress != p.Address:

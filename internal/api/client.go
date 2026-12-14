@@ -56,7 +56,7 @@ func (e *InsecureServerError) Error() string {
 type InvalidServerError struct{ Server, Reason string }
 
 func (e *InvalidServerError) Error() string {
-	return fmt.Sprintf("the server address %s %s; use an address like https://api.layerdeck.net, with no user name, password, query or fragment",
+	return fmt.Sprintf("the server address %s %s. Use an address like https://api.layerdeck.net, with no user name, password, query or fragment",
 		withoutUser(e.Server), e.Reason)
 }
 
@@ -65,7 +65,7 @@ func (e *InvalidServerError) Error() string {
 type InvalidPathError struct{ Path, Reason string }
 
 func (e *InvalidPathError) Error() string {
-	return fmt.Sprintf("refusing the request path %q: it %s, so the request could go to another address; nothing was sent", e.Path, e.Reason)
+	return fmt.Sprintf("refusing the request path %q: it %s, so the request could go to another address. Nothing was sent", e.Path, e.Reason)
 }
 
 // withoutUser is the address without a user name, password, query or

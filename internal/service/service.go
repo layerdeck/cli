@@ -32,6 +32,8 @@ import (
 
 	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/hint"
+	"github.com/layerdeck/cli/internal/out"
+	"github.com/layerdeck/cli/internal/style"
 )
 
 // Description names the unit in each service manager.
@@ -118,7 +120,7 @@ func (Exec) Has(tool string) bool {
 }
 
 // firstLines is a command's error output for a message: its first three
-// lines, trimmed, joined with "; ".
+// lines, trimmed, joined with ", ".
 func firstLines(s string) string {
 	var out []string
 	for _, line := range strings.Split(strings.TrimSpace(s), "\n") {
@@ -129,7 +131,7 @@ func firstLines(s string) string {
 			break
 		}
 	}
-	return strings.Join(out, "; ")
+	return strings.Join(out, ", ")
 }
 
 // Env is everything a Manager reads about this computer and this run.
@@ -144,6 +146,9 @@ type Env struct {
 	Version string              // this binary's version, for a download hint
 	Stdout  io.Writer           // what was done
 	Stderr  io.Writer           // warnings
+	// Out and Err write to Stdout and Stderr with marks and colour in a
+	// terminal (package out); nil writes the plain lines.
+	Out, Err *out.Out
 	// Ask asks a yes/no question with its default; nil without a
 	// terminal.
 	Ask   func(question string, yes bool) bool
@@ -156,6 +161,24 @@ type Env struct {
 	// socket. Task Scheduler gives a task's state only in the language
 	// of Windows, so a task's Running is this; nil is false.
 	DaemonRuns func(context.Context) bool
+}
+
+// say is a result line of level on Stdout.
+func (e Env) say(l style.Level, text string) {
+	o := e.Out
+	if o == nil {
+		o = out.Plain(e.Stdout)
+	}
+	o.Line(l, text, text)
+}
+
+// warn is a warning on Stderr.
+func (e Env) warn(text string) {
+	o := e.Err
+	if o == nil {
+		o = out.Plain(e.Stderr)
+	}
+	o.Warn(text)
 }
 
 // Argv is what the unit runs: this binary's daemon with this config.

@@ -614,7 +614,7 @@ func (r *rangeReader) fetch(off, n int64) ([]byte, error) {
 	}
 	length := min(max(n+off-start, r.block), r.size-start)
 	if r.fetched+length > r.budget {
-		return nil, &previewError{msg: fmt.Sprintf("reading %s needs more than %d bytes; giving up", r.path, r.budget)}
+		return nil, &previewError{msg: fmt.Sprintf("reading %s needs more than %d bytes. Giving up", r.path, r.budget)}
 	}
 	// A read that ends at the end of the file asks for one byte more, so
 	// the transfer runs to its end and the FTPS session stays usable.

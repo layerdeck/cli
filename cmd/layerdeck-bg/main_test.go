@@ -124,7 +124,7 @@ func TestAFailureToStartTheDaemonGoesToTheLog(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		reinstall = hint.JoinWindows([]string{daemon, "--config", "/c.json", "service", "install"})
 	}
-	for _, want := range []string{"ERROR layerdeck-bg: " + daemon + ": could not start it", "it starts again in a minute",
+	for _, want := range []string{"ERROR layerdeck-bg: " + daemon + ": could not start it", "It starts again in a minute",
 		"install the service again with: " + reinstall} {
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("log lacks %q:\n%s", want, raw)
@@ -159,9 +159,9 @@ func TestSuperviseStartsTheDaemonAgainAfterEachFailureUntilACleanExit(t *testing
 	}
 	// The same failure twice in a row is logged once.
 	want := []string{
-		"exited with code 2; it starts again in a minute, and again after each failure, while the scheduled task runs",
-		"could not start it: gone; it starts again in a minute, and again after each failure, while the scheduled task runs",
-		"exited with code 7; it starts again in a minute, and again after each failure, while the scheduled task runs",
+		"exited with code 2. It starts again in a minute, and again after each failure, while the scheduled task runs",
+		"could not start it: gone. It starts again in a minute, and again after each failure, while the scheduled task runs",
+		"exited with code 7. It starts again in a minute, and again after each failure, while the scheduled task runs",
 	}
 	if !reflect.DeepEqual(logged, want) {
 		t.Errorf("logged:\n%s", strings.Join(logged, "\n"))

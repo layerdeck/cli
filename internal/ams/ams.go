@@ -32,7 +32,7 @@ const Usage = `usage: layerdeck ams [options]
 
 Reads what each AMS tray of a Bambu Lab printer holds, over the local
 network, and syncs it to Layerdeck once: for --serial, or for every printer
-in the config. The daemon (layerdeck run) does this all the time; while
+in the config. The daemon (layerdeck run) does this all the time. While
 this command uses a printer, a running daemon steps aside.
 
     layerdeck ams --serial SN --printer-ip IP --printer-id UUID   # once, saved
@@ -47,7 +47,7 @@ this command uses a printer, a running daemon steps aside.
     layerdeck ams --serial SN --preview-test plate.png   # read the job's plate preview over FTPS
 
 Options:
-  --serial SN          the printer's serial; selects one printer
+  --serial SN          the printer's serial. Selects one printer
   --printer-ip IP      the printer's address on your network (saved, with --serial)
   --printer-id UUID    the printer's id on Layerdeck (saved, with --serial)
   --ams-model MODEL    the AMS model when the printer does not say (saved, with --serial)
@@ -63,7 +63,7 @@ Options:
   --capture-seconds N  with --capture: record N seconds of changes (up to 1800), e.g. while you load a spool
   --preview-test OUT.png   read the current job's plate preview from the printer over FTPS, save it to OUT.png, send nothing
   --preview-path PATH  with --preview-test: read this 3MF on the printer instead of the job's
-  --replay-loads FILE  list the filament loads the daemon would report from a --capture file; sends nothing
+  --replay-loads FILE  list the filament loads the daemon would report from a --capture file. Sends nothing
   -v, --verbose        say what the server did with every slot
 `
 
@@ -71,10 +71,10 @@ Options:
 func gone(name string) string {
 	switch name {
 	case "watch", "all":
-		return fmt.Sprintf("--%s is gone: the daemon follows every printer of the account; run it with %s, "+
+		return fmt.Sprintf("--%s is gone: the daemon follows every printer of the account. Run it with %s, "+
 			"or install it as a service with %s", name, hint.Command("run"), hint.Command("service", "install"))
 	case "server":
-		return "--server is gone: linking saves the server; link with " + hint.Command("link")
+		return "--server is gone: linking saves the server. Link with " + hint.Command("link")
 	case "no-preview":
 		return fmt.Sprintf("--no-preview is gone: put %s in %s", config.Line("ams_preview", false), config.Path())
 	}
@@ -227,7 +227,7 @@ func (r *runner) run(ctx context.Context) int {
 	}
 	cfg, err := config.Load()
 	if err != nil {
-		r.say("layerdeck ams: %v; fix the config, then run: %s", err, hint.Command("ams"))
+		r.say("layerdeck ams: %v. Fix the config, then run: %s", err, hint.Command("ams"))
 		return 1
 	}
 	if o.serial != "" && (o.printerIP != "" || o.printerID != "" || o.amsModel != "") {
@@ -253,7 +253,7 @@ func (r *runner) run(ctx context.Context) int {
 		return 2
 	}
 	if o.ask && !r.env.Terminal {
-		r.say("layerdeck ams: --ask asks at a terminal, and this is not one; run it in a terminal, or pick the spools on the printer page")
+		r.say("layerdeck ams: --ask asks at a terminal, and this is not one. Run it in a terminal, or pick the spools on the printer page")
 		return 2
 	}
 	selected, entries := r.selected(cfg)
@@ -276,7 +276,7 @@ func (r *runner) run(ctx context.Context) int {
 		}
 	}
 	if len(selected) == 0 {
-		r.say("layerdeck ams: no printer is configured; add one with: %s",
+		r.say("layerdeck ams: no printer is configured. Add one with: %s",
 			hint.Command("ams", "--serial", "SERIAL", "--printer-ip", "IP", "--printer-id", "UUID"))
 		return 2
 	}
@@ -337,7 +337,7 @@ func (r *runner) notConfigured(serial string, p config.Printer) string {
 	if len(missing) > 1 {
 		verb = "are"
 	}
-	return fmt.Sprintf("printer %s is not set up: %s %s missing from %s; add it with: %s", serial,
+	return fmt.Sprintf("printer %s is not set up: %s %s missing from %s. Add it with: %s", serial,
 		strings.Join(missing, " and "), verb, config.Path(), hint.Command(append([]string{"ams", "--serial", serial}, words...)...))
 }
 

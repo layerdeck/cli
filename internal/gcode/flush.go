@@ -204,7 +204,7 @@ func flushAdvice(est *FlushEstimate, info Info) []string {
 		worst.Changes, pyF(worst.VolumeMM3, 0), pyF(worst.Grams, 1))}
 	if !est.Into["infill"] {
 		out = append(out, "Flush into infill is off. Turning it on prints part of each purge as infill that is hidden "+
-			"anyway; it needs enough sparse infill on the changing layers, and a dark colour can show "+
+			"anyway; it needs enough sparse infill on the changing layers, and a dark colour can show "+ //tui-text:allow layerdeck_print.py's words, compared byte for byte by the parity goldens
 			"through thin light walls.")
 	}
 	if !est.Into["objects"] {
@@ -212,7 +212,7 @@ func flushAdvice(est *FlushEstimate, info Info) []string {
 			"sends purge into it instead of the chute.")
 	}
 	if est.Multiplier > 1 {
-		out = append(out, fmt.Sprintf("The flush multiplier is %s. At 1 the slicer's own volumes apply; "+
+		out = append(out, fmt.Sprintf("The flush multiplier is %s. At 1 the slicer's own volumes apply; "+ //tui-text:allow layerdeck_print.py's words, compared byte for byte by the parity goldens
 			"that alone would save about %s g here.", pyG(est.Multiplier), pyF(est.FlushG*(1-1/est.Multiplier), 1)))
 	}
 	var dark []FlushPair
@@ -233,7 +233,7 @@ func flushAdvice(est *FlushEstimate, info Info) []string {
 				names = append(names, filamentName(info, p.Source)+" → "+filamentName(info, p.Target))
 			}
 			out = append(out, fmt.Sprintf("Changes to a darker colour (%s) hide the old colour easily. Lowering those matrix "+
-				"entries by about 30%% would save roughly %s g; keep changes to a lighter colour "+
+				"entries by about 30%% would save roughly %s g; keep changes to a lighter colour "+ //tui-text:allow layerdeck_print.py's words, compared byte for byte by the parity goldens
 				"as they are, and check the first print for streaks.", strings.Join(names, ", "), pyF(trim, 1)))
 		}
 	}
@@ -252,7 +252,7 @@ func FormatFlush(est *FlushEstimate) string {
 	if 0 < est.FlushG && est.FlushG <= est.TotalG {
 		head += fmt.Sprintf(", %s%% of the slice's %s g", pyF(est.Share()*100, 0), pyF(est.TotalG, 1))
 	} else if est.TotalG != 0 {
-		head += fmt.Sprintf("; the slice reports %s g in all", pyF(est.TotalG, 1))
+		head += fmt.Sprintf("; the slice reports %s g in all", pyF(est.TotalG, 1)) //tui-text:allow layerdeck_print.py's words, compared byte for byte by the parity goldens
 	}
 	if est.Into["infill"] || est.Into["objects"] || est.Into["support"] {
 		head += " (an upper bound: some is flushed into the print)"

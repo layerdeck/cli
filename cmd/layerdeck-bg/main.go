@@ -135,13 +135,13 @@ func launch(ctx context.Context, self string, args, environ []string, wait func(
 	// Before the daemon starts, so it is in the job from its first
 	// instruction.
 	if err := killWithMe(); err != nil {
-		logf("could not set up the job object (%v), so the daemon would outlive the task; it is not started; install the service again with: %s", err, reinstall)
+		logf("could not set up the job object (%v), so the daemon would outlive the task. It is not started. Install the service again with: %s", err, reinstall)
 		return 1
 	}
 	start := func() (int, error) {
 		code, err := runOnce(command(self, args, environ))
 		if err != nil {
-			err = fmt.Errorf("%w; check that it is there and runs, or install the service again with: %s", err, reinstall)
+			err = fmt.Errorf("%w. Check that it is there and runs, or install the service again with: %s", err, reinstall)
 		}
 		return code, err
 	}

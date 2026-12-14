@@ -133,7 +133,7 @@ func TestTaskInstallStagesTheXMLInUTF16AndRunsTheTask(t *testing.T) {
 	if strings.Contains(g.calls(), "/Run") || strings.Contains(g.calls(), "/End") {
 		t.Errorf("calls %q", g.calls())
 	}
-	if want := "registered the task Layerdeck; it starts at your next sign-in, and a daemon it runs now keeps running until then; to start the new one now, run: " +
+	if want := "registered the task Layerdeck. It starts at your next sign-in, and a daemon it runs now keeps running until then. To start the new one now, run: " +
 		hint.Command("service", "restart"); !strings.Contains(g.stdout.String(), want) {
 		t.Errorf("stdout %q, want %q", g.stdout, want)
 	}
@@ -173,7 +173,7 @@ func TestTaskInstallNeedsTheLauncherBesideLayerdeckExe(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := f.manager("windows").Install(context.Background(), service.InstallOptions{})
-	if err == nil || !strings.Contains(err.Error(), "download layerdeck-bg_windows_amd64.exe from https://github.com/layerdeck/cli/releases/tag/v2.0.0-alpha.9, save it as "+filepath.Join(filepath.Dir(f.env.Program), "layerdeck-bg.exe")) {
+	if err == nil || !strings.Contains(err.Error(), "Download layerdeck-bg_windows_amd64.exe from https://github.com/layerdeck/cli/releases/tag/v2.0.0-alpha.9, save it as "+filepath.Join(filepath.Dir(f.env.Program), "layerdeck-bg.exe")) {
 		t.Fatalf("err %v", err)
 	}
 	if f.calls() != "" {
@@ -181,7 +181,7 @@ func TestTaskInstallNeedsTheLauncherBesideLayerdeckExe(t *testing.T) {
 	}
 	g := windowsFixture(t)
 	g.env.Program = filepath.Join(filepath.Dir(g.env.Program), "layerdeck_windows_amd64.exe")
-	if err := g.manager("windows").Install(context.Background(), service.InstallOptions{}); err == nil || !strings.Contains(err.Error(), "rename it to layerdeck.exe") {
+	if err := g.manager("windows").Install(context.Background(), service.InstallOptions{}); err == nil || !strings.Contains(err.Error(), "Rename it to layerdeck.exe") {
 		t.Errorf("a release name: %v", err)
 	}
 }
@@ -207,7 +207,7 @@ func TestTaskUninstallRestartAndStatus(t *testing.T) {
 	if err := m.Restart(context.Background()); !errors.Is(err, service.ErrNotInstalled) {
 		t.Fatalf("restart: %v", err)
 	}
-	if err := m.Uninstall(context.Background()); err != nil || !strings.Contains(f.stdout.String(), "not installed; nothing to remove") {
+	if err := m.Uninstall(context.Background()); err != nil || !strings.Contains(f.stdout.String(), "not installed. Nothing to remove") {
 		t.Fatalf("uninstall: %v %q", err, f.stdout)
 	}
 	if st := m.Status(context.Background()); st != (control.Service{Manager: "task scheduler", Unit: "Layerdeck", State: "missing"}) {

@@ -386,7 +386,7 @@ func TestUpdateOnTheNewestSaysSo(t *testing.T) {
 	r.publish("2.0.0-alpha.3", true)
 	updateSetup(t, r, "2.0.0-alpha.3", config.Config{})
 	var out, errOut bytes.Buffer
-	if code := run([]string{"update"}, &out, &errOut); code != 0 || !strings.Contains(out.String(), "is the newest on the pre-release channel; nothing to do") {
+	if code := run([]string{"update"}, &out, &errOut); code != 0 || !strings.Contains(out.String(), "is the newest on the pre-release channel. Nothing to do") {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, out.String(), errOut.String())
 	}
 }
@@ -399,7 +399,7 @@ func TestADowngradeNeedsItsFlag(t *testing.T) {
 	if code := run([]string{"update", "--to", "2.0.0-alpha.1"}, &out, &errOut); code != 1 {
 		t.Errorf("exit %d", code)
 	}
-	if !strings.Contains(out.String(), "older than this layerdeck 2.0.0-alpha.3; nothing was changed") ||
+	if !strings.Contains(out.String(), "older than this layerdeck 2.0.0-alpha.3. Nothing was changed") ||
 		!strings.Contains(out.String(), hint.Command("update", "--to", "2.0.0-alpha.1", "--allow-downgrade")) || fileText(t, exe) != "this binary" {
 		t.Errorf("stdout %q", out.String())
 	}
@@ -498,7 +498,7 @@ func TestUpdateFailsWhenTheDaemonDoesNotRunTheNewVersion(t *testing.T) {
 	fake.OnRestart(control.RestartInfo{Now: true}, control.Status{Version: "2.0.0-alpha.2", RunID: "run-2", Executable: exe})
 	var out, errOut bytes.Buffer
 	if code := run([]string{"update"}, &out, &errOut); code != 1 ||
-		!strings.Contains(errOut.String(), "the daemon started again but runs 2.0.0-alpha.2, not 2.0.0-alpha.3; restart it with: "+hint.Command("service", "restart")) {
+		!strings.Contains(errOut.String(), "the daemon started again but runs 2.0.0-alpha.2, not 2.0.0-alpha.3. Restart it with: "+hint.Command("service", "restart")) {
 		t.Errorf("exit %d, stderr %q", code, errOut.String())
 	}
 
@@ -531,7 +531,7 @@ func TestUpdateLeavesADaemonOfAnotherBinaryAlone(t *testing.T) {
 	want := hint.Command("update")
 	restore()
 	if len(fake.Steps()) != 0 || !strings.Contains(out.String(), "the running daemon runs "+other+", not ") ||
-		!strings.Contains(out.String(), "update that binary with: "+want) {
+		!strings.Contains(out.String(), "Update that binary with: "+want) {
 		t.Errorf("steps %v, stdout %q", fake.Steps(), out.String())
 	}
 }
