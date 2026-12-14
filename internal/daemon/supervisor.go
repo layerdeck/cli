@@ -8,11 +8,13 @@ import (
 	"runtime/debug"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/logx"
+	"github.com/layerdeck/cli/internal/telemetry"
 )
 
 // Worker is one part of the daemon the supervisor keeps running: the
@@ -88,6 +90,14 @@ type Supervisor struct {
 	// stopping is the workers asked to stop that may not have ended yet,
 	// by name: one Reconcile gave up on may still run.
 	stopping map[string][]*entry
+	// failures is how often each worker, by name, failed since the
+	// supervisor was made, and when last: a health report's restarts.
+	failures map[string]failure
+}
+
+type failure struct {
+	count int
+	last  time.Time
 }
 
 type entry struct {
@@ -119,7 +129,7 @@ func NewSupervisor(first, max time.Duration) *Supervisor {
 		max = first
 	}
 	return &Supervisor{first: first, max: max, slowStop: SlowStop, stopLimit: StopLimit,
-		running: map[string]*entry{}, stopping: map[string][]*entry{}}
+		running: map[string]*entry{}, stopping: map[string][]*entry{}, failures: map[string]failure{}}
 }
 
 // Reconcile makes the running workers want: a worker whose name and
@@ -195,6 +205,7 @@ func (s *Supervisor) keep(ctx context.Context, e *entry) {
 		if time.Since(began) >= time.Minute {
 			backoff = s.first // it ran a while: this is a new failure, not the same one
 		}
+		s.failed(e)
 		s.set(e, StateFailed, fmt.Sprintf("%v; starting it again in %s", err, backoff))
 		logx.Warnf("%s failed (%v); starting it again in %s", e.worker.Name(), err, backoff)
 		t := time.NewTimer(backoff)
@@ -213,10 +224,12 @@ func (s *Supervisor) keep(ctx context.Context, e *entry) {
 // runOnce runs the worker once and turns a panic into an error. A panic's
 // value is kept only when the Go runtime raised it: anything else could
 // hold part of a request. A runtime panic's stack goes to the log too: its
-// frames name functions, files and lines, never a value.
+// frames name functions, files and lines, never a value. The panic is a
+// crash report when the config turns them on (telemetry.Capture).
 func (s *Supervisor) runOnce(ctx context.Context, e *entry) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
+			telemetry.Capture(Kind(e.worker.Name()), r)
 			if re, ok := r.(runtime.Error); ok {
 				err = fmt.Errorf("it panicked: %s", re.Error())
 				logx.Errorf("%s panicked: %s\n%s", e.worker.Name(), re.Error(), debug.Stack())
@@ -226,6 +239,45 @@ func (s *Supervisor) runOnce(ctx context.Context, e *entry) (err error) {
 		}
 	}()
 	return e.worker.Run(ctx, func(state, detail string) { s.set(e, state, detail) })
+}
+
+// failed counts a failure of e's worker.
+func (s *Supervisor) failed(e *entry) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := s.failures[e.worker.Name()]
+	f.count++
+	f.last = time.Now()
+	s.failures[e.worker.Name()] = f
+}
+
+// Kind is a worker's kind, its name without what follows a slash:
+// "printer" for "printer/<serial>". It is what a report names.
+func Kind(name string) string {
+	kind, _, _ := strings.Cut(name, "/")
+	return kind
+}
+
+// WorkerHealth is one running worker as a health report sees it: its
+// supervisor state, and its failures since the supervisor was made.
+type WorkerHealth struct {
+	Name        string
+	State       string
+	Restarts    int
+	LastFailure time.Time
+}
+
+// Health is each running worker's health, sorted by name.
+func (s *Supervisor) Health() []WorkerHealth {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]WorkerHealth, 0, len(s.running))
+	for name, e := range s.running {
+		f := s.failures[name]
+		out = append(out, WorkerHealth{Name: name, State: e.state, Restarts: f.count, LastFailure: f.last})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
 }
 
 func (s *Supervisor) set(e *entry, state, detail string) {

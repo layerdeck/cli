@@ -64,18 +64,21 @@ type BackgroundState struct {
 	Linger  bool
 }
 
-// UpdatesState is auto-update and the channel. KeepAuto and KeepChannel
-// leave the config's value as it is (headless, without the flag).
+// UpdatesState is auto-update, the channel and crash reports. KeepAuto,
+// KeepChannel and KeepCrashes leave the config's value as it is
+// (headless, without the flag).
 type UpdatesState struct {
 	Auto        bool
 	Channel     string
+	Crashes     bool
 	KeepAuto    bool
 	KeepChannel bool
+	KeepCrashes bool
 }
 
 // Load is the state as the config stands: every step starts from the
 // current settings. Auto-update is preselected on unless the config says
-// otherwise (headless keeps the config's value unless a flag names it).
+// otherwise, crash reports off unless it says on (headless keeps the config's value unless a flag names it).
 func Load(d Deps) State {
 	var st State
 	st.Cfg, st.CfgErr = d.Config()
@@ -86,7 +89,8 @@ func Load(d Deps) State {
 	if err != nil {
 		st.Account.TokenErr = err.Error()
 	}
-	st.Updates = UpdatesState{Auto: true, Channel: "stable"}
+	// Crash reports stay off unless the config already has them on.
+	st.Updates = UpdatesState{Auto: true, Channel: "stable", Crashes: st.Cfg.CrashReportsOn()}
 	if st.Cfg.AutoUpdate != nil {
 		st.Updates.Auto = *st.Cfg.AutoUpdate
 	}

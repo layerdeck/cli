@@ -17,6 +17,7 @@ func TestPrettyShowsEveryPartWithHowLongAndTheFixes(t *testing.T) {
 		Config: "/home/me/.config/layerdeck/config.v2.json", Server: "https://api.layerdeck.net", Token: control.Set,
 		Listener: control.Part{Name: "listener", State: "connected", Since: "2026-12-03T08:00:01Z", LastTest: "2026-12-03T08:10:00Z"},
 		Outbox:   control.OutboxStatus{Waiting: 2, Rejected: 1, NextTry: "2026-12-03T08:12:30Z", LastError: "the server answered 503"},
+		Reports:  control.Reports{Health: control.HealthOK, CrashReports: true},
 		Printers: []control.Part{
 			{Name: "printer/22E8BJ632001431", State: "connected", Since: "2026-12-03T06:00:00Z"},
 			{Name: "printer/P1S", State: "access_refused", Detail: "type the code on its screen"},
@@ -28,6 +29,7 @@ func TestPrettyShowsEveryPartWithHowLongAndTheFixes(t *testing.T) {
 		"● Server    api.layerdeck.net  token set\n" +
 		"● Listener  connected for 11m  last Test 2m ago\n" +
 		"● Outbox    2 waiting, 1 rejected  next try in 30s, the server answered 503\n" +
+		"● Reports   health OK, crash reports on\n" +
 		"\nPrinters\n" +
 		"  ● 22E8BJ632001431  connected for 2h 12m\n" +
 		"  ● P1S              access refused  type the code on its screen\n" +
@@ -99,5 +101,24 @@ func TestPrettyShowsEachChannelsNewestRelease(t *testing.T) {
 	}
 	if text := Text(st); !strings.Contains(text, "Updates   auto-update off, pre-release channel\n          pre-release  2.0.0-alpha.3 available, run ") {
 		t.Errorf("text\n%s", text)
+	}
+}
+
+func TestTheReportsLineSaysHowTheServerTookHealth(t *testing.T) {
+	for _, c := range []struct {
+		r      control.Reports
+		daemon bool
+		want   string
+		level  style.Level
+	}{
+		{control.Reports{Health: control.HealthOK}, true, "health OK, crash reports off", style.Good},
+		{control.Reports{Health: control.HealthTooOld, CrashReports: true}, true, "health not taken, the server is too old, crash reports on", style.Info},
+		{control.Reports{Health: control.HealthUnreachable}, true, "health not sent, could not reach the server, crash reports off", style.Warn},
+		{control.Reports{}, true, "health not sent yet, crash reports off", style.Info},
+		{control.Reports{Health: control.HealthOK, CrashReports: true}, false, "health not sent, the daemon is not running, crash reports on", style.Info},
+	} {
+		if lv, got := Reports(c.r, c.daemon); got != c.want || lv != c.level {
+			t.Errorf("Reports(%+v, %v) = %v %q, want %v %q", c.r, c.daemon, lv, got, c.level, c.want)
+		}
 	}
 }

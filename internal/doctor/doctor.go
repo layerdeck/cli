@@ -85,7 +85,24 @@ func Run(ctx context.Context, o Options) []Check {
 	out = append(out, serviceCheck(svc, err == nil))
 	out = append(out, daemonChecks(st, err, svc, o.Log)...)
 	out = append(out, outboxCheck(o.Store))
+	out = append(out, reportsCheck(cfg, st, err == nil))
 	return append(out, updateChecks(cfg, cfgErr, st, err == nil, o)...)
+}
+
+// reportsCheck is the Reports line: how the server took the daemon's last
+// health report, and whether crash reports are on (from the config when
+// no daemon answers). Nothing here is broken: anything but OK is a note.
+func reportsCheck(cfg config.Config, st control.Status, daemonRuns bool) Check {
+	r := st.Reports
+	if !daemonRuns {
+		r = control.Reports{CrashReports: cfg.CrashReportsOn()}
+	}
+	lv, text := status.Reports(r, daemonRuns)
+	c := Check{Name: "reports", Level: OK, Detail: text}
+	if lv != style.Good {
+		c.Level = Note
+	}
+	return c
 }
 
 // updateChecks are the Updates lines of status and the status screen: the

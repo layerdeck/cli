@@ -101,6 +101,9 @@ func Pretty(st control.Status, now time.Time, s style.Style) string {
 		}
 	}
 
+	rl, rt := Reports(st.Reports, st.Daemon == control.Running)
+	row(rl, "Reports", s.Tone(rl, rt))
+
 	b.WriteString("\n" + s.Bold("Printers") + "\n")
 	if len(st.Printers) == 0 {
 		b.WriteString("  " + s.Dim("none followed") + "\n")
@@ -220,4 +223,30 @@ func joinNonEmpty(parts []string) string {
 		}
 	}
 	return strings.Join(out, ", ")
+}
+
+// Reports is the Reports line: how the server took the daemon's last
+// health report, and whether crash reports are on. daemon says whether a
+// daemon answered: only a daemon sends health.
+func Reports(r control.Reports, daemon bool) (style.Level, string) {
+	level, health := style.Info, "health not sent yet"
+	switch {
+	case !daemon:
+		health = "health not sent, the daemon is not running"
+	case r.Health == control.HealthOK:
+		level, health = style.Good, "health OK"
+	case r.Health == control.HealthTooOld:
+		health = "health not taken, the server is too old"
+	case r.Health == control.HealthUnreachable:
+		level, health = style.Warn, "health not sent, could not reach the server"
+	case r.Health == control.HealthRefused:
+		level, health = style.Warn, "health refused by the server"
+	case r.Health == control.HealthLimited:
+		health = "health held back, the server asked to wait"
+	}
+	crashes := "crash reports off"
+	if r.CrashReports {
+		crashes = "crash reports on"
+	}
+	return level, health + ", " + crashes
 }

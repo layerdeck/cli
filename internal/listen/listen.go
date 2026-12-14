@@ -72,6 +72,8 @@ type Listener struct {
 	Version string
 	Stderr  io.Writer
 	OnTest  func() // called after each answered test; nil for none
+	// OnClient, when set, hears the client id each hello gives.
+	OnClient func(id string)
 	// OnState, when set, hears each change of the stream's state (a State*
 	// name) with a detail a person can read. The daemon shows it.
 	OnState func(state, detail string)
@@ -313,6 +315,9 @@ func (l *Listener) session(ctx context.Context, server, token string, wake chan<
 			default:
 			}
 			clientID = stringOf(payload["client_id"])
+			if l.OnClient != nil {
+				l.OnClient(clientID)
+			}
 			logx.Infof("listening for website tests as %s on %s", l.Script, api.HostLabel())
 			*announced = l.announce(ctx, payload, *announced)
 		case "test":

@@ -44,6 +44,11 @@ type fakeAPI struct {
 	// those requests, answered or not.
 	printers []map[string]string
 	reads    int
+	// reports is each body posted to /v1/bridge/health and
+	// /v1/bridge/crashes, by path; those answer 204 when takeReports is
+	// set, else 404 (a server too old).
+	reports     map[string][][]byte
+	takeReports bool
 }
 
 func newAPI(t *testing.T, tokens ...string) *fakeAPI {
@@ -99,6 +104,20 @@ func (a *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 		a.mu.Unlock()
 		w.WriteHeader(http.StatusCreated)
 		_, _ = io.WriteString(w, "{}")
+	case "/v1/bridge/health", "/v1/bridge/crashes":
+		raw, _ := io.ReadAll(r.Body)
+		a.mu.Lock()
+		take := a.takeReports
+		if a.reports == nil {
+			a.reports = map[string][][]byte{}
+		}
+		a.reports[r.URL.Path] = append(a.reports[r.URL.Path], raw)
+		a.mu.Unlock()
+		if !take {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	case "/v1/bridge/printers":
 		if printers == nil {
 			printers = []map[string]string{}
@@ -110,6 +129,13 @@ func (a *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *fakeAPI) url() string { return a.srv.URL }
+
+// posted is the bodies posted to path so far.
+func (a *fakeAPI) posted(path string) [][]byte {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([][]byte(nil), a.reports[path]...)
+}
 
 // accept makes tokens the only ones accepted from now on.
 func (a *fakeAPI) accept(tokens ...string) {

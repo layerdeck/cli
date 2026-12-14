@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/layerdeck/cli/internal/logx"
+	"github.com/layerdeck/cli/internal/telemetry"
 )
 
 // LoopOptions: Settings is read afresh every Poll, so a relink takes effect
@@ -40,6 +41,7 @@ func (s *Store) flushSafely(ctx context.Context, o FlushOptions) (r FlushResult)
 		// only when the Go runtime raised it: any other could hold part of
 		// a request.
 		if p := recover(); p != nil {
+			telemetry.Capture("outbox", p)
 			logx.Errorf("%v; the next try sends them again", logx.Recovered("sending saved items", p))
 			r = FlushResult{Waiting: 1, Stopped: "error"}
 		}

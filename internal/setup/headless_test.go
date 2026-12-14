@@ -116,6 +116,33 @@ func TestHeadlessKeepsTheSettingsItWasNotGiven(t *testing.T) {
 	}
 }
 
+// Crash reports stay off without --crash-reports, and a config's value is
+// kept unless a flag names one.
+func TestHeadlessCrashReportsAreOffUnlessAsked(t *testing.T) {
+	f := newFake()
+	out, _ := headless(t, f, "--non-interactive", "--skip", "printers", "--no-service")
+	if f.cfg.CrashReports != nil {
+		t.Errorf("crash_reports %v", *f.cfg.CrashReports)
+	}
+	contains(t, out, "crash reports off (--crash-reports turns them on)")
+	out, _ = headless(t, f, "--non-interactive", "--skip", "printers", "--no-service", "--crash-reports")
+	if !f.cfg.CrashReportsOn() {
+		t.Error("--crash-reports did not turn them on")
+	}
+	contains(t, out, "crash reports on (--no-crash-reports turns them off)")
+	_, _ = headless(t, f, "--non-interactive", "--skip", "printers", "--no-service")
+	if !f.cfg.CrashReportsOn() {
+		t.Error("a run without the flag turned them off")
+	}
+	_, _ = headless(t, f, "--non-interactive", "--skip", "printers", "--no-service", "--no-crash-reports")
+	if f.cfg.CrashReportsOn() {
+		t.Error("--no-crash-reports did not turn them off")
+	}
+	if _, _, err := ParseArgs([]string{"--crash-reports", "--no-crash-reports"}); err == nil {
+		t.Error("--crash-reports with --no-crash-reports: no error")
+	}
+}
+
 // A read-only config that already says everything ends good; one that
 // needs a change gets only the lines that change, under their real keys.
 func TestHeadlessReadOnlyConfigGetsOnlyWhatChanges(t *testing.T) {

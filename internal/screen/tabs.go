@@ -12,6 +12,7 @@ import (
 	"github.com/layerdeck/cli/internal/api"
 	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/control"
+	"github.com/layerdeck/cli/internal/hint"
 	"github.com/layerdeck/cli/internal/history"
 	"github.com/layerdeck/cli/internal/outbox"
 	"github.com/layerdeck/cli/internal/service"
@@ -79,6 +80,7 @@ func (m Model) overview(w int) []string {
 	add(m.kv(status.ListenerLevel(l.State), "Listener", listener, w)...)
 	add(m.kv(outboxLevel(st.Outbox), "Outbox", m.outboxText(st.Outbox), w)...)
 	add(m.updates(w)...)
+	add(m.reports(w)...)
 	if notice := Untested(m.d.GOOS, Tested); notice != "" {
 		add(m.kv(style.Warn, "Platform", notice, w)...)
 	}
@@ -112,6 +114,15 @@ func (m Model) overview(w int) []string {
 		}
 	}
 	return out
+}
+
+// reports is the Reports line: the last health report and whether crash
+// reports are on, the setting as the config has it now.
+func (m Model) reports(w int) []string {
+	r := m.data.st.Reports
+	r.CrashReports = m.data.cfg.CrashReportsOn()
+	lv, text := status.Reports(r, m.data.st.Daemon == control.Running)
+	return m.kv(lv, "Reports", text, w)
 }
 
 func outboxLevel(o control.OutboxStatus) style.Level {
@@ -510,6 +521,10 @@ func (m Model) settings() []setting {
 	if c.AutoUpdate != nil && *c.AutoUpdate {
 		auto = "on"
 	}
+	crashes := "off"
+	if c.CrashReportsOn() {
+		crashes = "on"
+	}
 	other := map[string]string{"stable": "pre-release", "pre-release": "stable"}[m.channel(c)]
 	if other == "" {
 		other = "stable"
@@ -527,6 +542,7 @@ func (m Model) settings() []setting {
 		{"auto_update", "Auto-update", auto, "Enter turns auto-update " + onOff[auto] + "."},
 		{"channel", "Channel", m.channel(c), "Enter switches to the " + other + " channel."},
 		{"ams_preview", "Previews", previews, "Enter turns plate previews " + onOff[previews] + " for every printer."},
+		{"crash_reports", "Crash reports", crashes, "Enter turns crash reports " + onOff[crashes] + ". " + hint.CrashReports},
 		{"listener", "Listener", status.Words(st.Listener.State), "The listener answers the website's Test button. It runs with the daemon."},
 		{"config", "Config", cfgValue, "The settings file. " + readOnlyText(m.data.readOnly)},
 	}

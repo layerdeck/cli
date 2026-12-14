@@ -518,6 +518,20 @@ func TestSettingsApplyAtOnce(t *testing.T) {
 	if f.cfg.AMSPreview != nil {
 		t.Errorf("previews on again: %v", f.cfg.AMSPreview)
 	}
+	// Crash reports: off until turned on, and their row says what one holds.
+	s.press("down")
+	if got := strings.Join(strings.Fields(s.view()), " "); !strings.Contains(got, "Crash reports off") ||
+		!strings.Contains(got, "Enter turns crash reports on. A crash report holds this version") {
+		t.Errorf("the crash reports row:\n%s", s.view())
+	}
+	s.press("enter")
+	if !f.cfg.CrashReportsOn() || !strings.Contains(s.view(), "Crash reports  on") {
+		t.Errorf("crash reports %v\n%s", f.cfg.CrashReports, s.view())
+	}
+	s.press("enter")
+	if f.cfg.CrashReports != nil {
+		t.Errorf("crash reports on again: %v", *f.cfg.CrashReports)
+	}
 	s.press("g", "down", "enter") // link again
 	s.press("down", "enter", "n") // unlink, then no
 	s.press("enter", "y")         // unlink, then yes

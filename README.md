@@ -156,12 +156,46 @@ macOS, or in `%LOCALAPPDATA%\Layerdeck` on Windows.
 | `auto_update` | Install new releases by itself (at most every 6 hours) |
 | `update_channel` | `stable` or `pre-release` |
 | `ams_preview` | Read plate images and grams over FTPS |
+| `crash_reports` | Send a report when a part of the client crashes (off unless you turn it on) |
 | `token_file` | Read the token from a file instead of the config |
 | `printers.SERIAL.ip` | A printer's address |
 | `printers.SERIAL.access_code_file` | Read a printer's access code from a file |
 
 A read-only config (from Nix, for example) is never written to. The
 command that would change it prints the line to add instead.
+
+## What the client sends
+
+Besides your prints, jobs and spools, the client tells the server two
+things about itself.
+
+**Health, always.** The daemon reports when it starts, when something
+changes (at most every 30 seconds), and every 15 minutes. A report holds
+this version, the problems `layerdeck status` shows (by code, such as
+`outbox_full`), and each part of the daemon: its kind (`listener`,
+`outbox`, `printer`), the printer's id on the website, whether it runs,
+and how often it was started again. Never a message, a path, a host name,
+a serial or an address. A server too old to take it (HTTP 404) gets none
+until the daemon starts again.
+
+**Crash reports, only if you turn them on.** `crash_reports` is off
+until you say yes in `layerdeck init`, on the status screen's Settings
+tab, or with `layerdeck config set crash_reports true`. When a part of the
+client or a command crashes, the report holds this version, the system
+(Linux, macOS or Windows, and the processor), which part crashed, the Go
+error text for a runtime error (such as `index out of range`), and the
+function names with line numbers, with file names relative to the source.
+Never a token, an access code, a path on your computer, a serial or what
+a file holds. At most 20 a day, the same crash at most once an hour. A
+crash while offline waits in the state folder and goes out later; turning
+the setting off drops what waits.
+
+`layerdeck status`, `layerdeck doctor` and the Overview show both in one
+line:
+
+```
+● Reports   health OK, crash reports off
+```
 
 ## Updates
 

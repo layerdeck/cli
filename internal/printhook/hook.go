@@ -31,6 +31,7 @@ import (
 	"github.com/layerdeck/cli/internal/outbox"
 	"github.com/layerdeck/cli/internal/pyfmt"
 	"github.com/layerdeck/cli/internal/state"
+	"github.com/layerdeck/cli/internal/telemetry"
 	"github.com/layerdeck/cli/internal/termsafe"
 	"github.com/layerdeck/cli/internal/version"
 )
@@ -123,6 +124,20 @@ func capWait(wait time.Duration, deadline time.Time) time.Duration {
 	return max(0, min(wait, time.Until(deadline)))
 }
 
+// commandName is the command Main runs for args, as a crash report names
+// it: link, listen, or print (the slicer hook and print).
+func commandName(args []string) string {
+	if len(args) > 0 {
+		switch args[0] {
+		case "--link":
+			return "link"
+		case "--listen":
+			return "listen"
+		}
+	}
+	return "print"
+}
+
 // Main runs the print command. With a G-code path it always returns 0.
 func Main(args []string, stdout, stderr io.Writer) (code int) {
 	// First, so that no panic below escapes: the slicer must see exit 0.
@@ -130,6 +145,7 @@ func Main(args []string, stdout, stderr io.Writer) (code int) {
 	pathGiven := len(args) > 0
 	defer func() {
 		if r := recover(); r != nil {
+			telemetry.Capture(commandName(args), r)
 			logx.Errorf("unexpected failure; the G-code is untouched: %v", bounded(fmt.Sprint(r)))
 			code = 1
 			if pathGiven {
@@ -437,6 +453,7 @@ func submitSafely(ctx context.Context, client *api.Client, linker *link.Linker, 
 	path string, dryRun bool, deadline time.Time, stdout, stderr io.Writer) {
 	defer func() {
 		if r := recover(); r != nil {
+			telemetry.Capture("print", r)
 			logx.Errorf("unexpected failure; the G-code is untouched: %v", bounded(fmt.Sprint(r)))
 		}
 	}()

@@ -82,7 +82,7 @@ func Steps(d Deps, st State, w Waits) []ApplyStep {
 }
 
 // change is the config change st makes: each chosen printer's entry,
-// auto-update and the channel.
+// auto-update, the channel and crash reports.
 func (st State) change(c *config.Config) bool {
 	before, _ := json.Marshal(*c)
 	if !st.Skip[StepUpdates] {
@@ -92,6 +92,10 @@ func (st State) change(c *config.Config) bool {
 		}
 		if !st.Updates.KeepChannel && (st.Updates.Channel != "stable" || c.UpdateChannel != "") {
 			c.UpdateChannel = st.Updates.Channel
+		}
+		if !st.Updates.KeepCrashes && st.Updates.Crashes != c.CrashReportsOn() {
+			on := st.Updates.Crashes
+			c.CrashReports = &on
 		}
 	}
 	for _, p := range st.chosen() {
@@ -142,6 +146,9 @@ func (st State) Lines() []string {
 	}
 	if before.UpdateChannel != after.UpdateChannel {
 		out = append(out, config.Line("update_channel", after.UpdateChannel)+",")
+	}
+	if !reflect.DeepEqual(before.CrashReports, after.CrashReports) && after.CrashReports != nil {
+		out = append(out, config.Line("crash_reports", *after.CrashReports)+",")
 	}
 	for _, e := range after.Printers {
 		i := entryIndex(before.Printers, e.Serial)

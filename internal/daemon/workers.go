@@ -45,6 +45,7 @@ func (w *listenerWorker) Run(ctx context.Context, report func(state, detail stri
 		l.Launch = d.o.Launch
 	}
 	l.OnTest = d.tested
+	l.OnClient = d.setClientID
 	l.OnState = func(state, detail string) {
 		report(state, detail)
 		switch state {

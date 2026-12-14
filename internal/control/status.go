@@ -46,7 +46,27 @@ type Status struct {
 	Outbox     OutboxStatus `json:"outbox"`
 	Printers   []Part       `json:"printers"`
 	Update     UpdateStatus `json:"update"`
+	Reports    Reports      `json:"reports"`
 	Problems   []Problem    `json:"problems"`
+}
+
+// The health outcomes in Reports.Health: how the server took the last
+// health report. "" is none sent yet.
+const (
+	HealthOK          = "ok"
+	HealthTooOld      = "server_too_old"
+	HealthUnreachable = "unreachable"
+	HealthRefused     = "refused"
+	HealthLimited     = "limited"
+)
+
+// Reports is what the client tells the server about itself: whether
+// crash reports are on, and how the server took the last health report
+// (one of the Health* outcomes), and when.
+type Reports struct {
+	CrashReports bool   `json:"crash_reports"`
+	Health       string `json:"health,omitempty"`
+	HealthAt     string `json:"health_at,omitempty"`
 }
 
 // Part is one supervised part of the daemon: the listener, or a printer's

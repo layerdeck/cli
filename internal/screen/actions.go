@@ -319,7 +319,7 @@ func (m Model) settingsAct() (tea.Model, tea.Cmd) {
 	rows := m.settings()
 	r := rows[m.cursor[tabSettings]]
 	c := m.data.cfg
-	if m.data.cfgErr != nil && (r.id == "auto_update" || r.id == "channel" || r.id == "ams_preview") {
+	if m.data.cfgErr != nil && (r.id == "auto_update" || r.id == "channel" || r.id == "ams_preview" || r.id == "crash_reports") {
 		return m, note(style.Bad, fmt.Sprintf("The config cannot be read (%v). Fix it first.", m.data.cfgErr))
 	}
 	switch r.id {
@@ -367,6 +367,17 @@ func (m Model) settingsAct() (tea.Model, tea.Cmd) {
 					c.AMSPreview = nil
 				} else {
 					c.AMSPreview = &on
+				}
+				return true, nil
+			})
+	case "crash_reports":
+		on := !c.CrashReportsOn()
+		return m, m.save("turn crash reports "+onOff(on), "put this line in it: "+config.Line("crash_reports", on),
+			func(c *config.Config) (bool, error) {
+				if on {
+					c.CrashReports = &on
+				} else {
+					c.CrashReports = nil
 				}
 				return true, nil
 			})

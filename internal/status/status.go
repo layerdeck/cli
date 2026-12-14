@@ -110,6 +110,7 @@ func Offline(o Options, why control.Problem) control.Status {
 	if p, ok := update.ProblemOf(st.Update); ok {
 		st.Problems = append(st.Problems, p)
 	}
+	st.Reports = control.Reports{CrashReports: cfg.CrashReportsOn()}
 	st.Problems = append(st.Problems, why)
 	return st
 }
@@ -174,6 +175,8 @@ func Text(st control.Status) string {
 			row(first(i, "Updates"), l)
 		}
 	}
+	_, reports := Reports(st.Reports, st.Daemon == control.Running)
+	row("Reports", reports)
 	if len(st.Printers) == 0 {
 		row("Printers", "none watched")
 	}

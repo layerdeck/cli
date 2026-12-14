@@ -11,6 +11,7 @@ import (
 	"github.com/layerdeck/cli/internal/api"
 	"github.com/layerdeck/cli/internal/logx"
 	"github.com/layerdeck/cli/internal/printer/driver"
+	"github.com/layerdeck/cli/internal/telemetry"
 )
 
 const (
@@ -125,6 +126,7 @@ func (f *previewFetcher) run(ctx context.Context, key string, fetch func(context
 	err := func() (err error) {
 		defer func() {
 			if r := recover(); r != nil {
+				telemetry.Capture("printer", r)
 				err = logx.Recovered("the plate preview fetch of job "+key, r)
 			}
 		}()

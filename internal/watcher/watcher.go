@@ -35,6 +35,7 @@ import (
 	"github.com/layerdeck/cli/internal/logx"
 	"github.com/layerdeck/cli/internal/outbox"
 	"github.com/layerdeck/cli/internal/printer/driver"
+	"github.com/layerdeck/cli/internal/telemetry"
 	"github.com/layerdeck/cli/internal/termsafe"
 )
 
@@ -624,6 +625,7 @@ func (w *Watcher) follow(ctx context.Context, sess driver.Session) error {
 		defer close(sender)
 		defer func() {
 			if r := recover(); r != nil {
+				telemetry.Capture("printer", r)
 				senderFailed <- logx.Recovered("the progress sender of printer "+w.printer.Serial, r)
 			}
 		}()

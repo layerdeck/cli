@@ -6,7 +6,7 @@ Summary
 ● Printers    Bench, Office (not checked)
 ○ Background  install the service, running while logged out
 ○ Slicer      the line is shown on step 4, nothing to apply
-○ Updates     auto-update on, stable channel
+○ Updates     auto-update on, stable channel, crash reports off
 ○ Config      saved to the config
 
 Apply

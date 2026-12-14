@@ -425,7 +425,7 @@ func (m Model) rows() int {
 	case StepBackground:
 		return len(m.backgroundRows())
 	case StepUpdates:
-		return 2
+		return 3
 	}
 	return 0
 }
@@ -735,11 +735,14 @@ func (m Model) slicerKey(key string) (tea.Model, tea.Cmd) {
 func (m Model) updatesKey(key string) (tea.Model, tea.Cmd) {
 	switch key {
 	case "space", "x":
-		if m.cursor[StepUpdates] == 0 {
+		switch {
+		case m.cursor[StepUpdates] == 0:
 			m.st.Updates.Auto = !m.st.Updates.Auto
-		} else if m.st.Updates.Channel == "pre-release" {
+		case m.cursor[StepUpdates] == 2:
+			m.st.Updates.Crashes = !m.st.Updates.Crashes
+		case m.st.Updates.Channel == "pre-release":
 			m.st.Updates.Channel = "stable"
-		} else {
+		default:
 			m.st.Updates.Channel = "pre-release"
 		}
 	case "enter", "n", "tab":

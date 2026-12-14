@@ -3,15 +3,15 @@ Layerdeck setup 2.0.0-test
  4 Slicer [7m [m[7m5 Updates[m[7m [m 6 Apply 
 
 Updates
-  SETTING       VALUE
-[7m▸ Auto-update   on[m
-  Channel       stable
+  SETTING        VALUE
+[7m▸ Auto-update    on[m
+  Channel        stable
+  Crash reports  no, send none
 
 With auto-update on, the daemon installs
 a new signed release of its channel by
 itself, at most every 6 hours, never in
 the middle of sending a print.
-
 
 
 

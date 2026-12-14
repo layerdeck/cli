@@ -37,6 +37,12 @@ administrator) is not changed: set prints the line to put in it.
   auto_update                true or false: the daemon updates itself
   update_channel             stable or pre-release
   ams_preview                true or false: send each job's plate image
+  crash_reports              true or false (default): send a report when a
+                             part of the client crashes. It holds this
+                             version, the system, which part crashed, the Go
+                             error text for a runtime error, and function
+                             names with line numbers. Never a token, an
+                             access code, a path, a serial or file contents
   token_file                 a file whose first line is the token
   token                      get only: set or not set
   printers.SERIAL.ip         the printer's address
@@ -49,8 +55,8 @@ administrator) is not changed: set prints the line to put in it.
   printers.SERIAL.printer_id get only
 
 An empty VALUE ("") removes a key that has a default (site,
-update_channel, auto_update, ams_preview, token_file and the printer
-fields).
+update_channel, auto_update, ams_preview, crash_reports, token_file and
+the printer fields).
 `
 
 // errSecret is a secret given on the command line.
@@ -129,7 +135,8 @@ var settings = map[string]setting{
 			return nil
 		},
 	},
-	"ams_preview": flagSetting(func(c *config.Config) **bool { return &c.AMSPreview }, true),
+	"ams_preview":   flagSetting(func(c *config.Config) **bool { return &c.AMSPreview }, true),
+	"crash_reports": flagSetting(func(c *config.Config) **bool { return &c.CrashReports }, false),
 	"token_file": {
 		get: func(c config.Config) string { return c.TokenFile },
 		set: func(c *config.Config, v string) error { c.TokenFile = v; return nil },
@@ -252,7 +259,7 @@ func setKey(c *config.Config, key, value string) error {
 
 // listKeys is every key with its value, the printers' after the rest.
 func listKeys(c config.Config, w io.Writer) {
-	for _, key := range []string{"server", "site", "auto_update", "update_channel", "ams_preview", "token", "token_file"} {
+	for _, key := range []string{"server", "site", "auto_update", "update_channel", "ams_preview", "crash_reports", "token", "token_file"} {
 		v, _ := getKey(c, key)
 		fmt.Fprintf(w, "%s = %s\n", key, v)
 	}

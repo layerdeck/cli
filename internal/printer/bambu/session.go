@@ -14,6 +14,7 @@ import (
 	"github.com/layerdeck/bambu-mqtt/mqtt"
 	"github.com/layerdeck/cli/internal/logx"
 	"github.com/layerdeck/cli/internal/printer/driver"
+	"github.com/layerdeck/cli/internal/telemetry"
 )
 
 // getVersion asks for the firmware modules, which name the AMS models.
@@ -87,6 +88,7 @@ func (s *session) end(err error) {
 // run, on its way out, never from the client's own callback.
 func (s *session) guard(where string) {
 	if r := recover(); r != nil {
+		telemetry.Capture("printer", r)
 		s.end(logx.Recovered(where+" of printer "+s.serial, r))
 		s.breakOnce.Do(func() { close(s.broken) })
 	}

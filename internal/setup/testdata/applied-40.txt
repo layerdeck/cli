@@ -12,7 +12,7 @@ Summary
 ○ Slicer      the line is shown on step
               4, nothing to apply
 ○ Updates     auto-update on, stable
-              channel
+              channel, crash reports off
 ○ Config      saved to the config
 
 Apply

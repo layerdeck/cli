@@ -38,7 +38,7 @@ func TestConfigGetListsEverySettingWithoutASecret(t *testing.T) {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
 	}
 	for _, want := range []string{"server = https://api.layerdeck.net\n", "site = https://www.layerdeck.net\n", "auto_update = false\n",
-		"update_channel = ", "ams_preview = true\n", "token = set\n", "printers.01P00A1.ip = 192.168.1.50\n",
+		"update_channel = ", "ams_preview = true\n", "crash_reports = false\n", "token = set\n", "printers.01P00A1.ip = 192.168.1.50\n",
 		"printers.01P00A1.access_code = set\n", "printers.01P00A1.cert_sha256 = abcd\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("lacks %q:\n%s", want, out)
@@ -62,6 +62,7 @@ func TestConfigSetChangesOneSettingAndTellsTheDaemon(t *testing.T) {
 		{"auto_update", "true", "true"},
 		{"update_channel", "stable", "stable"},
 		{"ams_preview", "false", "false"},
+		{"crash_reports", "true", "true"},
 		{"site", "https://WEB.example/", "https://web.example"},
 		{"printers.01P00A1.ip", "192.168.1.60", "192.168.1.60"},
 		{"printers.01P00A1.access_code_file", "~/secrets/printer", "~/secrets/printer"},
@@ -72,12 +73,12 @@ func TestConfigSetChangesOneSettingAndTellsTheDaemon(t *testing.T) {
 		}
 	}
 	cfg, err := config.Load()
-	if err != nil || cfg.AutoUpdate == nil || !*cfg.AutoUpdate || cfg.UpdateChannel != "stable" || cfg.AMSPreview == nil || *cfg.AMSPreview ||
+	if err != nil || cfg.AutoUpdate == nil || !*cfg.AutoUpdate || cfg.UpdateChannel != "stable" || cfg.AMSPreview == nil || *cfg.AMSPreview || !cfg.CrashReportsOn() ||
 		cfg.Site != "https://web.example" || cfg.Printers[0].IP != "192.168.1.60" || cfg.Printers[0].AccessCodeFile != "~/secrets/printer" {
 		t.Errorf("saved %+v %v", cfg, err)
 	}
-	if fake.Reloads() != 6 {
-		t.Errorf("%d reloads, want 6", fake.Reloads())
+	if fake.Reloads() != 7 {
+		t.Errorf("%d reloads, want 7", fake.Reloads())
 	}
 	// "" goes back to the default.
 	if code, out, _ := runOut(t, "config", "set", "auto_update", ""); code != 0 || out != "auto_update = false\n" {

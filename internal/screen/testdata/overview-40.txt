@@ -16,14 +16,14 @@ Layerdeck 2.0.0-test  ● daemon running
                          latest
             stable       none published
                          yet
+○ Reports   health not sent yet, crash
+            reports off
 
 Printers
   ● Bench  connected, printing benchy:
     42 %, layer 12 of 80, 34m left
 
 ✓ No problems
-
-
 
 
 

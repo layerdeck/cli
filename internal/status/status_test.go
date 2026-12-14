@@ -102,6 +102,7 @@ func TestTextShowsEveryPartAndProblem(t *testing.T) {
 		"Config    /home/me/.config/layerdeck/config.v2.json\n" +
 		"Listener  connected since 2026-12-03T08:00:01Z, last Test answered 2026-12-03T08:10:00Z\n" +
 		"Outbox    2 waiting, 1 rejected, next try 2026-12-03T08:15:00Z (the server is failing (the server answered 503))\n" +
+		"Reports   health not sent yet, crash reports off\n" +
 		"Printers  none watched\n" +
 		"Problems  the outbox is full\n" +
 		"            fix: /opt/ld/layerdeck outbox\n"

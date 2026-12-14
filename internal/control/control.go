@@ -20,6 +20,7 @@ import (
 
 	"github.com/layerdeck/cli/internal/logx"
 	"github.com/layerdeck/cli/internal/netx"
+	"github.com/layerdeck/cli/internal/telemetry"
 )
 
 const (
@@ -179,6 +180,7 @@ func (s *Server) handle(conn net.Conn) {
 		// A handler that panics must not take the daemon down. The value is
 		// not logged: it could hold part of a message.
 		if r := recover(); r != nil {
+			telemetry.Capture("control", r)
 			logx.Warnf("a control connection handler panicked (%T); that connection was closed", r)
 		}
 	}()

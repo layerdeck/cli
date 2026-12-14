@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/layerdeck/cli/internal/hint"
 	"github.com/layerdeck/cli/internal/screen"
 	"github.com/layerdeck/cli/internal/service"
 	"github.com/layerdeck/cli/internal/status"
@@ -472,14 +473,21 @@ func (m Model) updatesBody(w int) ([]string, int) {
 		auto = "on"
 	}
 	t := tui.Table{Columns: []tui.Column{{Title: "SETTING", Min: 12}, {Title: "VALUE", Min: 10, Grow: true}}, Selected: m.cursor[StepUpdates], Inline: true}
-	t.Rows = [][]string{{"Auto-update", auto}, {"Channel", u.Channel}}
+	crashes := "no, send none"
+	if u.Crashes {
+		crashes = "yes, send them"
+	}
+	t.Rows = [][]string{{"Auto-update", auto}, {"Channel", u.Channel}, {"Crash reports", crashes}}
 	lines, focus := t.Lines(m.s, w)
 	off := len(out)
 	out = append(out, lines...)
 	out = append(out, "")
 	help := "With auto-update on, the daemon installs a new signed release of its channel by itself, at most every 6 hours, never in the middle of sending a print."
-	if m.cursor[StepUpdates] == 1 {
+	switch m.cursor[StepUpdates] {
+	case 1:
 		help = "Stable gets tested releases. Pre-release gets new ones first, and they may have problems."
+	case 2:
+		help = "Send a report to Layerdeck when a part of the client crashes? Space changes the answer. " + hint.CrashReports
 	}
 	out = append(out, para(m.s.Dim.Render(help), w, "")...)
 	return out, focus + off
@@ -537,7 +545,11 @@ func (m Model) summary(w int) []string {
 	if st.Updates.Auto {
 		auto = "on"
 	}
-	line(StepUpdates, style.Info, "auto-update "+auto+", "+st.Updates.Channel+" channel")
+	crashes := "off"
+	if st.Updates.Crashes {
+		crashes = "on"
+	}
+	line(StepUpdates, style.Info, "auto-update "+auto+", "+st.Updates.Channel+" channel, crash reports "+crashes)
 	cfg := "saved to the config"
 	if st.ReadOnly != "" {
 		cfg = "the config is read-only (" + st.ReadOnly + "): apply shows the lines to put in it"

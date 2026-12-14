@@ -50,6 +50,12 @@ settings, so it also repairs a setup.
   --auto-update            turn auto-update on
   --no-auto-update         turn auto-update off
   --channel stable|pre-release
+  --crash-reports          send a report when a part of the client crashes:
+                           this version, the system, which part crashed, the
+                           Go error text for a runtime error, and function
+                           names with line numbers. Never a token, an access
+                           code, a path, a serial or file contents
+  --no-crash-reports       turn crash reports off (the default)
   --wait-test SECONDS      wait this long for a Test from the website (0)
 
 A setting no flag names keeps its value in the config.
@@ -70,8 +76,11 @@ type Options struct {
 	Linger    bool
 	// Auto is --auto-update (true) or --no-auto-update (false); nil keeps
 	// the config's value.
-	Auto     *bool
-	Channel  string
+	Auto    *bool
+	Channel string
+	// Crashes is --crash-reports (true) or --no-crash-reports (false);
+	// nil keeps the config's value.
+	Crashes  *bool
 	WaitTest time.Duration
 }
 
@@ -132,6 +141,12 @@ func ParseArgs(args []string) (o Options, help bool, err error) {
 				return o, false, errors.New("--auto-update and --no-auto-update cannot both be given")
 			}
 			o.Auto = &on
+		case "--crash-reports", "--no-crash-reports":
+			on := name == "--crash-reports"
+			if o.Crashes != nil && *o.Crashes != on {
+				return o, false, errors.New("--crash-reports and --no-crash-reports cannot both be given")
+			}
+			o.Crashes = &on
 		case "--skip":
 			v, err := takes()
 			if err != nil {
@@ -229,6 +244,10 @@ func Headless(ctx context.Context, d Deps, o Options, out io.Writer, w Waits) in
 	if o.Channel != "" {
 		st.Updates.Channel = o.Channel
 	}
+	st.Updates.KeepCrashes = o.Crashes == nil
+	if o.Crashes != nil {
+		st.Updates.Crashes = *o.Crashes
+	}
 	st.Background.Install, st.Background.Linger = !o.NoService, o.Linger
 	if d.Service != nil {
 		st.Background.Status = d.Service(ctx)
@@ -319,6 +338,15 @@ func Headless(ctx context.Context, d Deps, o Options, out io.Writer, w Waits) in
 			kept = " (as set, --auto-update or --channel change it)"
 		}
 		say("  auto-update %s, %s channel%s", auto, st.Updates.Channel, kept)
+		crashes := "off"
+		if st.Updates.Crashes {
+			crashes = "on"
+		}
+		how := " (--crash-reports turns them on)"
+		if st.Updates.Crashes {
+			how = " (--no-crash-reports turns them off)"
+		}
+		say("  crash reports %s%s", crashes, how)
 	}
 
 	say("6. Apply")

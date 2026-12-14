@@ -77,6 +77,13 @@ type Options struct {
 	Update      func(ctx context.Context, quiet func() bool) (string, error)
 	UpdateEvery time.Duration // between looks: update.LookEvery
 
+	// HealthTick is how often the health part looks at the daemon's
+	// health: 5 s. HealthDebounce, HealthEvery and HealthRetry override
+	// telemetry.Debounce, Heartbeat and RetryEvery; Now is the clock the
+	// schedule reads (time.Now).
+	HealthTick, HealthDebounce, HealthEvery, HealthRetry time.Duration
+	Now                                                  func() time.Time
+
 	// Executable is the binary this daemon runs, for status and
 	// daemon.restart (hint.Program in production).
 	Executable string
@@ -120,6 +127,10 @@ type Daemon struct {
 	restartBy     time.Time
 	// stopped is closed when Run returns.
 	stopped chan struct{}
+	// clientID is the id the event stream's hello gave last.
+	clientID string
+	// reports is the health part's schedule and outcomes (health.go).
+	reports reporting
 }
 
 // New is a daemon with o's defaults filled in. Nothing runs until Run.
@@ -156,6 +167,12 @@ func New(o Options) *Daemon {
 	}
 	if o.QuietPoll <= 0 {
 		o.QuietPoll = time.Second
+	}
+	if o.HealthTick <= 0 {
+		o.HealthTick = healthTick
+	}
+	if o.Now == nil {
+		o.Now = time.Now
 	}
 	return &Daemon{o: o, runID: control.NewRunID(), started: time.Now(),
 		sup:  NewSupervisor(o.RestartFirst, o.RestartMax),
@@ -325,6 +342,7 @@ func (d *Daemon) workers() []Worker {
 	if d.o.Account != nil {
 		ws = append(ws, &accountWorker{d: d, fp: digest(cfg.ServerOrDefault(), tokenDigest(token))})
 	}
+	ws = append(ws, &healthWorker{d: d, fp: digest(cfg.ServerOrDefault(), tokenDigest(token))})
 	if d.o.Update != nil && err == nil && cfg.AutoUpdate != nil && *cfg.AutoUpdate {
 		ws = append(ws, &updateWorker{d: d})
 	}
@@ -469,5 +487,6 @@ func (d *Daemon) Status() control.Status {
 	if p, ok := update.ProblemOf(st.Update); ok {
 		st.Problems = append(st.Problems, p)
 	}
+	st.Reports = d.reportsStatus(cfg)
 	return st
 }

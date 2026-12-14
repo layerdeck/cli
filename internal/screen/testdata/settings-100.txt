@@ -1,19 +1,19 @@
 Layerdeck 2.0.0-test  ● daemon running
  1 Overview  2 Printers  3 History  4 Outbox [7m [m[7m5 Settings[m[7m [m
 
-  SETTING      VALUE
-[7m▸ Server       api.layerdeck.net[m
-  Link         linked
-  Unlink       revokes this computer's token
-  Background   layerdeck.service (systemd), running
-  Auto-update  off
-  Channel      pre-release
-  Previews     on
-  Listener     connected
-  Config       /home/me/.config/layerdeck/config.v2.json
+  SETTING        VALUE
+[7m▸ Server         api.layerdeck.net[m
+  Link           linked
+  Unlink         revokes this computer's token
+  Background     layerdeck.service (systemd), running
+  Auto-update    off
+  Channel        pre-release
+  Previews       on
+  Crash reports  off
+  Listener       connected
+  Config         /home/me/.config/layerdeck/config.v2.json
 
 Enter links this computer to another server. Its saved items and history for this one are cleared.
-
 
 
 
