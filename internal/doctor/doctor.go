@@ -1,7 +1,8 @@
 // Package doctor is `layerdeck doctor`: it checks this computer's setup
 // and changes nothing. Each check says what it found and, when something
-// is wrong, the fix. Only the token check talks to the server, and
-// --offline skips it.
+// is wrong, the fix. Only the token check talks to the server, and the
+// command reads each channel's newest release from the website first;
+// --offline skips both.
 package doctor
 
 import (
@@ -12,6 +13,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/layerdeck/cli/internal/api"
 	"github.com/layerdeck/cli/internal/config"
@@ -27,6 +29,7 @@ import (
 	"github.com/layerdeck/cli/internal/state"
 	"github.com/layerdeck/cli/internal/status"
 	"github.com/layerdeck/cli/internal/style"
+	"github.com/layerdeck/cli/internal/update"
 	"github.com/layerdeck/cli/internal/watcher"
 )
 
@@ -59,6 +62,11 @@ type Options struct {
 	// computer, as its manager reports it; nil is none.
 	Service func(context.Context) control.Service
 	Log     string // the daemon's log, named in a fix
+	// Version is this binary's: the Updates lines compare with it when no
+	// daemon runs. Releases is a look at the channels just made
+	// (update.Look); nil shows the last saved one.
+	Version  string
+	Releases *update.Looks
 }
 
 // Run makes every check, in the order a person fixes things.
@@ -76,7 +84,36 @@ func Run(ctx context.Context, o Options) []Check {
 	st, err := control.GetStatus(ctx, o.Dial, o.Socket, control.CallTimeout)
 	out = append(out, serviceCheck(svc, err == nil))
 	out = append(out, daemonChecks(st, err, svc, o.Log)...)
-	return append(out, outboxCheck(o.Store))
+	out = append(out, outboxCheck(o.Store))
+	return append(out, updateChecks(cfg, cfgErr, st, err == nil, o)...)
+}
+
+// updateChecks are the Updates lines of status and the status screen: the
+// setting, then each channel's newest release, from the last look (the
+// command looks first unless --offline). A newer release, or a website
+// that could not be asked, is a note: nothing here is broken.
+func updateChecks(cfg config.Config, cfgErr error, st control.Status, daemonRuns bool, o Options) []Check {
+	if cfgErr != nil {
+		return []Check{{Name: "updates", Level: Note, Detail: "not checked: the config cannot be read"}}
+	}
+	if !daemonRuns {
+		st = control.Status{Version: o.Version, Update: update.StatusOf(cfg, o.Version)}
+	} else if st.Update.Channels == nil {
+		st.Update = update.WithLooks(st.Update, cfg)
+	}
+	if o.Releases != nil {
+		st.Update = update.Shown(st.Update, cfg, *o.Releases)
+	}
+	u := status.Updates(st, time.Now())
+	out := []Check{{Name: "updates", Level: OK, Detail: u.Setting}}
+	for _, l := range u.Lines {
+		lv := OK
+		if l.Failed || l.Level == style.Warn {
+			lv = Note
+		}
+		out = append(out, Check{Name: "updates", Level: lv, Detail: style.Pad(l.Channel, 13) + l.Text})
+	}
+	return out
 }
 
 func configChecks(cfg config.Config, cfgErr error) []Check {

@@ -142,6 +142,11 @@ func runUpdate(ctx context.Context, args []string, stdout, stderr io.Writer) int
 				logx.Warnf("could not save the update record %s (%v)", update.RecordPath(), serr)
 			}
 		}
+		looks := update.Noted(update.ReadLooks(), site, channel, m, err, timeNow())
+		if f.check {
+			return checkChannels(ctx, cfg, src, site, channel, looks, m, err, stdout, stderr)
+		}
+		_ = update.WriteLooks(looks)
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "layerdeck update: %v\n", err)
@@ -190,6 +195,47 @@ func runUpdate(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	fmt.Fprintf(stdout, "updated %s from %s to %s\n", exe, current, m.Version)
 	untestedNotice(stdout, m)
 	return restartRunningDaemon(ctx, exe, m.Version, stdout, stderr)
+}
+
+// checkChannels is update --check without --to: it reads the other
+// channel too, saves both for the Updates lines, and prints those lines,
+// the words of the status screen, status and doctor. It exits 1 only when
+// the channel asked about could not be read; one with no release yet is
+// not a failure.
+func checkChannels(ctx context.Context, cfg config.Config, src *update.Source, site, asked string,
+	looks update.Looks, m release.Manifest, err error, stdout, stderr io.Writer) int {
+	for _, ch := range update.Channels {
+		if ch != asked {
+			other, oerr := src.Manifest(ctx, ch)
+			looks = update.Noted(looks, site, ch, other, oerr, timeNow())
+		}
+	}
+	if werr := update.WriteLooks(looks); werr != nil {
+		logx.Warnf("could not save %s (%v)", update.LooksPath(), werr)
+	}
+	st := update.StatusOf(cfg, version.Version)
+	st.Site, st.Channels = looks.Site, looks.Channels
+	running := false
+	if ds, derr := control.GetStatus(ctx, netx.Dial(), control.Path(), control.CallTimeout); derr == nil {
+		running = ds.Daemon == control.Running
+	}
+	r := update.Describe(update.Facts{Status: st, Current: version.Version, Daemon: running, Now: timeNow()})
+	fmt.Fprintf(stdout, "layerdeck %s\n", version.Version)
+	for _, l := range r.Plain() {
+		fmt.Fprintln(stdout, l)
+	}
+	var none *update.NoReleaseError
+	switch {
+	case errors.As(err, &none):
+		return 0
+	case err != nil:
+		fmt.Fprintf(stderr, "layerdeck update: %v\n", err)
+		return 1
+	}
+	if update.Compare(m.Version, version.Version) > 0 {
+		untestedNotice(stdout, m)
+	}
+	return 0
 }
 
 // installCommand is the update command that installs v again.

@@ -2,7 +2,8 @@
 // arguments, in a terminal. Its tabs are Overview, Printers, History,
 // Outbox and Settings. It reads the daemon's report every 2 s over the
 // control socket and, with no daemon running, what the config and the
-// state folder say. Every change it makes goes through config.Update and
+// state folder say. It asks the website for each channel's newest release
+// when it opens and then every update.LookFor, in the background. Every change it makes goes through config.Update and
 // a config.reload, so it applies at once; a read-only config gets the
 // lines to change instead. Commands that need the terminal (link, the
 // service, trusting a certificate) run with the terminal handed over.
@@ -26,6 +27,7 @@ import (
 	"github.com/layerdeck/cli/internal/me"
 	"github.com/layerdeck/cli/internal/style"
 	"github.com/layerdeck/cli/internal/tui"
+	"github.com/layerdeck/cli/internal/update"
 )
 
 // Refresh is how often the screen asks the daemon again.
@@ -104,6 +106,12 @@ type Deps struct {
 	// may be nil.
 	Account        func() (me.Account, bool)
 	RefreshAccount func(ctx context.Context) bool
+	// LookReleases asks the website for each channel's newest release
+	// (update.Look) and saves it for status, and says false when it could
+	// not ask (the config cannot be read). The screen asks when it opens,
+	// then once the last look is update.LookFor old, never two at once.
+	// May be nil.
+	LookReleases func(ctx context.Context) (update.Looks, bool)
 	// Now is the clock; GOOS the platform; Version this binary's.
 	Now     func() time.Time
 	GOOS    string
@@ -127,6 +135,13 @@ type Model struct {
 	ask    *confirm
 	note   string
 	noteLv style.Level
+	// looking says a look at the channels is under way; asked is when the
+	// last one began.
+	looking bool
+	asked   time.Time
+	// looks is the screen's own last look, shown over the status's (which
+	// it may not have saved); nil before the first.
+	looks *update.Looks
 }
 
 // data is one look at the daemon, the config and the state folder.
@@ -147,7 +162,11 @@ func New(d Deps, color bool) Model {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
-	return Model{d: d, s: tui.NewStyles(color), tabs: tui.Tabs{Names: tabNames}, width: 80, height: 24}
+	m := Model{d: d, s: tui.NewStyles(color), tabs: tui.Tabs{Names: tabNames}, width: 80, height: 24}
+	if d.LookReleases != nil {
+		m.looking, m.asked = true, d.Now() // Init asks
+	}
+	return m
 }
 
 // Messages.
@@ -161,6 +180,11 @@ type (
 	tickMsg struct{}
 	// accountMsg says the account was read again: the screen looks again.
 	accountMsg struct{}
+	// releasesMsg is what the website said of the channels.
+	releasesMsg struct {
+		looks update.Looks
+		ok    bool
+	}
 	// noteMsg is an action's result for the note line; the screen looks
 	// again at once.
 	noteMsg struct {
@@ -170,8 +194,37 @@ type (
 )
 
 // Init looks at once, then every Refresh, and reads the account again
-// when that is due, beside the look: it never holds the screen.
-func (m Model) Init() tea.Cmd { return tea.Batch(m.fetch(true), m.refreshAccount()) }
+// when that is due, beside the look: it never holds the screen. It asks
+// the website about the channels at once too, in the background.
+func (m Model) Init() tea.Cmd {
+	return tea.Batch(m.fetch(true), m.refreshAccount(), m.askReleases())
+}
+
+// askReleases asks the website about the channels in the background.
+func (m Model) askReleases() tea.Cmd {
+	if m.d.LookReleases == nil {
+		return nil
+	}
+	look := m.d.LookReleases
+	return func() tea.Msg {
+		l, ok := look(context.Background())
+		return releasesMsg{looks: l, ok: ok}
+	}
+}
+
+// releasesDue says whether the last look at the channels is old enough
+// to ask the website again, with none under way. The screen's own last
+// ask counts too, so a look that could not be saved is not asked again
+// at every refresh.
+func (m Model) releasesDue() bool {
+	now := m.d.Now()
+	if m.looking || m.d.LookReleases == nil || !m.loaded || (now.Sub(m.asked) < update.LookFor && !now.Before(m.asked)) {
+		return false
+	}
+	site, _ := update.Site(m.data.cfg)
+	u := m.updateStatus()
+	return update.Due(update.Looks{Site: u.Site, Channels: u.Channels}, site, now)
+}
 
 // refreshAccount reads the account in the background when it is due.
 func (m Model) refreshAccount() tea.Cmd {
@@ -224,13 +277,23 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case dataMsg:
 		m.data, m.loaded = msg.data, true
 		m.clamp()
-		if msg.chained {
-			return m, tick()
+		var look tea.Cmd
+		if m.releasesDue() {
+			m.looking, m.asked, look = true, m.d.Now(), m.askReleases()
 		}
+		if msg.chained {
+			return m, tea.Batch(tick(), look)
+		}
+		return m, look
 	case tickMsg:
 		return m, tea.Batch(m.fetch(true), m.refreshAccount())
 	case accountMsg:
 		return m, m.fetch(false)
+	case releasesMsg:
+		m.looking = false
+		if msg.ok {
+			m.looks = &msg.looks
+		}
 	case noteMsg:
 		m.note, m.noteLv = msg.text, msg.level
 		return m, m.fetch(false)

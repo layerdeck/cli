@@ -16,6 +16,7 @@ import (
 	"github.com/layerdeck/cli/internal/account"
 	"github.com/layerdeck/cli/internal/addrbook"
 	"github.com/layerdeck/cli/internal/api"
+	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/daemon"
 	"github.com/layerdeck/cli/internal/doctor"
@@ -51,15 +52,19 @@ second one stops at once.
 const statusUsage = `usage: layerdeck status [--json]
 
 What the daemon does and what is wrong, each with its fix. With no daemon
-running, what the config and the outbox say. --json prints the same for
-scripts and health checks; a token shows only as "set" or "not set".
+running, what the config and the outbox say. Updates says the newest
+release of each channel, from the website's signed manifests, asked again
+when the last look is 5 minutes old. --json prints the same for scripts
+and health checks; a token shows only as "set" or "not set".
 Exit 0 when nothing is wrong, 1 when a problem is listed.
 `
 
 const doctorUsage = `usage: layerdeck doctor [--offline]
 
 Checks the config, the folders, the link, the server, the token (with the
-server, unless --offline), the daemon and the outbox. Changes nothing.
+server, unless --offline), the daemon, the outbox, and the newest release
+of each channel (from the website, unless --offline: then the last look).
+Changes nothing.
 Exit 1 when a check fails.
 `
 
@@ -193,8 +198,12 @@ func runStatus(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	logx.Setup(printhook.LogPath())
 	defer logx.Close()
 	client := api.NewClient("layerdeck/"+version.Version, netx.Dial())
+	looks, cfg, looked := lookReleases(ctx, false, true)
 	st := status.Collect(ctx, status.Options{Dial: netx.Dial(), Socket: control.Path(),
 		Store: printhook.ReadStore(client), Version: version.Version, Service: serviceStatus, Log: printhook.LogPath()})
+	if looked {
+		st.Update = update.Shown(st.Update, cfg, looks)
+	}
 	if asJSON {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
@@ -215,6 +224,36 @@ func runStatus(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	return 0
 }
 
+// lookLimit bounds a look at the channels from status or doctor: a
+// website that does not answer must not hold the report long.
+const lookLimit = 8 * time.Second
+
+// lookReleases asks the website for each channel's newest release
+// (update.Look): always with force, else only when the last look is
+// update.LookFor old. With keep it saves what it found, into a state
+// folder that exists. ok is false when the config cannot be read: its own
+// problem says why, and nothing was asked.
+func lookReleases(ctx context.Context, force, keep bool) (l update.Looks, cfg config.Config, ok bool) {
+	cfg, err := config.LoadReadOnly()
+	if err != nil {
+		return update.Looks{}, cfg, false
+	}
+	ctx, cancel := context.WithTimeout(ctx, lookLimit)
+	defer cancel()
+	asked := true
+	if force {
+		l = update.Look(ctx, cfg, updateSource, timeNow)
+	} else {
+		l, asked = update.LookIfDue(ctx, cfg, updateSource, timeNow)
+	}
+	if asked && keep {
+		if err := update.Keep(l); err != nil {
+			logx.Warnf("could not save %s (%v)", update.LooksPath(), err)
+		}
+	}
+	return l, cfg, true
+}
+
 // runDoctor is layerdeck doctor [--offline].
 func runDoctor(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	offline := false
@@ -233,7 +272,15 @@ func runDoctor(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	logx.Setup(printhook.LogPath())
 	defer logx.Close()
 	client := api.NewClient("layerdeck/"+version.Version, netx.Dial())
+	var looks *update.Looks
+	if !offline {
+		// Doctor changes nothing: what it finds is shown, not saved.
+		if l, _, ok := lookReleases(ctx, true, false); ok {
+			looks = &l
+		}
+	}
 	checks := doctor.Run(ctx, doctor.Options{Client: client, Dial: netx.Dial(), Socket: control.Path(),
-		Store: printhook.ReadStore(client), Offline: offline, Service: serviceStatus, Log: printhook.LogPath()})
+		Store: printhook.ReadStore(client), Offline: offline, Service: serviceStatus, Log: printhook.LogPath(),
+		Version: version.Version, Releases: looks})
 	return doctor.PrintStyled(stdout, checks, style.For(stdout, os.Getenv))
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/layerdeck/cli/internal/style"
 	"github.com/layerdeck/cli/internal/termsafe"
 	"github.com/layerdeck/cli/internal/tui"
+	"github.com/layerdeck/cli/internal/update"
 	"github.com/layerdeck/cli/internal/watcher"
 )
 
@@ -77,7 +78,7 @@ func (m Model) overview(w int) []string {
 	}
 	add(m.kv(status.ListenerLevel(l.State), "Listener", listener, w)...)
 	add(m.kv(outboxLevel(st.Outbox), "Outbox", m.outboxText(st.Outbox), w)...)
-	add(m.kv(style.Info, "Updates", updatesText(m.data.cfg), w)...)
+	add(m.updates(w)...)
 	if notice := Untested(m.d.GOOS, Tested); notice != "" {
 		add(m.kv(style.Warn, "Platform", notice, w)...)
 	}
@@ -144,19 +145,58 @@ func (m Model) outboxText(o control.OutboxStatus) string {
 	return strings.Join(parts, " · ")
 }
 
-func updatesText(c config.Config) string {
-	auto := "off"
-	if c.AutoUpdate != nil && *c.AutoUpdate {
-		auto = "on"
+// updateChannelWidth is the width of the channel column under Updates:
+// "pre-release" and two spaces.
+const updateChannelWidth = 13
+
+// updates is the Updates line, the setting as the config has it now, and
+// under it a line per channel with its newest release, the followed
+// channel first: the lines status and doctor print (update.Describe).
+func (m Model) updates(w int) []string {
+	u := m.updateStatus()
+	r := update.Describe(update.Facts{Status: u, Current: m.current(), Daemon: m.data.st.Daemon == control.Running,
+		Now: m.d.Now(), Command: m.d.Command})
+	out := m.kv(r.Level, "Updates", r.Setting, w)
+	const indent = 12
+	for _, l := range r.Lines {
+		text := l.Text
+		if m.looking && !l.Failed && text == update.NotChecked {
+			text = "checking…"
+		}
+		if l.Level == style.Warn {
+			text = m.s.Warn.Render(text)
+		} else if l.Failed {
+			text = m.s.Dim.Render(text)
+		}
+		out = append(out, hanging(strings.Repeat(" ", indent)+style.Pad(l.Channel, updateChannelWidth), text, w)...)
 	}
-	return "auto-update " + auto + " · " + channel(c) + " channel"
+	return out
 }
 
-func channel(c config.Config) string {
-	if c.UpdateChannel == "" {
-		return "stable"
+// updateStatus is the status's update part with the setting as the
+// config has it now, and the screen's own look when it has one.
+func (m Model) updateStatus() control.UpdateStatus {
+	u := m.data.st.Update
+	u.AutoUpdate = m.data.cfg.AutoUpdate != nil && *m.data.cfg.AutoUpdate
+	u.Channel = m.channel(m.data.cfg)
+	if m.looks != nil {
+		u = update.Shown(u, m.data.cfg, *m.looks)
 	}
-	return c.UpdateChannel
+	return u
+}
+
+// current is the version the daemon runs, or this binary's with none.
+func (m Model) current() string {
+	if v := m.data.st.Version; v != "" {
+		return v
+	}
+	return m.d.Version
+}
+
+// channel is the channel followed: update_channel, else the channel of
+// the running version, as the daemon and update choose it.
+func (m Model) channel(c config.Config) string {
+	return update.ChannelOf(c, m.current())
 }
 
 // printerRow is one printer: its config entry, and the daemon's part for
@@ -470,7 +510,7 @@ func (m Model) settings() []setting {
 	if c.AutoUpdate != nil && *c.AutoUpdate {
 		auto = "on"
 	}
-	other := map[string]string{"stable": "pre-release", "pre-release": "stable"}[channel(c)]
+	other := map[string]string{"stable": "pre-release", "pre-release": "stable"}[m.channel(c)]
 	if other == "" {
 		other = "stable"
 	}
@@ -485,7 +525,7 @@ func (m Model) settings() []setting {
 		{"unlink", "Unlink", m.s.Dim.Render("revokes this computer's token"), "Enter unlinks this computer and revokes its token, after you confirm."},
 		{"service", "Background", svc, svcAction},
 		{"auto_update", "Auto-update", auto, "Enter turns auto-update " + onOff[auto] + "."},
-		{"channel", "Channel", channel(c), "Enter switches to the " + other + " channel."},
+		{"channel", "Channel", m.channel(c), "Enter switches to the " + other + " channel."},
 		{"ams_preview", "Previews", previews, "Enter turns plate previews " + onOff[previews] + " for every printer."},
 		{"listener", "Listener", status.Words(st.Listener.State), "The listener answers the website's Test button; it runs with the daemon."},
 		{"config", "Config", cfgValue, "The settings file. " + readOnlyText(m.data.readOnly)},

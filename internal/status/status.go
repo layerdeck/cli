@@ -68,6 +68,12 @@ func Collect(ctx context.Context, o Options) control.Status {
 		return st
 	}
 	st.Service = svc
+	if st.Update.Channels == nil {
+		// A daemon from before the looks file: read it here.
+		if cfg, err := config.LoadReadOnly(); err == nil {
+			st.Update = update.WithLooks(st.Update, cfg)
+		}
+	}
 	if st.Printers == nil {
 		st.Printers = []control.Part{}
 	}
@@ -163,6 +169,11 @@ func Text(st control.Status) string {
 		waiting += " (" + o.LastError + ")"
 	}
 	row("Outbox", waiting)
+	if st.Update.Channel != "" { // a report without it names no channel
+		for i, l := range Updates(st, time.Now()).Plain() {
+			row(first(i, "Updates"), l)
+		}
+	}
 	if len(st.Printers) == 0 {
 		row("Printers", "none watched")
 	}

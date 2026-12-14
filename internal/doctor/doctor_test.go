@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/layerdeck/cli/internal/api"
 	"github.com/layerdeck/cli/internal/config"
@@ -29,6 +30,7 @@ import (
 	"github.com/layerdeck/cli/internal/service"
 	"github.com/layerdeck/cli/internal/state"
 	"github.com/layerdeck/cli/internal/style"
+	"github.com/layerdeck/cli/internal/update"
 )
 
 func ownConfig(t *testing.T, cfg config.Config) {
@@ -525,5 +527,32 @@ func TestDoctorChecksTheServiceAndTakesTheDaemonsFixFromIt(t *testing.T) {
 		if c.Name == "service" && c.Level != OK {
 			t.Errorf("a second service check: %+v", c)
 		}
+	}
+}
+
+// Doctor shows the Updates lines of status: with --offline from the last
+// saved look, asking nothing; a newer release is a note, not a warning.
+func TestDoctorShowsEachChannelsNewestRelease(t *testing.T) {
+	ownConfig(t, config.Config{Site: "https://www.layerdeck.net"})
+	at := time.Now().UTC().Format(time.RFC3339)
+	if err := update.WriteLooks(update.Looks{Site: "https://www.layerdeck.net", Channels: []control.ChannelRelease{
+		{Channel: update.PreRelease, Latest: "2.0.0-alpha.3", CheckedAt: at, TriedAt: at},
+		{Channel: update.Stable, None: true, CheckedAt: at, TriedAt: at},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	o := options(t)
+	o.Offline, o.Version = true, "2.0.0-alpha.2"
+	var got []string
+	for _, c := range Run(context.Background(), o) {
+		if c.Name == "updates" {
+			got = append(got, string(c.Level)+" "+c.Detail)
+		}
+	}
+	want := []string{"ok auto-update off · pre-release channel",
+		"note pre-release  2.0.0-alpha.3 available · run " + hint.Command("update"),
+		"ok stable       none published yet"}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

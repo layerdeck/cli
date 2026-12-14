@@ -9,7 +9,7 @@ Layerdeck 2.0.0-test  ● daemon running
   Background   layerdeck.service
                (systemd), running
   Auto-update  off
-  Channel      stable
+  Channel      pre-release
   Previews     on
   Listener     connected
   Config       /home/me/.config/layerdec

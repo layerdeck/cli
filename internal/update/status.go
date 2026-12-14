@@ -14,10 +14,12 @@ import (
 const Failed = "update_failed"
 
 // StatusOf is the update part of the status for cfg: the setting, the
-// channel, and what the record says of that channel.
+// channel, what the record says of that channel, and the last look at
+// every channel (Looks).
 func StatusOf(cfg config.Config, current string) control.UpdateStatus {
 	st := control.UpdateStatus{AutoUpdate: cfg.AutoUpdate != nil && *cfg.AutoUpdate,
 		Channel: ChannelOf(cfg, current), Tested: []string{}}
+	st = WithLooks(st, cfg)
 	rec, err := ReadRecord()
 	if err != nil {
 		st.Error = err.Error()

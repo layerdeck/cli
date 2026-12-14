@@ -25,6 +25,7 @@ import (
 	"github.com/layerdeck/cli/internal/screen"
 	"github.com/layerdeck/cli/internal/status"
 	"github.com/layerdeck/cli/internal/style"
+	"github.com/layerdeck/cli/internal/update"
 	"github.com/layerdeck/cli/internal/version"
 )
 
@@ -80,6 +81,17 @@ func screenDeps(opts status.Options, store *outbox.Store) screen.Deps {
 		RefreshAccount: func(ctx context.Context) bool {
 			server, token := linkedAs()
 			return refresher.Refresh(ctx, server, token)
+		},
+		LookReleases: func(ctx context.Context) (update.Looks, bool) {
+			cfg, err := config.LoadReadOnly()
+			if err != nil {
+				return update.Looks{}, false
+			}
+			l := update.Look(ctx, cfg, updateSource, timeNow)
+			if err := update.Keep(l); err != nil {
+				logx.Warnf("could not save %s (%v)", update.LooksPath(), err)
+			}
+			return l, true
 		},
 		Config:        config.LoadReadOnly,
 		ReadOnly:      config.ReadOnly,

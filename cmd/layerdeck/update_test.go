@@ -107,6 +107,19 @@ func (r *releases) publish(v string, onChannel bool) {
 	}
 }
 
+// manifestReads is how many channel manifests the website served.
+func (r *releases) manifestReads() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	for _, p := range r.seen {
+		if strings.HasPrefix(p, "/downloads/layerdeck/") {
+			n++
+		}
+	}
+	return n
+}
+
 func (r *releases) downloads() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -181,11 +194,112 @@ func TestUpdateCheckChangesNothing(t *testing.T) {
 	if code := run([]string{"update", "--check"}, &out, &errOut); code != 0 {
 		t.Fatalf("exit %d, stderr %q", code, errOut.String())
 	}
-	if !strings.Contains(out.String(), "layerdeck 2.0.0-alpha.3 is available (this is 2.0.0-alpha.2); install it with: "+hint.Command("update")) {
-		t.Errorf("stdout %q", out.String())
+	want := "layerdeck 2.0.0-alpha.2\n" +
+		"auto-update off · pre-release channel\n" +
+		"pre-release  2.0.0-alpha.3 available · run " + hint.Command("update") + "\n" +
+		"stable       none published yet\n"
+	if out.String() != want {
+		t.Errorf("stdout %q, want %q", out.String(), want)
 	}
 	if fileText(t, exe) != "this binary" || r.downloads() != 0 {
 		t.Errorf("--check changed the binary or downloaded it")
+	}
+	// What it found is kept for the status screen, status and doctor.
+	l := update.ReadLooks()
+	if pre, _ := l.Of(update.PreRelease); pre.Latest != "2.0.0-alpha.3" || l.Site != r.srv.URL {
+		t.Errorf("looks %+v", l)
+	}
+}
+
+// --check on the newest says so in the words of the status screen.
+func TestUpdateCheckOnTheNewestSaysLatest(t *testing.T) {
+	r := newReleases(t)
+	r.publish("2.0.0-alpha.3", true)
+	updateSetup(t, r, "2.0.0-alpha.3", config.Config{})
+	var out, errOut bytes.Buffer
+	if code := run([]string{"update", "--check"}, &out, &errOut); code != 0 || !strings.Contains(out.String(), "pre-release  2.0.0-alpha.3 · latest\n") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, out.String(), errOut.String())
+	}
+}
+
+// A newer release on the channel not followed says how to switch, with
+// the config key that changes the channel.
+func TestUpdateCheckNamesANewerReleaseOnTheOtherChannel(t *testing.T) {
+	r := newReleases(t)
+	r.publish("2.0.0-alpha.3", true)
+	updateSetup(t, r, "2.0.0-alpha.2", config.Config{UpdateChannel: update.Stable})
+	var out, errOut bytes.Buffer
+	if code := run([]string{"update", "--check"}, &out, &errOut); code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut.String())
+	}
+	want := "layerdeck 2.0.0-alpha.2\n" +
+		"auto-update off · stable channel\n" +
+		"stable       none published yet\n" +
+		"pre-release  2.0.0-alpha.3 available · switch with " + hint.Command("config", "set", "update_channel", "pre-release") + "\n"
+	if out.String() != want {
+		t.Errorf("stdout %q, want %q", out.String(), want)
+	}
+}
+
+// status shows the same lines, from the look update --check saved, and
+// asks the website again only once that look is LookFor old.
+func TestStatusShowsEachChannelsNewestRelease(t *testing.T) {
+	r := newReleases(t)
+	r.publish("2.0.0-alpha.3", true)
+	updateSetup(t, r, "2.0.0-alpha.2", config.Config{})
+	if code := run([]string{"update", "--check"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	reads := r.manifestReads()
+	var out bytes.Buffer
+	run([]string{"status"}, &out, &bytes.Buffer{})
+	for _, want := range []string{"Updates   auto-update off · pre-release channel\n",
+		"          pre-release  2.0.0-alpha.3 available · run " + hint.Command("update") + "\n",
+		"          stable       none published yet\n"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("status lacks %q:\n%s", want, out.String())
+		}
+	}
+	if r.manifestReads() != reads {
+		t.Errorf("status asked the website again within %s", update.LookFor)
+	}
+	st, _ := statusJSON(t)
+	if pre, _ := (update.Looks{Channels: st.Update.Channels}).Of(update.PreRelease); len(st.Update.Channels) != 2 || pre.Latest != "2.0.0-alpha.3" {
+		t.Errorf("status --json channels %+v", st.Update.Channels)
+	}
+	old := timeNow
+	timeNow = func() time.Time { return time.Now().Add(update.LookFor) }
+	t.Cleanup(func() { timeNow = old })
+	run([]string{"status"}, &bytes.Buffer{}, &bytes.Buffer{})
+	if r.manifestReads() != reads+2 {
+		t.Errorf("status read %d manifests once the look was old, want both channels", r.manifestReads()-reads)
+	}
+}
+
+// A website that does not answer keeps the last good answer, with when it
+// was read.
+func TestStatusKeepsTheLastAnswerWhenTheWebsiteIsDown(t *testing.T) {
+	r := newReleases(t)
+	r.publish("2.0.0-alpha.3", true)
+	updateSetup(t, r, "2.0.0-alpha.3", config.Config{})
+	if code := run([]string{"update", "--check"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	// The look was two hours ago, and the website is down now.
+	l := update.ReadLooks()
+	for i := range l.Channels {
+		earlier := time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339)
+		l.Channels[i].CheckedAt, l.Channels[i].TriedAt = earlier, earlier
+	}
+	if err := update.WriteLooks(l); err != nil {
+		t.Fatal(err)
+	}
+	r.srv.Close()
+	var out bytes.Buffer
+	run([]string{"status"}, &out, &bytes.Buffer{})
+	host := strings.TrimPrefix(r.srv.URL, "https://")
+	if want := "pre-release  couldn't reach " + host + " · checked 2h ago: 2.0.0-alpha.3 · latest\n"; !strings.Contains(out.String(), want) {
+		t.Errorf("status lacks %q:\n%s", want, out.String())
 	}
 }
 
@@ -224,12 +338,13 @@ func TestUpdateChannelIsSavedInTheConfig(t *testing.T) {
 	r := newReleases(t)
 	updateSetup(t, r, "2.0.0-alpha.3", config.Config{})
 	var out, errOut bytes.Buffer
-	// --check changes nothing, the channel included.
-	if code := run([]string{"update", "--channel", "stable", "--check"}, &out, &errOut); code != 1 {
-		t.Errorf("exit %d", code)
+	// --check changes nothing, the channel included; a channel with no
+	// release yet is not a failure.
+	if code := run([]string{"update", "--channel", "stable", "--check"}, &out, &errOut); code != 0 {
+		t.Errorf("exit %d, stderr %q", code, errOut.String())
 	}
-	if !strings.Contains(errOut.String(), "No layerdeck release is published on the stable channel yet.") {
-		t.Errorf("stderr %q", errOut.String())
+	if !strings.Contains(out.String(), "stable       none published yet") {
+		t.Errorf("stdout %q", out.String())
 	}
 	if cfg, err := config.Load(); err != nil || cfg.UpdateChannel != "" {
 		t.Errorf("--check saved update_channel %q %v", cfg.UpdateChannel, err)

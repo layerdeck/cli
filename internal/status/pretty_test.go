@@ -79,3 +79,25 @@ func TestPrettyShowsTheService(t *testing.T) {
 		t.Errorf("a report without a service shows one:\n%s", got)
 	}
 }
+
+// Updates is the setting and a line per channel, the followed one first,
+// in the status screen's words.
+func TestPrettyShowsEachChannelsNewestRelease(t *testing.T) {
+	now := time.Date(2026, 12, 3, 8, 12, 0, 0, time.UTC)
+	at := "2026-12-03T08:10:00Z"
+	st := control.Status{Daemon: control.Running, Version: "2.0.0-alpha.2",
+		Update: control.UpdateStatus{AutoUpdate: false, Channel: "pre-release", Site: "https://www.layerdeck.net",
+			Channels: []control.ChannelRelease{
+				{Channel: "stable", None: true, CheckedAt: at, TriedAt: at},
+				{Channel: "pre-release", Latest: "2.0.0-alpha.3", CheckedAt: at, TriedAt: at},
+			}}}
+	got := Pretty(st, now, style.Terminal(false))
+	want := "● Updates   auto-update off · pre-release channel\n" +
+		"            pre-release  2.0.0-alpha.3 available · run "
+	if !strings.Contains(got, want) || !strings.Contains(got, "            stable       none published yet\n") {
+		t.Errorf("got\n%s", got)
+	}
+	if text := Text(st); !strings.Contains(text, "Updates   auto-update off · pre-release channel\n          pre-release  2.0.0-alpha.3 available · run ") {
+		t.Errorf("text\n%s", text)
+	}
+}

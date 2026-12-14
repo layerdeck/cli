@@ -75,7 +75,7 @@ type Options struct {
 	// its version; the daemon then restarts. It runs while the config's
 	// auto_update is true; nil runs no update part.
 	Update      func(ctx context.Context, quiet func() bool) (string, error)
-	UpdateEvery time.Duration // between looks: 10 min
+	UpdateEvery time.Duration // between looks: update.LookEvery
 
 	// Executable is the binary this daemon runs, for status and
 	// daemon.restart (hint.Program in production).
@@ -149,7 +149,7 @@ func New(o Options) *Daemon {
 		o.AccountEvery = 5 * time.Minute
 	}
 	if o.UpdateEvery <= 0 {
-		o.UpdateEvery = 10 * time.Minute
+		o.UpdateEvery = update.LookEvery
 	}
 	if o.QuietWait <= 0 {
 		o.QuietWait = 2 * time.Minute

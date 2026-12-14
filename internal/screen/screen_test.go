@@ -21,9 +21,10 @@ import (
 	"github.com/layerdeck/cli/internal/history"
 	"github.com/layerdeck/cli/internal/me"
 	"github.com/layerdeck/cli/internal/service"
+	upd "github.com/layerdeck/cli/internal/update"
 )
 
-var update = flag.Bool("update", false, "rewrite the screen snapshots in testdata")
+var rewrite = flag.Bool("update", false, "rewrite the screen snapshots in testdata")
 
 const (
 	serial     = "01P00A000000001"
@@ -55,6 +56,10 @@ type fake struct {
 	noDaemon bool
 	account  *me.Account
 	refresh  func() bool
+	// looks is what the website says of the channels; nil is a config
+	// that cannot be read. looked counts the asks.
+	looks  *upd.Looks
+	looked int
 }
 
 var now = at("2026-12-13T12:00:00Z")
@@ -89,6 +94,11 @@ func newFake() *fake {
 		box: []Item{{Name: "0001-print-aa.json", Kind: "print", What: "cable clips plate 1", Created: stamp(now.Add(-26 * time.Hour)),
 			Tries: 3, LastError: "the server answered 503"}},
 	}
+	at := stamp(now.Add(-time.Minute))
+	f.looks = &upd.Looks{Site: upd.DefaultSite, Channels: []control.ChannelRelease{
+		{Channel: upd.Stable, None: true, CheckedAt: at, TriedAt: at},
+		{Channel: upd.PreRelease, Latest: "2.0.0-test", CheckedAt: at, TriedAt: at},
+	}}
 	return f
 }
 
@@ -168,6 +178,15 @@ func (f *fake) deps() Deps {
 				return false
 			}
 			return f.refresh()
+		},
+		LookReleases: func(context.Context) (upd.Looks, bool) {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.looked++
+			if f.looks == nil {
+				return upd.Looks{}, false
+			}
+			return *f.looks, true
 		},
 		Now:     func() time.Time { return now },
 		GOOS:    "linux",
@@ -260,7 +279,7 @@ func (s *screen) text() string { return strings.Join(strings.Fields(ansi.Strip(s
 func golden(t *testing.T, name, got string) {
 	t.Helper()
 	path := filepath.Join("testdata", name+".txt")
-	if *update {
+	if *rewrite {
 		if err := os.MkdirAll("testdata", 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -326,7 +345,7 @@ func TestANarrowHeaderKeepsTheDaemonsState(t *testing.T) {
 func TestTheOverviewShowsTheLiveJobAndTheOutbox(t *testing.T) {
 	got := open(t, newFake(), 100, 30).view()
 	for _, want := range []string{"daemon running", "Bench  connected · printing benchy: 42 %, layer 12 of 80, 34m left",
-		"1 waiting · next try in 30s", "connected · last Test 2m ago", "✓ No problems", "auto-update off · stable channel"} {
+		"1 waiting · next try in 30s", "connected · last Test 2m ago", "✓ No problems", "auto-update off · pre-release channel"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in\n%s", want, got)
 		}
@@ -471,6 +490,11 @@ func TestAReadOnlyConfigShowsTheLineToChange(t *testing.T) {
 	if !strings.Contains(got, "(read-only)") {
 		t.Errorf("the config row does not say read-only:\n%s", s.view())
 	}
+	// The channel's line names its real key.
+	s.press("down", "enter")
+	if got := strings.Join(strings.Fields(s.view()), " "); !strings.Contains(got, `put this line in it: "update_channel": "stable"`) {
+		t.Errorf("the channel's line:\n%s", s.view())
+	}
 }
 
 func TestSettingsApplyAtOnce(t *testing.T) {
@@ -481,8 +505,9 @@ func TestSettingsApplyAtOnce(t *testing.T) {
 	if f.cfg.AutoUpdate == nil || !*f.cfg.AutoUpdate || !strings.Contains(s.view(), "The daemon is not running; it uses this when it starts.") {
 		t.Errorf("auto-update %v\n%s", f.cfg.AutoUpdate, s.view())
 	}
+	// A pre-release follows the pre-release channel until told otherwise.
 	s.press("down", "enter")
-	if f.cfg.UpdateChannel != "pre-release" {
+	if f.cfg.UpdateChannel != "stable" {
 		t.Errorf("channel %q", f.cfg.UpdateChannel)
 	}
 	s.press("down", "enter")
@@ -711,8 +736,8 @@ func TestTheAccountIsReadAgainBesideTheLook(t *testing.T) {
 	next, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	m = next.(Model)
 	batch, ok := m.Init()().(tea.BatchMsg)
-	if !ok || len(batch) != 2 {
-		t.Fatalf("Init is not the look and the refresh side by side: %#v", batch)
+	if !ok || len(batch) != 3 {
+		t.Fatalf("Init is not the look, the refresh and the look at the channels side by side: %#v", batch)
 	}
 	// The look answers while the refresh still waits on the server.
 	next, _ = m.Update(batch[0]())
@@ -744,5 +769,101 @@ func TestSlotNamesAreTheWebsites(t *testing.T) {
 		if !strings.Contains(s.view(), want) {
 			t.Errorf("missing %q in\n%s", want, s.view())
 		}
+	}
+}
+
+// The Updates lines: a newer release of the followed channel says when it
+// installs, the other channel says how to switch to it, and a website
+// that does not answer keeps the last answer.
+func TestTheOverviewShowsEachChannelsNewestRelease(t *testing.T) {
+	at := stamp(now.Add(-time.Minute))
+	for _, c := range []struct {
+		name  string
+		cfg   func(*config.Config)
+		looks []control.ChannelRelease
+		want  []string
+	}{
+		{"available", func(c *config.Config) { on := true; c.AutoUpdate = &on }, []control.ChannelRelease{
+			{Channel: upd.PreRelease, Latest: "2.0.0-zeta.1", CheckedAt: at, TriedAt: at}, {Channel: upd.Stable, None: true, CheckedAt: at, TriedAt: at}},
+			[]string{"● Updates auto-update on · pre-release channel pre-release 2.0.0-zeta.1 available · installs within 10m stable none published yet"}},
+		{"latest", nil, []control.ChannelRelease{{Channel: upd.PreRelease, Latest: "2.0.0-test", CheckedAt: at, TriedAt: at}},
+			[]string{"pre-release 2.0.0-test · latest stable none published yet"}},
+		{"other channel newer", func(c *config.Config) { c.UpdateChannel = upd.Stable }, []control.ChannelRelease{
+			{Channel: upd.PreRelease, Latest: "2.0.0-zeta.1", CheckedAt: at, TriedAt: at}, {Channel: upd.Stable, None: true, CheckedAt: at, TriedAt: at}},
+			[]string{"auto-update off · stable channel stable none published yet pre-release 2.0.0-zeta.1 available · switch with layerdeck config set update_channel pre-release"}},
+		{"unreachable", nil, []control.ChannelRelease{{Channel: upd.PreRelease, Latest: "2.0.0-test", CheckedAt: stamp(now.Add(-3 * time.Hour)),
+			TriedAt: stamp(now), Error: "could not read", Unreachable: true}},
+			[]string{"pre-release couldn't reach www.layerdeck.net · checked 3h ago: 2.0.0-test · latest"}},
+		{"unreachable, never read", nil, []control.ChannelRelease{{Channel: upd.PreRelease, TriedAt: stamp(now), Error: "could not read", Unreachable: true}},
+			[]string{"pre-release couldn't reach www.layerdeck.net stable none published yet"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFake()
+			if c.cfg != nil {
+				c.cfg(&f.cfg)
+			}
+			f.looks.Channels = c.looks
+			got := open(t, f, 160, 30).text()
+			for _, want := range c.want {
+				if !strings.Contains(got, want) {
+					t.Errorf("missing %q in\n%s", want, got)
+				}
+			}
+		})
+	}
+}
+
+// The screen asks the website when it opens, then only once its last
+// look is update.LookFor old, and never two at once; before the first
+// answer the channels read "checking…".
+func TestTheScreenAsksTheWebsiteAtMostEveryFewMinutes(t *testing.T) {
+	f := newFake()
+	clock := now
+	d := f.deps()
+	d.Now = func() time.Time { return clock }
+	m := New(d, false)
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	m = next.(Model)
+	batch := m.Init()().(tea.BatchMsg)
+	next, _ = m.Update(batch[0]()) // the status, before the website answers
+	m = next.(Model)
+	if got := strings.Join(strings.Fields(m.Render()), " "); !strings.Contains(got, "pre-release checking…") {
+		t.Errorf("before the first answer:\n%s", m.Render())
+	}
+	// Refreshes while the first look is under way ask nothing more.
+	for range 5 {
+		clock = clock.Add(upd.LookFor)
+		if _, cmd := m.Update(dataMsg{data: m.data}); cmd != nil {
+			t.Fatal("asked again while a look was under way")
+		}
+	}
+	// The website answers now.
+	base := clock
+	for i := range f.looks.Channels {
+		f.looks.Channels[i].TriedAt = stamp(base)
+	}
+	next, _ = m.Update(batch[2]())
+	m = next.(Model)
+	if f.looked != 1 {
+		t.Fatalf("%d asks at open", f.looked)
+	}
+	// The status refreshes every 2 s: no ask until the look is LookFor old.
+	for clock = base.Add(Refresh); clock.Sub(base) < upd.LookFor; clock = clock.Add(Refresh) {
+		next, cmd := m.Update(dataMsg{data: m.data})
+		m = next.(Model)
+		if cmd != nil {
+			t.Fatalf("asked again %s after the last look", clock.Sub(base))
+		}
+	}
+	next, cmd := m.Update(dataMsg{data: m.data})
+	m = next.(Model)
+	if cmd == nil {
+		t.Fatalf("did not ask once the look was %s old", clock.Sub(base))
+	}
+	if _, ok := cmd().(releasesMsg); !ok || f.looked != 2 {
+		t.Errorf("%d asks", f.looked)
+	}
+	if _, cmd := m.Update(dataMsg{data: m.data}); cmd != nil {
+		t.Error("asked again while a look was under way")
 	}
 }

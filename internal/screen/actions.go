@@ -354,10 +354,10 @@ func (m Model) settingsAct() (tea.Model, tea.Cmd) {
 			func(c *config.Config) (bool, error) { c.AutoUpdate = &on; return true, nil })
 	case "channel":
 		next := "pre-release"
-		if channel(c) == "pre-release" {
+		if m.channel(c) == "pre-release" {
 			next = "stable"
 		}
-		return m, m.save("switch to the "+next+" channel", "put this line in it: "+config.Line("channel", next),
+		return m, m.save("switch to the "+next+" channel", "put this line in it: "+config.Line("update_channel", next),
 			func(c *config.Config) (bool, error) { c.UpdateChannel = next; return true, nil })
 	case "ams_preview":
 		on := c.AMSPreview != nil && !*c.AMSPreview

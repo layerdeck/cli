@@ -125,6 +125,14 @@ func (e *NoReleaseError) Error() string {
 	return fmt.Sprintf("no layerdeck release is published on the %s channel yet", e.Channel)
 }
 
+// UnreachableError: the website did not answer, or answered that it
+// cannot serve now (a 5xx or 429), as against a manifest it served that
+// is refused. Its text is the cause's.
+type UnreachableError struct{ Err error }
+
+func (e *UnreachableError) Error() string { return e.Err.Error() }
+func (e *UnreachableError) Unwrap() error { return e.Err }
+
 // ManifestURL is the channel's manifest on site.
 func ManifestURL(site, channel string) string {
 	return strings.TrimRight(site, "/") + "/downloads/layerdeck/" + channel + "/manifest.json"
@@ -206,7 +214,7 @@ func (s *Source) Manifest(ctx context.Context, channel string) (release.Manifest
 	defer cancel()
 	resp, err := s.get(ctx, s.client(httpsOnly), from)
 	if err != nil {
-		return release.Manifest{}, fmt.Errorf("could not read %s (%w)", from, err)
+		return release.Manifest{}, &UnreachableError{fmt.Errorf("could not read %s (%w)", from, err)}
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode == http.StatusNotFound {
@@ -214,6 +222,9 @@ func (s *Source) Manifest(ctx context.Context, channel string) (release.Manifest
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		_ = json.Unmarshal(raw, &answer)
 		return release.Manifest{}, &NoReleaseError{Channel: channel, Message: oneLine(answer.Message)}
+	}
+	if resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests {
+		return release.Manifest{}, &UnreachableError{fmt.Errorf("%s answered HTTP %d", from, resp.StatusCode)}
 	}
 	if resp.StatusCode != http.StatusOK {
 		return release.Manifest{}, fmt.Errorf("%s answered HTTP %d", from, resp.StatusCode)

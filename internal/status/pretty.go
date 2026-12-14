@@ -10,6 +10,7 @@ import (
 	"github.com/layerdeck/cli/internal/daemon"
 	"github.com/layerdeck/cli/internal/listen"
 	"github.com/layerdeck/cli/internal/style"
+	"github.com/layerdeck/cli/internal/update"
 	"github.com/layerdeck/cli/internal/watcher"
 )
 
@@ -85,6 +86,21 @@ func Pretty(st control.Status, now time.Time, s style.Style) string {
 	}
 	row(outboxLevel, "Outbox", outbox, outboxExtra...)
 
+	if st.Update.Channel != "" { // a report without it names no channel
+		u := Updates(st, now)
+		row(u.Level, "Updates", u.Setting)
+		for _, l := range u.Lines {
+			text := l.Text
+			switch {
+			case l.Level == style.Warn:
+				text = s.Yellow(text)
+			case l.Failed:
+				text = s.Dim(text)
+			}
+			b.WriteString(strings.Repeat(" ", labelWidth+2) + style.Pad(l.Channel, updateChannelWidth) + text + "\n")
+		}
+	}
+
 	b.WriteString("\n" + s.Bold("Printers") + "\n")
 	if len(st.Printers) == 0 {
 		b.WriteString("  " + s.Dim("none followed") + "\n")
@@ -125,6 +141,17 @@ func Pretty(st control.Status, now time.Time, s style.Style) string {
 
 	b.WriteString("\n" + s.Dim("config "+style.Home(st.Config)) + "\n")
 	return b.String()
+}
+
+// updateChannelWidth is the width of the channel column of the Updates
+// lines: "pre-release" and two spaces.
+const updateChannelWidth = 13
+
+// Updates is the Updates lines for st: the setting and each channel's
+// newest release, the followed one first.
+func Updates(st control.Status, now time.Time) update.Report {
+	return update.Describe(update.Facts{Status: st.Update, Current: st.Version,
+		Daemon: st.Daemon == control.Running, Now: now})
 }
 
 // forText is " for 12m" for a part's since, or "" when it is unknown.

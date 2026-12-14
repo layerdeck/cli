@@ -179,6 +179,22 @@ never replaced; `update` says how to update it there instead.
 
 With `"auto_update": true` the daemon does the same by itself.
 
+The status screen's Overview, `layerdeck status`, `layerdeck doctor` and
+`layerdeck update --check` show the newest release of each channel, the
+one you follow first:
+
+```
+● Updates    auto-update on · pre-release channel
+             pre-release  2.0.0-alpha.3 available · installs within 6h 10m
+             stable       none published yet
+```
+
+They read the same signed manifests as `update`. The screen asks when it
+opens and then every 5 minutes; `status` asks when its last look is 5
+minutes old. When the website cannot be reached, the line keeps the last
+answer and says when it was read. Switch channels with
+`layerdeck config set update_channel stable` (or `pre-release`).
+
 On Windows, the running files are renamed to `.old` and removed at the
 next start.
 
