@@ -38,12 +38,20 @@ type PreviewBody struct {
 	Mapping     []*int    `json:"mapping,omitempty"`
 }
 
-// previewBody is the body for what the printer gave (Python's
-// _fetch_preview): the mapping goes only with grams.
+// previewBody is the body for what the printer or local slicer cache gave
+// (Python's _fetch_preview): the mapping goes only with grams.
 func previewBody(p driver.Preview, mapping []*int) *PreviewBody {
 	b := &PreviewBody{}
 	if len(p.PNG) > 0 {
-		b.Kind, b.ContentType, b.DataB64 = "plate", "image/png", base64.StdEncoding.EncodeToString(p.PNG)
+		kind := p.Kind
+		if kind == "" {
+			kind = "plate"
+		}
+		ct := p.ContentType
+		if ct == "" {
+			ct = "image/png"
+		}
+		b.Kind, b.ContentType, b.DataB64 = kind, ct, base64.StdEncoding.EncodeToString(p.PNG)
 	}
 	if len(p.FilamentG) > 0 {
 		b.FilamentG = p.FilamentG
@@ -197,14 +205,28 @@ func (f *previewFetcher) later(key string, d time.Duration, now time.Time) {
 func (f *previewFetcher) wait() { f.wg.Wait() }
 
 // schedulePreview starts the fetch of a job event's preview, when the
-// session reads previews and the event names its job.
+// session reads previews and the event names its job. When the printer has no
+// 3MF over FTPS, it falls back to LocalPreview (the local slicer cache).
 func (w *Watcher) schedulePreview(ctx context.Context, e JobEvent) {
 	if w.previewer == nil || e.TaskID == "" {
 		return
 	}
 	pv := w.previewer
+	local := w.deps.LocalPreview
 	job := driver.Job{Key: e.TaskID, Name: e.SubtaskName, File: e.GcodeFile}
-	w.previews.schedule(ctx, e.TaskID, func(ctx context.Context) (driver.Preview, error) { return pv.Preview(ctx, job) }, e.Mapping)
+	if w.lastJob.Key == e.TaskID {
+		job.TotalLayers = w.lastJob.TotalLayers
+	}
+	w.previews.schedule(ctx, e.TaskID, func(ctx context.Context) (driver.Preview, error) {
+		got, err := pv.Preview(ctx, job)
+		if err == nil || ctx.Err() != nil || local == nil {
+			return got, err
+		}
+		if fallback, lerr := local(ctx, job); lerr == nil {
+			return fallback, nil
+		}
+		return driver.Preview{}, err
+	}, e.Mapping)
 }
 
 // flushPreviews saves each preview read so far in the outbox, once its

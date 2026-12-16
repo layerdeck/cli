@@ -15,6 +15,7 @@ import (
 	"github.com/layerdeck/cli/internal/netx"
 	"github.com/layerdeck/cli/internal/printer/bambu"
 	"github.com/layerdeck/cli/internal/printhook"
+	"github.com/layerdeck/cli/internal/slicercache"
 	"github.com/layerdeck/cli/internal/version"
 	"github.com/layerdeck/cli/internal/watcher"
 )
@@ -38,5 +39,6 @@ func runAMSWith(ctx context.Context, args []string, stdin io.Reader, terminal bo
 		Stdin: stdin, Stdout: stdout, Stderr: stderr, Terminal: terminal, Getenv: os.Getenv,
 		Client: api.NewClient("layerdeck/"+version.Version, netx.Dial()), Driver: amsDriver(),
 		Dial: netx.Dial(), Socket: control.Path(), Host: api.HostLabel(), Instance: watcher.NewInstance(),
+		LocalPreview: slicercache.Default().Preview,
 	})
 }

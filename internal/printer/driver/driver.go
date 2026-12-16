@@ -215,16 +215,21 @@ type Session interface {
 }
 
 // Preview is a job's plate image and the grams of filament the plate uses,
-// as read from the printer.
+// as read from the printer or the local slicer cache.
 type Preview struct {
-	// PNG is the plate image, nil when the job's file holds no usable one
-	// (FilamentG is set then).
+	// PNG is the preview image bytes, nil when the job's file holds no usable
+	// one (FilamentG is set then).
 	PNG []byte
+	// ContentType is the image's MIME type; empty defaults to "image/png".
+	ContentType string
+	// Kind is the preview kind ("plate", "thumbnail" or "rendered"); empty
+	// defaults to "plate".
+	Kind string
 	// FilamentG is the grams of each of the slicer's filaments, index =
 	// filament id - 1; nil when the file does not say.
 	FilamentG []float64
-	// Path is the file on the printer, and Member the image in it ("" for
-	// none): for the log.
+	// Path is the file on the printer or local disk, and Member the image in
+	// it ("" for none): for the log.
 	Path, Member string
 }
 

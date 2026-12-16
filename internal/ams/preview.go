@@ -27,6 +27,7 @@ func (r *runner) previewTest(ctx context.Context, entry config.Printer) error {
 	out := r.env.Stdout
 	repin := r.o.repin // the MQTT connection below may use it up
 	var gcodeFile, subtask string
+	var jobFields map[string]any
 	var paths []string
 	if r.o.previewPath != "" {
 		paths = []string{r.o.previewPath}
@@ -35,6 +36,7 @@ func (r *runner) previewTest(ctx context.Context, entry config.Printer) error {
 		if err != nil {
 			return err
 		}
+		jobFields = job
 		gcodeFile, subtask = text(job["gcode_file"]), text(job["subtask_name"])
 		fmt.Fprintf(out, "job: state %s, task_id %s, subtask_name %s, gcode_file %s\n",
 			repr(job["gcode_state"]), repr(job["task_id"]), repr(job["subtask_name"]), repr(job["gcode_file"]))
@@ -55,6 +57,19 @@ func (r *runner) previewTest(ctx context.Context, entry config.Printer) error {
 		}
 		dp.FTPSCertSHA256 = trust.Presented
 		got, err = r.env.Driver.TestPreview(ctx, dp, gcodeFile, subtask, paths...)
+	}
+	fromLocal := false
+	if _, _, miss := bambu.PreviewMiss(err); miss && len(paths) == 0 && r.env.LocalPreview != nil {
+		var totalLayers *int
+		if f, ok := jobFields["total_layer_num"].(float64); ok && f > 0 {
+			n := int(f)
+			totalLayers = &n
+		}
+		if local, lerr := r.env.LocalPreview(ctx, driver.Job{Name: subtask, File: gcodeFile, TotalLayers: totalLayers}); lerr == nil {
+			got = bambu.PreviewTest{Preview: local}
+			err = nil
+			fromLocal = true
+		}
 	}
 	if why, tried, miss := bambu.PreviewMiss(err); miss {
 		fmt.Fprintf(out, "no preview: %s\n", clean(why))
@@ -93,11 +108,15 @@ func (r *runner) previewTest(ctx context.Context, entry config.Printer) error {
 	if err := os.WriteFile(r.o.previewTest, got.PNG, 0o644); err != nil { //nolint:gosec // G306: a picture the person asked for, as Python writes it
 		return err
 	}
-	how := "a full download"
-	if got.Ranged {
-		how = "ranged reads (REST)"
+	if fromLocal {
+		fmt.Fprintf(out, "read %s from local slicer cache %s\n", got.Member, clean(got.Path))
+	} else {
+		how := "a full download"
+		if got.Ranged {
+			how = "ranged reads (REST)"
+		}
+		fmt.Fprintf(out, "read %s from %s (%d bytes) by %s\n", got.Member, clean(got.Path), got.Size, how)
 	}
-	fmt.Fprintf(out, "read %s from %s (%d bytes) by %s\n", got.Member, clean(got.Path), got.Size, how)
 	dims := ""
 	if w, h, ok := bambu.PNGSize(got.PNG); ok {
 		dims = fmt.Sprintf(", %dx%d px", w, h)

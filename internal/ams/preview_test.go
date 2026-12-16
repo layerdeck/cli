@@ -1,6 +1,7 @@
 package ams
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/control/controltest"
+	"github.com/layerdeck/cli/internal/printer/driver"
 )
 
 // printing makes the fake printer report a job of plate 1 named Cube, and
@@ -196,6 +198,42 @@ func TestPreviewUsageErrors(t *testing.T) {
 		code, _, errOut := w.run("", c.args...)
 		if code != 2 || !strings.Contains(errOut, c.want) {
 			t.Errorf("%q: exit %d, stderr %q", c.args, code, errOut)
+		}
+	}
+}
+
+func TestAPreviewTestFallsBackToLocalSlicerCache(t *testing.T) {
+	w := newWorld(t)
+	w.printing("")
+	pngBytes := []byte{
+		0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n',
+		0x00, 0x00, 0x00, 0x0d, 'I', 'H', 'D', 'R',
+		0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x02,
+	}
+	w.localPreview = func(_ context.Context, job driver.Job) (driver.Preview, error) {
+		if job.Name != "Cube" || job.File != "/data/Metadata/plate_1.gcode" {
+			t.Errorf("job = %+v", job)
+		}
+		return driver.Preview{
+			PNG:       pngBytes,
+			Kind:      "rendered",
+			FilamentG: []float64{19.87},
+			Path:      "/tmp/bamboo_model/Wed_Dec_16/20_28_30#1#1/Metadata/.1.0.gcode",
+			Member:    "toolpath",
+		}, nil
+	}
+	out := filepath.Join(t.TempDir(), "local.png")
+	code, stdout, errOut := w.run("", "--serial", w.printer.Serial, "--preview-test", out)
+	if code != 0 || errOut != "" {
+		t.Fatalf("exit %d, stdout=%q, stderr=%q", code, stdout, errOut)
+	}
+	for _, want := range []string{
+		"slicer grams by filament: [19.87]\n",
+		"read toolpath from local slicer cache /tmp/bamboo_model/Wed_Dec_16/20_28_30#1#1/Metadata/.1.0.gcode\n",
+		"saved 24 bytes, 2x2 px to " + out + "\n",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("stdout lacks %q:\n%s", want, stdout)
 		}
 	}
 }

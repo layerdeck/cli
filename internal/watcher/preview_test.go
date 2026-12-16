@@ -337,6 +337,8 @@ func TestThePreviewBody(t *testing.T) {
 			`{"kind":"plate","content_type":"image/png","data_b64":"iVBORw0KGgpwbGF0ZQ==","filament_g":[12.5,0,3],"mapping":[0,null]}`},
 		{driver.Preview{FilamentG: []float64{4.5}}, []*int{intp(1)}, `{"filament_g":[4.5],"mapping":[1]}`},
 		{driver.Preview{PNG: plateImage}, []*int{intp(1)}, `{"kind":"plate","content_type":"image/png","data_b64":"iVBORw0KGgpwbGF0ZQ=="}`},
+		{driver.Preview{PNG: plateImage, Kind: "rendered", ContentType: "image/png", FilamentG: []float64{19.87}}, []*int{intp(2)},
+			`{"kind":"rendered","content_type":"image/png","data_b64":"iVBORw0KGgpwbGF0ZQ==","filament_g":[19.87],"mapping":[2]}`},
 	} {
 		got, err := json.Marshal(previewBody(c.preview, c.mapping))
 		if err != nil || string(got) != c.want {
@@ -430,5 +432,51 @@ func TestRunEndsItsFetchesBeforeItReturns(t *testing.T) {
 	}
 	if !over.Load() {
 		t.Fatal("Run returned before its fetch ended")
+	}
+}
+
+func TestLocalPreviewFallbackWhenFTPSFails(t *testing.T) {
+	var localCalls atomic.Int32
+	r, ftpsCalls := previewRig(t, func(context.Context, int32, driver.Job) (driver.Preview, error) {
+		return driver.Preview{}, errors.New("the job's 3MF is not on the printer")
+	})
+	r.w.deps.LocalPreview = func(_ context.Context, job driver.Job) (driver.Preview, error) {
+		localCalls.Add(1)
+		if job.Name != "Cube" || job.File != "/data/Metadata/plate_1.gcode" {
+			t.Errorf("local job = %+v", job)
+		}
+		return driver.Preview{
+			PNG:       plateImage,
+			Kind:      "rendered",
+			FilamentG: []float64{19.87},
+			Path:      "/tmp/bamboo_model/Wed_Dec_16/20_28_30#1#1/Metadata/.1.0.gcode",
+			Member:    "toolpath",
+		}, nil
+	}
+	r.start()
+	eventually(t, "fallback preview saved", func() bool { return len(items(t, r.store, "preview")) == 1 })
+	var body PreviewBody
+	if err := json.Unmarshal(items(t, r.store, "preview")[0].Body, &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Kind != "rendered" || !slices.Equal(body.FilamentG, []float64{19.87}) || len(body.Mapping) != 2 {
+		t.Fatalf("body = %+v", body)
+	}
+	if ftpsCalls.Load() != 1 || localCalls.Load() != 1 {
+		t.Fatalf("ftps=%d local=%d, want 1, 1", ftpsCalls.Load(), localCalls.Load())
+	}
+}
+
+func TestLocalPreviewIsNotCalledWhenFTPSSucceeds(t *testing.T) {
+	var localCalls atomic.Int32
+	r, _ := previewRig(t, func(context.Context, int32, driver.Job) (driver.Preview, error) { return plate(), nil })
+	r.w.deps.LocalPreview = func(context.Context, driver.Job) (driver.Preview, error) {
+		localCalls.Add(1)
+		return plate(), nil
+	}
+	r.start()
+	eventually(t, "preview saved", func() bool { return len(items(t, r.store, "preview")) == 1 })
+	if localCalls.Load() != 0 {
+		t.Fatalf("local preview called %d times when FTPS succeeded", localCalls.Load())
 	}
 }

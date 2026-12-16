@@ -25,6 +25,7 @@ import (
 	"github.com/layerdeck/cli/internal/hint"
 	"github.com/layerdeck/cli/internal/netx"
 	"github.com/layerdeck/cli/internal/printer/bambu"
+	"github.com/layerdeck/cli/internal/printer/driver"
 )
 
 // Usage is `layerdeck ams --help`.
@@ -99,6 +100,9 @@ type Env struct {
 	Now            func() time.Time
 	// ReplyWait is how long replies are read after a write: 3 s.
 	ReplyWait time.Duration
+	// LocalPreview reads a job's preview and grams from the local slicer's
+	// temp cache when the printer has no 3MF over FTPS. Nil turns it off.
+	LocalPreview func(ctx context.Context, job driver.Job) (driver.Preview, error)
 }
 
 // options are the parsed arguments.

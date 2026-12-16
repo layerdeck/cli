@@ -29,6 +29,7 @@ import (
 	"github.com/layerdeck/cli/internal/printer/bambu"
 	"github.com/layerdeck/cli/internal/printer/driver"
 	"github.com/layerdeck/cli/internal/printhook"
+	"github.com/layerdeck/cli/internal/slicercache"
 	"github.com/layerdeck/cli/internal/status"
 	"github.com/layerdeck/cli/internal/style"
 	"github.com/layerdeck/cli/internal/update"
@@ -114,7 +115,8 @@ func runDaemon(ctx context.Context, args []string, stderr io.Writer) int {
 		Wake:     func() { d.Poke() },
 		Host:     api.HostLabel(), Instance: watcher.NewInstance(),
 		Heard: watcher.NewAnnouncements(), Book: addrbook.Open(addrbook.Path()),
-		Record: recordJob,
+		Record:       recordJob,
+		LocalPreview: slicercache.Default().Preview,
 	}}
 	d = daemon.New(daemon.Options{
 		Client: client, Store: store, Script: printhook.ScriptName,

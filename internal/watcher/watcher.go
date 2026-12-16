@@ -102,6 +102,9 @@ type Deps struct {
 	// Record adds a job's end to the local history (history.Append, which
 	// the daemon wraps to log a failure). Nil records nothing.
 	Record func(history.Entry)
+	// LocalPreview reads a job's preview and grams from the local slicer's
+	// temp cache when the printer has no 3MF over FTPS. Nil turns it off.
+	LocalPreview func(ctx context.Context, job driver.Job) (driver.Preview, error)
 }
 
 // NewInstance is a fresh id for one run of the daemon, for Deps.Instance:

@@ -21,6 +21,7 @@ import (
 	"github.com/layerdeck/cli/internal/hint"
 	"github.com/layerdeck/cli/internal/netx"
 	"github.com/layerdeck/cli/internal/printer/bambu"
+	"github.com/layerdeck/cli/internal/printer/driver"
 )
 
 const (
@@ -132,7 +133,8 @@ type world struct {
 	tty    bool
 	env    map[string]string
 	// replies is how long replies are read after a write.
-	replies time.Duration
+	replies      time.Duration
+	localPreview func(ctx context.Context, job driver.Job) (driver.Preview, error)
 }
 
 func newWorld(t *testing.T) *world {
@@ -180,7 +182,7 @@ func (w *world) run(socket string, args ...string) (code int, stdout, stderr str
 		Getenv: func(k string) string { return w.env[k] },
 		Client: api.NewClient("layerdeck/test", netx.Dial()), Driver: w.driver,
 		Dial: netx.Dial(), Socket: socket, Host: "test-host", Instance: "abcdef012345",
-		ReplyWait: w.replies,
+		ReplyWait: w.replies, LocalPreview: w.localPreview,
 	})
 	return code, out.String(), errOut.String()
 }
