@@ -8,8 +8,10 @@ exact commit that is signed, and the signing workflow checks them itself.
 Accepted risk: a stolen push credential can ship a signed release; the
 owner accepted this (2026-12-02).
 
-1. Push the commit to `main` and wait for CI to pass on it (a run that a
-   newer push cancelled does not count).
+1. Push the commit to `main` (you can push the tag right away too:
+   `ci.yml` only triggers on `main`, and `publish.yml` waits up to 30
+   minutes for all seven required CI checks on that exact commit to pass
+   before signing).
 
 2. Tag that commit and push the tag:
 
@@ -18,7 +20,7 @@ owner accepted this (2026-12-02).
 
    While `StableReleases` is false (`internal/release`), every release is a
    pre-release: a tag without a hyphen is
-   refused before anything is built. `release.yml` tests, builds the seven
+   refused before anything is built. `release.yml` builds the seven
    binaries (six `layerdeck` builds and the Windows launcher
    `layerdeck-bg`), `SHA256SUMS` and the changelog with GoReleaser, and attests
    them. It has no secret and no release rights: it cannot touch a release.

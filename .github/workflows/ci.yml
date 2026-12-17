@@ -49,8 +49,9 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Test
+        if: matrix.os != 'ubuntu-24.04'
         run: go test ./...
-      - name: Race
+      - name: Test with race detector
         if: matrix.os == 'ubuntu-24.04'
         run: go test -race ./...
 
@@ -58,9 +59,11 @@ jobs:
     # Installs the service for real in the runner's own account, as a
     # person would: a systemd user unit, a launchd agent, a scheduled task
     # through layerdeck-bg.exe. The config points at a closed local port
-    # and holds no token, so nothing reaches the Layerdeck server. Not a
-    # required check (publish.yml's list) until it has been green for a
-    # week; the owner decides when it joins them.
+    # and holds no token, so nothing reaches the Layerdeck server. Runs
+    # after test so it never competes with test (macos-26) for limited
+    # macOS runner slots. Not a required check (publish.yml's list) until
+    # it has been green for a week; the owner decides when it joins them.
+    needs: test
     strategy:
       fail-fast: false
       matrix:
@@ -180,12 +183,11 @@ jobs:
         with:
           distribution: goreleaser
           version: v2.20.1
-          args: check
-      - uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6.4.0
-        with:
-          distribution: goreleaser
-          version: v2.20.1
-          args: release --snapshot --clean
+          install-only: true
+      - name: Check and build snapshot
+        run: |
+          goreleaser check
+          goreleaser release --snapshot --clean
       # The file released as layerdeck_linux_arm, found by that name in
       # artifacts.json: GoReleaser keeps it in a build folder whose name is
       # GoReleaser's to choose (layerdeck_linux_arm_6 in 2.20).

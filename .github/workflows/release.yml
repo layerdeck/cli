@@ -37,8 +37,6 @@ jobs:
           cache: false
       - name: The tag is a pre-release SemVer version
         run: go run ./tools/release-manifest check-tag --tag "$GITHUB_REF_NAME"
-      - name: Test
-        run: go test ./...
       - uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6.4.0
         with:
           distribution: goreleaser

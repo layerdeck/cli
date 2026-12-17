@@ -113,34 +113,44 @@ jobs:
         run: |
           printf '%s\n' lint 'test (ubuntu-24.04)' 'test (macos-26)' 'test (windows-2025)' offline snapshot parity > "$RUNNER_TEMP/required.txt"
           # CI may still run when main and the tag were pushed together: wait
-          # up to 30 minutes for the newest ci.yml push run on main for this
-          # commit to complete.
-          status=""
-          for attempt in $(seq 60); do
-            gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --event push --branch main \
-              --commit "$COMMIT" --limit 1 --json databaseId,status --jq '.[] | [.databaseId, .status] | @tsv' > "$RUNNER_TEMP/ci.tsv"
-            ci="$(cut -f1 "$RUNNER_TEMP/ci.tsv")"
-            status="$(cut -f2 "$RUNNER_TEMP/ci.tsv")"
-            if [ -n "$ci" ] && [ "$status" = completed ]; then
-              break
+          # up to 30 minutes for all seven required jobs of the newest ci.yml
+          # push run on main for this commit to succeed, without waiting for
+          # non-required jobs such as service.
+          ready=0
+          for attempt in $(seq 120); do
+            ci="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --event push --branch main \
+              --commit "$COMMIT" --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+            if [ -n "$ci" ]; then
+              gh run view "$ci" --repo "$GITHUB_REPOSITORY" --json jobs \
+                --jq '.jobs[] | [.name, .status, .conclusion] | @tsv' > "$RUNNER_TEMP/jobs.tsv"
+              pending=0
+              failed=0
+              while IFS= read -r name; do
+                line="$(awk -F '\t' -v n="$name" '$1 == n' "$RUNNER_TEMP/jobs.tsv")"
+                jstatus="$(printf '%s\n' "$line" | cut -f2)"
+                jconclusion="$(printf '%s\n' "$line" | cut -f3)"
+                if [ -z "$line" ] || [ "$jstatus" != completed ]; then
+                  pending=1
+                elif [ "$jconclusion" != success ]; then
+                  echo "required check '$name' on $COMMIT is '$jconclusion', not success" >&2
+                  failed=1
+                fi
+              done < "$RUNNER_TEMP/required.txt"
+              if [ "$failed" != 0 ]; then
+                exit 1
+              fi
+              if [ "$pending" = 0 ]; then
+                ready=1
+                break
+              fi
             fi
-            echo "waiting for CI on $COMMIT (attempt $attempt of 60)"
-            sleep 30
+            echo "waiting for required CI checks on $COMMIT (attempt $attempt of 120)"
+            sleep 15
           done
-          if [ "$status" != completed ]; then
-            echo "no completed ci.yml push run on main for $COMMIT after 30 minutes; tag a commit CI passed on" >&2
+          if [ "$ready" != 1 ]; then
+            echo "required CI checks on main for $COMMIT did not finish after 30 minutes; tag a commit CI passed on" >&2
             exit 1
           fi
-          gh run view "$ci" --repo "$GITHUB_REPOSITORY" --json jobs --jq '.jobs[] | [.name, .conclusion] | @tsv' > "$RUNNER_TEMP/jobs.tsv"
-          failed=0
-          while IFS= read -r name; do
-            conclusion="$(awk -F '\t' -v n="$name" '$1 == n' "$RUNNER_TEMP/jobs.tsv" | cut -f2)"
-            if [ "$conclusion" != success ]; then
-              echo "required check '$name' on $COMMIT is '$conclusion', not success" >&2
-              failed=1
-            fi
-          done < "$RUNNER_TEMP/required.txt"
-          test "$failed" = 0
       - name: Download what the tag's release run built
         run: gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name release --dir "$RUNNER_TEMP/release"
       - name: Every file is attested by the tag's release run, and matches SHA256SUMS
@@ -149,12 +159,21 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/release"
           sha256sum -c --strict SHA256SUMS
+          pids=""
           for name in $(cut -d' ' -f3 SHA256SUMS) SHA256SUMS CHANGELOG.md; do
             gh attestation verify "$name" --repo "$GITHUB_REPOSITORY" \
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
               --source-ref "refs/tags/$TAG" --source-digest "$COMMIT" \
-              --deny-self-hosted-runners
+              --deny-self-hosted-runners &
+            pids="$pids $!"
           done
+          failed=0
+          for pid in $pids; do
+            if ! wait "$pid"; then
+              failed=1
+            fi
+          done
+          test "$failed" = 0
       - name: Sign manifest.json
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
