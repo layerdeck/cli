@@ -1,12 +1,14 @@
 name: release
 
-# Builds and attests a release; it never signs or publishes. A push of a
-# v* tag runs it on a GitHub-hosted runner, with no secrets, no environment
-# and no release rights: it checks the tag, tests, builds the seven binaries
-# and SHA256SUMS with GoReleaser, attests every release file, and keeps
-# them as this run's release artifact. When this run completes, publish.yml
-# starts from main (workflow_run), checks that artifact against these
-# attestations and the tag's CI, and signs it.
+# Builds and attests a release in parallel across six Ubuntu runners (one
+# per OS/arch target); it never signs or publishes. A push of a v* tag runs
+# it on GitHub-hosted runners, with no secrets, no environment and no
+# release rights: each job builds its target with GoReleaser (--single-target,
+# byte-for-byte identical to a full GoReleaser build), attests the binary
+# with build provenance, and uploads it as an artifact. When all six jobs
+# complete, publish.yml starts from main (workflow_run), verifies every
+# binary's attestation and the tag's seven required CI checks, writes
+# SHA256SUMS, signs manifest.json, and publishes.
 #
 # The 'v*' tag filter is not in tools/runner-guard's YAML subset, so this
 # runs on every push and the job runs only for a refs/tags/v ref. The
@@ -22,11 +24,21 @@ jobs:
   build:
     if: ${{ startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [linux-amd64, linux-arm64, linux-arm, darwin-amd64, darwin-arm64, windows-amd64]
     permissions:
       contents: read
       id-token: write
       attestations: write
     steps:
+      - name: The tag is a pre-release SemVer version
+        run: |
+          case "$GITHUB_REF_NAME" in
+            v[0-9]*.*.*-*) ;;
+            *) echo "tag $GITHUB_REF_NAME is not a pre-release SemVer tag" >&2; exit 1 ;;
+          esac
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
@@ -35,25 +47,34 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: The tag is a pre-release SemVer version
-        run: go run ./tools/release-manifest check-tag --tag "$GITHUB_REF_NAME"
       - uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6.4.0
         with:
           distribution: goreleaser
           version: v2.20.1
-          args: release --clean
-      - name: Collect exactly the release files
+          install-only: true
+      - name: Build ${{ matrix.target }}
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
-          go run ./tools/release-manifest collect --dist build/dist --dir build/release
-          cd build/release
-          sha256sum -c --strict SHA256SUMS
-          sha256sum ./* >> "$GITHUB_STEP_SUMMARY"
+          goos="${TARGET%-*}"
+          goarch="${TARGET#*-}"
+          goarm=""
+          ext=""
+          if [ "$goarch" = arm ]; then goarm=6; fi
+          if [ "$goos" = windows ]; then ext=.exe; fi
+          GOOS="$goos" GOARCH="$goarch" GOARM="$goarm" goreleaser build --clean --single-target
+          mkdir -p build/release
+          jq -r '.[] | select(.type == "Binary") | [.extra.Binary, .path] | @tsv' build/dist/artifacts.json | \
+          while IFS="$(printf '\t')" read -r bin path; do
+            cp "$path" "build/release/${bin}_${goos}_${goarch}${ext}"
+          done
+          sha256sum build/release/* >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3.0.0
         with:
           subject-path: build/release/*
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
-          name: release
+          name: release-${{ matrix.target }}
           path: build/release/
           if-no-files-found: error
           retention-days: 30

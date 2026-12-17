@@ -11,9 +11,9 @@ name: publish
 # the triggering run is release.yml's successful push run of the tag, the
 # tag names exactly that run's commit and the commit is on main, main
 # refuses deletion and force pushes, the seven required CI checks passed on
-# that exact commit, and every file's attestation and SHA256SUMS. It
-# publishes only when the nine attachments are, byte for byte, the files
-# it checked and signed.
+# that exact commit, and every binary's attestation. It writes SHA256SUMS,
+# signs manifest.json, and publishes only when the nine attachments are,
+# byte for byte, the files it checked and signed.
 #
 # Accepted risk: a stolen push credential can ship a signed release; the
 # owner accepted this (2026-12-02).
@@ -66,13 +66,14 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Build the signing tool before the key is in the environment
-        run: go build -o "$RUNNER_TEMP/release-manifest" ./tools/release-manifest
-      - name: The tag is a pre-release SemVer version
-        run: '"$RUNNER_TEMP/release-manifest" check-tag --tag "$TAG"'
-      - name: The triggering run is release.yml's successful push run of the tag
-        id: run
+      - name: Build signer, verify tag/CI/rules, download binaries, and verify attestations
         run: |
+          # Build the signing tool before RELEASE_SIGNING_KEY is in any
+          # environment, overlapped with the GitHub API checks and downloads.
+          go build -o "$RUNNER_TEMP/release-manifest" ./tools/release-manifest &
+          build_pid=$!
+
+          # 1. Triggering run is release.yml's successful push run of the tag.
           workflow="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml" --jq .id)"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" \
             --jq '[.workflow_id, .event, .conclusion, .head_branch, .head_sha] | @tsv' > "$RUNNER_TEMP/run.tsv"
@@ -81,25 +82,20 @@ jobs:
             echo "run $RUN_ID is not a successful push run of release.yml for $TAG" >&2
             exit 1
           fi
-          echo "commit=$commit" >> "$GITHUB_OUTPUT"
-      - name: The tag names exactly that commit, and the commit is on main
-        id: tag
-        env:
-          COMMIT: ${{ steps.run.outputs.commit }}
-        run: |
+
+          # 2. The tag names exactly that commit, and the commit is on main.
           git fetch --no-tags origin "+refs/tags/$TAG:refs/tags/$TAG"
           tagged="$(git rev-list -n 1 "refs/tags/$TAG")"
-          if [ "$tagged" != "$COMMIT" ]; then
-            echo "$TAG names $tagged, but its release run built $COMMIT" >&2
+          if [ "$tagged" != "$commit" ]; then
+            echo "$TAG names $tagged, but its release run built $commit" >&2
             exit 1
           fi
-          if ! git merge-base --is-ancestor "$COMMIT" "$GITHUB_SHA"; then
-            echo "$TAG ($COMMIT) is not a commit on main" >&2
+          if ! git merge-base --is-ancestor "$commit" "$GITHUB_SHA"; then
+            echo "$TAG ($commit) is not a commit on main" >&2
             exit 1
           fi
-          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
-      - name: main refuses deletion and force pushes
-        run: |
+
+          # 3. main refuses deletion and force pushes.
           gh api "repos/$GITHUB_REPOSITORY/rules/branches/main" > "$RUNNER_TEMP/rules.json"
           for rule in deletion non_fast_forward; do
             if ! jq -e --arg r "$rule" 'any(.[]; .type == $r)' "$RUNNER_TEMP/rules.json" > /dev/null; then
@@ -107,19 +103,22 @@ jobs:
               exit 1
             fi
           done
-      - name: The seven required CI checks passed on that exact commit
-        env:
-          COMMIT: ${{ steps.tag.outputs.commit }}
-        run: |
+
+          # 4. Download all six target artifacts in parallel while waiting on CI.
+          mkdir -p "$RUNNER_TEMP/dl" "$RUNNER_TEMP/release"
+          dl_pids=""
+          for target in linux-amd64 linux-arm64 linux-arm darwin-amd64 darwin-arm64 windows-amd64; do
+            mkdir -p "$RUNNER_TEMP/dl/$target"
+            gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name "release-$target" --dir "$RUNNER_TEMP/dl/$target" &
+            dl_pids="$dl_pids $!"
+          done
+
+          # 5. All seven required CI checks passed on that exact commit.
           printf '%s\n' lint 'test (ubuntu-24.04)' 'test (macos-26)' 'test (windows-2025)' offline snapshot parity > "$RUNNER_TEMP/required.txt"
-          # CI may still run when main and the tag were pushed together: wait
-          # up to 30 minutes for all seven required jobs of the newest ci.yml
-          # push run on main for this commit to succeed, without waiting for
-          # non-required jobs such as service.
           ready=0
           for attempt in $(seq 120); do
             ci="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --event push --branch main \
-              --commit "$COMMIT" --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+              --commit "$commit" --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
             if [ -n "$ci" ]; then
               gh run view "$ci" --repo "$GITHUB_REPOSITORY" --json jobs \
                 --jq '.jobs[] | [.name, .status, .conclusion] | @tsv' > "$RUNNER_TEMP/jobs.tsv"
@@ -132,7 +131,7 @@ jobs:
                 if [ -z "$line" ] || [ "$jstatus" != completed ]; then
                   pending=1
                 elif [ "$jconclusion" != success ]; then
-                  echo "required check '$name' on $COMMIT is '$jconclusion', not success" >&2
+                  echo "required check '$name' on $commit is '$jconclusion', not success" >&2
                   failed=1
                 fi
               done < "$RUNNER_TEMP/required.txt"
@@ -144,46 +143,59 @@ jobs:
                 break
               fi
             fi
-            echo "waiting for required CI checks on $COMMIT (attempt $attempt of 120)"
+            echo "waiting for required CI checks on $commit (attempt $attempt of 120)"
             sleep 15
           done
           if [ "$ready" != 1 ]; then
-            echo "required CI checks on main for $COMMIT did not finish after 30 minutes; tag a commit CI passed on" >&2
+            echo "required CI checks on main for $commit did not finish after 30 minutes; tag a commit CI passed on" >&2
             exit 1
           fi
-      - name: Download what the tag's release run built
-        run: gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name release --dir "$RUNNER_TEMP/release"
-      - name: Every file is attested by the tag's release run, and matches SHA256SUMS
-        env:
-          COMMIT: ${{ steps.tag.outputs.commit }}
-        run: |
+
+          # Wait for downloads and collect the seven binaries into one folder.
+          for pid in $dl_pids; do
+            wait "$pid"
+          done
+          mv "$RUNNER_TEMP/dl"/*/* "$RUNNER_TEMP/release/"
+
+          # 6. Verify every binary's attestation in parallel while signer build finishes.
           cd "$RUNNER_TEMP/release"
-          sha256sum -c --strict SHA256SUMS
-          pids=""
-          for name in $(cut -d' ' -f3 SHA256SUMS) SHA256SUMS CHANGELOG.md; do
+          att_pids=""
+          for name in layerdeck-bg_windows_amd64.exe layerdeck_darwin_amd64 layerdeck_darwin_arm64 layerdeck_linux_amd64 layerdeck_linux_arm layerdeck_linux_arm64 layerdeck_windows_amd64.exe; do
             gh attestation verify "$name" --repo "$GITHUB_REPOSITORY" \
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
-              --source-ref "refs/tags/$TAG" --source-digest "$COMMIT" \
+              --source-ref "refs/tags/$TAG" --source-digest "$commit" \
               --deny-self-hosted-runners &
-            pids="$pids $!"
+            att_pids="$att_pids $!"
           done
-          failed=0
-          for pid in $pids; do
+          wait "$build_pid"
+          att_failed=0
+          for pid in $att_pids; do
             if ! wait "$pid"; then
-              failed=1
+              att_failed=1
             fi
           done
-          test "$failed" = 0
+          test "$att_failed" = 0
+
+          # 7. Tag check and SHA256SUMS generation over the exact seven attested binaries.
+          "$RUNNER_TEMP/release-manifest" check-tag --tag "$TAG"
+          "$RUNNER_TEMP/release-manifest" sums --dir "$RUNNER_TEMP/release"
+          sha256sum -c --strict SHA256SUMS
       - name: Sign manifest.json
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: '"$RUNNER_TEMP/release-manifest" sign --dir "$RUNNER_TEMP/release" --tag "$TAG" --tested release/tested'
-      - name: Check it with the pinned key, for this tag
-        run: '"$RUNNER_TEMP/release-manifest" verify --dir "$RUNNER_TEMP/release" --tag "$TAG"'
-      - name: Write the release notes
-        run: '"$RUNNER_TEMP/release-manifest" notes --tag "$TAG" --tested release/tested --changelog "$RUNNER_TEMP/release/CHANGELOG.md" --out "$RUNNER_TEMP/notes.md"'
-      - name: Create the draft and upload every file (safe to run again)
+      - name: Check manifest, write notes, upload, verify attachments, and publish
         run: |
+          "$RUNNER_TEMP/release-manifest" verify --dir "$RUNNER_TEMP/release" --tag "$TAG"
+          prev="$(git describe --tags --abbrev=0 --match 'v*' "$TAG^" 2>/dev/null || true)"
+          if [ -n "$prev" ]; then
+            git log --reverse --no-merges --pretty=format:'%h %s' "$prev..$TAG" > "$RUNNER_TEMP/commits.txt"
+          else
+            git log --reverse --no-merges --pretty=format:'%h %s' "$TAG" > "$RUNNER_TEMP/commits.txt"
+          fi
+          "$RUNNER_TEMP/release-manifest" notes --tag "$TAG" --tested release/tested \
+            --commits "$RUNNER_TEMP/commits.txt" --out "$RUNNER_TEMP/notes.md"
+
           version="$("$RUNNER_TEMP/release-manifest" check-tag --tag "$TAG")"
           cd "$RUNNER_TEMP/release"
           if draft="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null)"; then
@@ -199,8 +211,7 @@ jobs:
           fi
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
             $(cut -d' ' -f3 SHA256SUMS) SHA256SUMS manifest.json
-      - name: Publish only when the nine attachments are the signed files, byte for byte
-        run: |
+
           rm -rf "$RUNNER_TEMP/attached"
           mkdir "$RUNNER_TEMP/attached"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/attached"

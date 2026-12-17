@@ -482,3 +482,51 @@ func TestTheLauncherIsTheSeventhBinary(t *testing.T) {
 		}
 	}
 }
+
+func TestWriteSumsMatchesBuild(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range Assets {
+		write(t, filepath.Join(dir, name), "binary:"+name)
+	}
+	if err := WriteSums(dir); err != nil {
+		t.Fatal(err)
+	}
+	m, err := Build(dir, "2.0.0-alpha.9", []string{"linux", "darwin"})
+	if err != nil {
+		t.Fatalf("Build after WriteSums: %v", err)
+	}
+	if len(m.Files) != len(Assets) {
+		t.Errorf("got %d files, want %d", len(m.Files), len(Assets))
+	}
+	if err := os.Remove(filepath.Join(dir, Assets[0])); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteSums(dir); err == nil {
+		t.Error("WriteSums succeeded with a missing binary")
+	}
+}
+
+func TestChangelogGroupsAndExcludesLikeGoReleaser(t *testing.T) {
+	got := Changelog([]string{
+		"aaaaaaa feat: add trust hotkey",
+		"bbbbbbb fix(tui): clear stale note",
+		"ccccccc perf: faster flush",
+		"ddddddd ci: parallel attestations",
+		"eeeeeee chore: mark macOS tested",
+		"fffffff docs: update readme",
+		"1111111 test: add regression",
+		"2222222 misc change",
+	})
+	want := "## Changelog\n" +
+		"### Features\n* aaaaaaa feat: add trust hotkey\n" +
+		"### Fixes\n* bbbbbbb fix(tui): clear stale note\n" +
+		"### Performance\n* ccccccc perf: faster flush\n" +
+		"### Build and CI\n* ddddddd ci: parallel attestations\n" +
+		"### Other\n* 2222222 misc change\n"
+	if got != want {
+		t.Errorf("Changelog:\ngot:\n%s\nwant:\n%s", got, want)
+	}
+	if empty := Changelog([]string{"eeeeeee chore: only chore"}); empty != "" {
+		t.Errorf("expected empty changelog, got %q", empty)
+	}
+}

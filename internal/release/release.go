@@ -21,6 +21,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -453,6 +454,59 @@ Download the file for your computer, check it, and make it runnable:
 was built. ` + "`manifest.json`" + ` lists every file's SHA-256 and is signed
 with the Layerdeck release key.
 `
+
+var (
+	changelogExclude = regexp.MustCompile(`(^|: )(docs|chore|test)(\(.+\))?:`)
+	changelogGroups  = []struct {
+		title string
+		re    *regexp.Regexp
+	}{
+		{"Features", regexp.MustCompile(`(^|: )feat(\(.+\))?:`)},
+		{"Fixes", regexp.MustCompile(`(^|: )fix(\(.+\))?:`)},
+		{"Performance", regexp.MustCompile(`(^|: )perf(\(.+\))?:`)},
+		{"Build and CI", regexp.MustCompile(`(^|: )(build|ci)(\(.+\))?:`)},
+		{"Other", nil},
+	}
+)
+
+// Changelog formats git log lines ("<short-sha> <subject>") into the
+// grouped Markdown changelog that .goreleaser.yaml produces.
+func Changelog(lines []string) string {
+	grouped := make([][]string, len(changelogGroups))
+	for _, raw := range lines {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		_, subject, ok := strings.Cut(line, " ")
+		if !ok {
+			subject = line
+		}
+		if changelogExclude.MatchString(subject) {
+			continue
+		}
+		for i, g := range changelogGroups {
+			if g.re == nil || g.re.MatchString(subject) {
+				grouped[i] = append(grouped[i], line)
+				break
+			}
+		}
+	}
+	var b strings.Builder
+	for i, g := range changelogGroups {
+		if len(grouped[i]) == 0 {
+			continue
+		}
+		if b.Len() == 0 {
+			b.WriteString("## Changelog\n")
+		}
+		b.WriteString("### " + g.title + "\n")
+		for _, item := range grouped[i] {
+			b.WriteString("* " + item + "\n")
+		}
+	}
+	return b.String()
+}
 
 // Notes is the release's text: the header, GoReleaser's changelog, how to
 // install, and which platforms were tested on a real machine, taken from

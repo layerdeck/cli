@@ -28,7 +28,7 @@ import (
 	"github.com/layerdeck/cli/internal/release"
 )
 
-const usage = "usage: release-manifest check-tag|collect|sign|verify|compare|notes|selftest [flags]"
+const usage = "usage: release-manifest check-tag|collect|sums|sign|verify|compare|notes|selftest [flags]"
 
 func main() {
 	if err := run(os.Args[1:], os.Stdout); err != nil {
@@ -48,6 +48,7 @@ func run(args []string, stdout io.Writer) error {
 	attached := fs.String("attached", "", "compare: the release's downloaded assets")
 	tested := fs.String("tested", "release/tested", "the platforms tested on a real machine, one per line")
 	changelog := fs.String("changelog", "", "notes: GoReleaser's CHANGELOG.md")
+	commits := fs.String("commits", "", "notes: file with '<short-sha> <subject>' git log lines")
 	out := fs.String("out", "", "notes, selftest: the file to write")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
@@ -64,6 +65,11 @@ func run(args []string, stdout io.Writer) error {
 			return err
 		}
 		fmt.Fprintf(stdout, "collected %d binaries, SHA256SUMS and CHANGELOG.md into %s\n", len(release.Assets), *dir)
+	case "sums":
+		if err := release.WriteSums(*dir); err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "wrote SHA256SUMS for %d binaries in %s\n", len(release.Assets), *dir)
 	case "sign":
 		v, err := release.CheckTag(*tag)
 		if err != nil {
@@ -132,12 +138,19 @@ func run(args []string, stdout io.Writer) error {
 			return err
 		}
 		text := ""
-		if *changelog != "" {
+		switch {
+		case *changelog != "":
 			raw, err := os.ReadFile(*changelog)
 			if err != nil {
 				return err
 			}
 			text = string(raw)
+		case *commits != "":
+			raw, err := os.ReadFile(*commits)
+			if err != nil {
+				return err
+			}
+			text = release.Changelog(strings.Split(string(raw), "\n"))
 		}
 		return os.WriteFile(*out, []byte(release.Notes(*tag, list, text)), 0o644)
 	case "selftest":
