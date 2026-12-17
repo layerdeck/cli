@@ -27,4 +27,4 @@ Layerdeck 2.0.0-test  ● daemon running
 
 
 
-f send all now, enter retry, x clear refused, tab next tab, ↑↓ move, q quit
+f send all now, enter retry, x clear refused, tab next tab, q quit

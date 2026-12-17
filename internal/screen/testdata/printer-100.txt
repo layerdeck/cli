@@ -26,5 +26,5 @@ Slots
 
 
 
-esc back, w watcher on/off, a address, c access code, d run the checks, tab next tab, ↑↓ move
-q quit
+
+esc back, w watcher on/off, a address, c access code, d run the checks, tab next tab, q quit

@@ -27,4 +27,4 @@ Printers
 
 
 
-tab next tab, ↑↓ move, q quit
+tab next tab, q quit

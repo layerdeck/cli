@@ -986,3 +986,54 @@ func TestPrinterDetailDotsReflectSettingStates(t *testing.T) {
 		t.Errorf("disabled watcher not hollow:\n%s", m.Render())
 	}
 }
+
+// ↑↓ move only appears on lists with more than one row, and ↑↓ scroll
+// only appears when a non-list view overflows (and actually scrolls it).
+func TestMoveAndScrollKeysMatchWhatCanActuallyMove(t *testing.T) {
+	// Single-printer list hides ↑↓ move.
+	f := newFake()
+	s := open(t, f, 100, 30)
+	s.press("2")
+	if strings.Contains(s.view(), "↑↓") {
+		t.Errorf("single printer list showed ↑↓:\n%s", s.view())
+	}
+
+	// Printer detail that fits hides ↑↓; a short terminal scrolls and shows ↑↓ scroll.
+	s.press("enter")
+	if strings.Contains(s.view(), "↑↓") {
+		t.Errorf("fitting printer detail showed ↑↓:\n%s", s.view())
+	}
+	s.feed(tea.WindowSizeMsg{Width: 80, Height: 12})
+	if !strings.Contains(s.view(), "↑↓ scroll") || strings.Contains(s.view(), "External spool") {
+		t.Fatalf("short printer detail did not advertise scroll or already fit:\n%s", s.view())
+	}
+	for range 20 {
+		s.press("down")
+	}
+	if !strings.Contains(s.view(), "External spool") {
+		t.Errorf("could not scroll printer detail to the last slot:\n%s", s.view())
+	}
+	s.press("home")
+	if s.m.detailScroll != 0 {
+		t.Errorf("home left detailScroll at %d", s.m.detailScroll)
+	}
+
+	// Two-printer list shows ↑↓ move and moves between them.
+	f = newFake()
+	f.cfg.Printers = append(f.cfg.Printers, config.Printer{Serial: "01P00A000000002", Name: "Office", IP: "192.168.1.51"})
+	s = open(t, f, 100, 30)
+	s.press("2")
+	if !strings.Contains(s.view(), "↑↓ move") {
+		t.Errorf("two-printer list missing ↑↓ move:\n%s", s.view())
+	}
+	s.press("down")
+	if s.m.cursor[tabPrinters] != 1 {
+		t.Errorf("down moved to %d, want 1", s.m.cursor[tabPrinters])
+	}
+
+	// Short overview shows ↑↓ scroll.
+	s = open(t, newFake(), 80, 12)
+	if !strings.Contains(s.view(), "↑↓ scroll") {
+		t.Errorf("short overview missing ↑↓ scroll:\n%s", s.view())
+	}
+}

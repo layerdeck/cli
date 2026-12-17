@@ -129,12 +129,13 @@ type Model struct {
 	loaded bool
 	cursor [5]int
 	// detail is the serial of the printer open on the Printers tab, "" for
-	// the list.
-	detail string
-	prompt *prompt
-	ask    *confirm
-	note   string
-	noteLv style.Level
+	// the list. detailScroll is the first line shown of its details.
+	detail       string
+	detailScroll int
+	prompt       *prompt
+	ask          *confirm
+	note         string
+	noteLv       style.Level
 	// looking says a look at the channels is under way; asked is when the
 	// last one began.
 	looking bool
@@ -321,13 +322,15 @@ func oneLine(s string) string {
 	return strings.Join(strings.Fields(strings.ReplaceAll(s, "\n", " ")), " ")
 }
 
-// rows is how many rows the active list has; 0 for a tab with none.
-func (m Model) rows() int {
+// scrollable is whether the active view scrolls by line rather than
+// moving a row cursor: the overview, or an open printer's details.
+func (m Model) scrollable() bool {
+	return m.tabs.Active == tabOverview || (m.tabs.Active == tabPrinters && m.detail != "")
+}
+
+// listRows is how many rows the active list tab has; 0 for non-list views.
+func (m Model) listRows() int {
 	switch m.tabs.Active {
-	case tabOverview:
-		// The overview scrolls by line, until its last line shows.
-		f := m.frame()
-		return max(1, len(m.overview(max(m.width, 20)))-len(f.body)+1)
 	case tabPrinters:
 		if m.detail != "" {
 			return 0
@@ -343,20 +346,56 @@ func (m Model) rows() int {
 	return 0
 }
 
+// rows is how many cursor or scroll positions the active view has.
+func (m Model) rows() int {
+	switch m.tabs.Active {
+	case tabOverview:
+		// The overview scrolls by line, until its last line shows.
+		f := m.frame()
+		return max(1, len(m.overview(max(m.width, 20)))-len(f.body)+1)
+	case tabPrinters:
+		if m.detail != "" {
+			f := m.frame()
+			return max(1, len(m.printerDetail(max(m.width, 20)))-len(f.body)+1)
+		}
+	}
+	return m.listRows()
+}
+
 func (m *Model) clamp() {
+	if m.detail != "" && !slices.ContainsFunc(m.printers(), func(p printerRow) bool { return p.serial == m.detail }) {
+		m.detail, m.detailScroll = "", 0
+	}
 	for i := range m.cursor {
 		saved := m.tabs.Active
 		m.tabs.Active = i
-		n := m.rows()
+		var n int
+		switch i {
+		case tabOverview:
+			n = m.rows()
+		case tabPrinters:
+			n = len(m.printers())
+		default:
+			n = m.listRows()
+		}
 		m.tabs.Active = saved
 		m.cursor[i] = max(0, min(m.cursor[i], n-1))
 	}
-	if m.detail != "" && !slices.ContainsFunc(m.printers(), func(p printerRow) bool { return p.serial == m.detail }) {
-		m.detail = ""
+	if m.detail != "" {
+		saved := m.tabs.Active
+		m.tabs.Active = tabPrinters
+		n := m.rows()
+		m.tabs.Active = saved
+		m.detailScroll = max(0, min(m.detailScroll, n-1))
 	}
 }
 
 func (m *Model) move(by int) {
+	if m.tabs.Active == tabPrinters && m.detail != "" {
+		n := m.rows()
+		m.detailScroll = max(0, min(m.detailScroll+by, n-1))
+		return
+	}
 	n := m.rows()
 	if n == 0 {
 		return
@@ -366,7 +405,7 @@ func (m *Model) move(by int) {
 
 func (m *Model) switchTab(i int) {
 	m.tabs.Active = i
-	m.detail = ""
+	m.detail, m.detailScroll = "", 0
 	m.note = ""
 }
 
@@ -415,14 +454,18 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.move(10)
 		return m, nil
 	case "home", "g":
-		m.cursor[m.tabs.Active] = 0
+		if m.tabs.Active == tabPrinters && m.detail != "" {
+			m.detailScroll = 0
+		} else {
+			m.cursor[m.tabs.Active] = 0
+		}
 		return m, nil
 	case "end", "G":
 		m.move(1 << 20)
 		return m, nil
 	case "esc", "backspace":
 		if m.detail != "" {
-			m.detail = ""
+			m.detail, m.detailScroll = "", 0
 			m.note = ""
 		}
 		return m, nil
@@ -441,7 +484,7 @@ func (m Model) tabKey(key string) (tea.Model, tea.Cmd) {
 		if m.detail == "" {
 			if key == "enter" || key == "space" {
 				if rows := m.printers(); len(rows) > 0 {
-					m.detail = rows[m.cursor[tabPrinters]].serial
+					m.detail, m.detailScroll = rows[m.cursor[tabPrinters]].serial, 0
 					m.note = ""
 				}
 			}
@@ -511,13 +554,16 @@ func (m Model) frame() frame {
 	f.tabsAt = 1
 	f.tabLines = strings.Count(f.tabsView, "\n") + 1
 	f.bodyAt = f.tabsAt + f.tabLines + 1
-	f.foot = m.footer(w)
+	f.foot = m.footer(w, false)
 	lines, focus, hit := m.body(w)
 	room := max(1, h-f.bodyAt-1-len(f.foot))
 	if len(lines) > room {
-		f.start = max(0, min(focus-room+1, len(lines)-room))
-		if m.tabs.Active == tabOverview {
-			f.start = max(0, min(focus, len(lines)-room)) // the overview scrolls from its top line
+		if m.scrollable() {
+			f.foot = m.footer(w, true)
+			room = max(1, h-f.bodyAt-1-len(f.foot))
+			f.start = max(0, min(focus, len(lines)-room))
+		} else {
+			f.start = max(0, min(focus-room+1, len(lines)-room))
 		}
 		lines = lines[f.start : f.start+room]
 	}
@@ -572,7 +618,7 @@ func (m Model) header(w int) string {
 
 // footer is the note (an action's result, a question or a prompt) and the
 // key help.
-func (m Model) footer(w int) []string {
+func (m Model) footer(w int, scrolls bool) []string {
 	var out []string
 	switch {
 	case m.prompt != nil:
@@ -582,11 +628,11 @@ func (m Model) footer(w int) []string {
 	case m.note != "":
 		out = append(out, tui.Wrap(m.s.Tone(m.noteLv, m.note), w)...)
 	}
-	return append(out, strings.Split(tui.Help(m.s, w, m.keys()...), "\n")...)
+	return append(out, strings.Split(tui.Help(m.s, w, m.keys(scrolls)...), "\n")...)
 }
 
 // keys is the key help for what is on screen.
-func (m Model) keys() []tui.Key {
+func (m Model) keys(scrolls bool) []tui.Key {
 	switch {
 	case m.prompt != nil:
 		return []tui.Key{{Keys: "enter", Help: "save"}, {Keys: "esc", Help: "cancel"}}
@@ -623,7 +669,14 @@ func (m Model) keys() []tui.Key {
 	case tabSettings:
 		ks = append(ks, tui.Key{Keys: "enter", Help: "change"})
 	}
-	return append(ks, tui.Key{Keys: "tab", Help: "next tab"}, tui.Key{Keys: "↑↓", Help: "move"}, tui.Key{Keys: "q", Help: "quit"})
+	ks = append(ks, tui.Key{Keys: "tab", Help: "next tab"})
+	switch {
+	case m.scrollable() && scrolls:
+		ks = append(ks, tui.Key{Keys: "↑↓", Help: "scroll"})
+	case !m.scrollable() && m.listRows() > 1:
+		ks = append(ks, tui.Key{Keys: "↑↓", Help: "move"})
+	}
+	return append(ks, tui.Key{Keys: "q", Help: "quit"})
 }
 
 // body is the active tab's lines, the line to keep in sight, and which
@@ -635,7 +688,7 @@ func (m Model) body(w int) ([]string, int, func(int) int) {
 	switch m.tabs.Active {
 	case tabPrinters:
 		if m.detail != "" {
-			return m.printerDetail(w), 0, nil
+			return m.printerDetail(w), m.detailScroll, nil
 		}
 		return m.printersBody(w)
 	case tabHistory:
