@@ -35,7 +35,7 @@ const Refresh = 2 * time.Second
 
 // Tested is the platforms tested on a real machine; the others get the
 // untested notice on the Overview. Part 3b reads it from the manifest.
-var Tested = []string{"linux"}
+var Tested = []string{"linux", "darwin"}
 
 // The tabs, in order.
 const (

@@ -20,6 +20,7 @@ import (
 	"github.com/layerdeck/cli/internal/control"
 	"github.com/layerdeck/cli/internal/history"
 	"github.com/layerdeck/cli/internal/me"
+	"github.com/layerdeck/cli/internal/release"
 	"github.com/layerdeck/cli/internal/service"
 	"github.com/layerdeck/cli/internal/style"
 	upd "github.com/layerdeck/cli/internal/update"
@@ -356,17 +357,33 @@ func TestTheOverviewShowsTheLiveJobAndTheOutbox(t *testing.T) {
 	}
 }
 
-func TestMacAndWindowsSayTheyAreUntested(t *testing.T) {
-	for goos, want := range map[string]string{"darwin": "Not yet tested on a real Mac.", "windows": "Not yet tested on a real Windows PC."} {
+func TestTestedPlatformsAndWindowsUntestedNotice(t *testing.T) {
+	for _, goos := range []string{"linux", "darwin"} {
 		f := newFake()
 		d := f.deps()
 		d.GOOS = goos
 		s := &screen{t: t, m: New(d, false)}
 		s.feed(tea.WindowSizeMsg{Width: 120, Height: 30})
 		s.do(s.m.Init())
-		if got := s.view(); !strings.Contains(got, want+" It may not work. Please report what happens.") {
-			t.Errorf("%s:\n%s", goos, got)
+		if got := s.view(); strings.Contains(got, "Not yet tested") {
+			t.Errorf("%s is tested, yet:\n%s", goos, got)
 		}
+	}
+	f := newFake()
+	d := f.deps()
+	d.GOOS = "windows"
+	s := &screen{t: t, m: New(d, false)}
+	s.feed(tea.WindowSizeMsg{Width: 120, Height: 30})
+	s.do(s.m.Init())
+	if got := s.view(); !strings.Contains(got, "Not yet tested on a real Windows PC. It may not work. Please report what happens.") {
+		t.Errorf("windows:\n%s", got)
+	}
+	want, err := release.ReadTested(filepath.Join("..", "..", "release", "tested"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(Tested, want) {
+		t.Errorf("screen.Tested = %q, release/tested = %q", Tested, want)
 	}
 }
 

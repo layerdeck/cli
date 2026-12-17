@@ -19,7 +19,7 @@ your printers. One file, nothing else to install. It:
 > **2.0 is a pre-release.** It replaces the Python scripts
 > (`layerdeck.pyz`) and imports their settings on its first run.
 
-Tested on a real machine: Linux. macOS, Windows: checked by CI only, not
+Tested on a real machine: Linux, macOS. Windows: checked by CI only, not
 yet tested on a real machine. It may not work. Please report what happens.
 [Open an issue](https://github.com/layerdeck/cli/issues) for that.
 

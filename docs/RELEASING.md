@@ -47,7 +47,7 @@ the runner guard's YAML subset; its job is skipped unless the ref is a
 `v*` tag, and the `publish` run each such run starts is skipped too.
 
 `release/tested` lists the platforms tested on a real machine, one per
-line: Linux since 2026-12-13. The
+line: Linux since 2026-12-13, macOS since 2026-12-17. The
 manifest, the release notes and the note near the top of README.md
 are built from it (a test keeps the README in step), so a platform is
 claimed tested only by a change to that file.
