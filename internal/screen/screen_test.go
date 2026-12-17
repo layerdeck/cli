@@ -21,6 +21,7 @@ import (
 	"github.com/layerdeck/cli/internal/history"
 	"github.com/layerdeck/cli/internal/me"
 	"github.com/layerdeck/cli/internal/service"
+	"github.com/layerdeck/cli/internal/style"
 	upd "github.com/layerdeck/cli/internal/update"
 )
 
@@ -935,5 +936,53 @@ func TestPromptSubmitClearsStaleNote(t *testing.T) {
 	s.press("enter", "enter")
 	if strings.Contains(s.text(), "cannot be used") || s.m.note != "" {
 		t.Errorf("stale note remained after submitting unchanged server:\n%s", s.view())
+	}
+}
+
+// Printer detail dots reflect each setting's state: green when configured
+// and working, yellow when unset/untrusted, red when refused/changed,
+// hollow when watcher is off.
+func TestPrinterDetailDotsReflectSettingStates(t *testing.T) {
+	f := newFake()
+	m := New(f.deps(), true)
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	m = next.(Model)
+	m.data = data{st: f.st, cfg: f.cfg, account: f.account}
+	m.loaded, m.tabs.Active, m.detail = true, tabPrinters, serial
+	got := m.Render()
+	good := m.s.Mark(style.Good)
+	for _, want := range []string{good + " Watcher", good + " Address", good + " Code", good + " Cert"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+
+	// CAFile counts as a trusted certificate with a green dot.
+	f.cfg.Printers[0].CertSHA256 = ""
+	f.cfg.Printers[0].CAFile = "/etc/layerdeck/ca.pem"
+	m.data.cfg = f.cfg
+	got = m.Render()
+	if !strings.Contains(got, good+" Cert") || !strings.Contains(got, "CA file (/etc/layerdeck/ca.pem)") {
+		t.Errorf("CA file cert row:\n%s", got)
+	}
+
+	// Refused access code and changed cert turn red; watcher off turns hollow.
+	f.cfg.Printers[0].CAFile = ""
+	f.cfg.Printers[0].CertSHA256 = strings.Repeat("ab", 32)
+	f.st.Printers[0].State = "access_refused"
+	m.data.cfg, m.data.st = f.cfg, f.st
+	if !strings.Contains(m.Render(), m.s.Mark(style.Bad)+" Code") {
+		t.Errorf("refused code not red:\n%s", m.Render())
+	}
+	f.st.Printers[0].State = "certificate_changed"
+	m.data.st = f.st
+	if !strings.Contains(m.Render(), m.s.Mark(style.Bad)+" Cert") {
+		t.Errorf("changed cert not red:\n%s", m.Render())
+	}
+	off := false
+	f.cfg.Printers[0].Enabled = &off
+	m.data.cfg = f.cfg
+	if !strings.Contains(m.Render(), m.s.Mark(style.Info)+" Watcher") {
+		t.Errorf("disabled watcher not hollow:\n%s", m.Render())
 	}
 }

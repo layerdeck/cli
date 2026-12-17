@@ -715,3 +715,30 @@ func TestStaleNoteClearsAfterValidCodeAndRecheck(t *testing.T) {
 		t.Errorf("stale code error remained after recheck:\n%s", w.view())
 	}
 }
+
+// Setup status dots reflect running managed services and failed printer
+// checks in the summary.
+func TestSetupDotsReflectServiceAndSummaryState(t *testing.T) {
+	f := newFake()
+	f.svc = serviceManaged()
+	m := New(f.deps(), true, waits)
+	w := &wizard{t: t, m: m}
+	w.feed(tea.WindowSizeMsg{Width: 100, Height: 40})
+	w.do(w.m.Init())
+	w.press("3")
+	if !strings.Contains(w.m.Render(), w.m.s.Mark(style.Good)+" Service") {
+		t.Errorf("running managed service not green:\n%s", w.m.Render())
+	}
+
+	// A chosen printer with a failed check gets a warning dot in the Apply summary.
+	f = newFake()
+	f.prober.down["192.168.1.50:8883"] = true
+	m = New(f.deps(), true, waits)
+	w = &wizard{t: t, m: m}
+	w.feed(tea.WindowSizeMsg{Width: 100, Height: 40})
+	w.do(w.m.Init())
+	w.press("2", "enter", accessCode, "enter", "esc", "6")
+	if !strings.Contains(w.m.Render(), w.m.s.Mark(style.Warn)+" Printers") {
+		t.Errorf("failed printer check not warned in summary:\n%s", w.m.Render())
+	}
+}

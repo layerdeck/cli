@@ -6,7 +6,7 @@ Layerdeck 2.0.0-test  ● daemon running
 ● Service   layerdeck.service (systemd),
             running
 ● Server    api.layerdeck.net, linked
-○ Account   maker@example.com, workspace
+● Account   maker@example.com, workspace
             Workshop
 ● Listener  connected, last Test 2m ago
 ● Outbox    1 waiting, next try in 30s

@@ -347,21 +347,21 @@ func (m Model) printerBody(w int) []string {
 		head += m.s.Dim.Render(", " + p.Model)
 	}
 	out := []string{head}
-	addr := p.Address
+	addrLv, addr := style.Good, p.Address
 	if addr == "" {
-		addr = "not known: a types it"
+		addrLv, addr = style.Warn, "not known: a types it"
 	}
-	out = append(out, m.kv(style.Info, "Address", addr, w)...)
-	code := "not set: c types it"
+	out = append(out, m.kv(addrLv, "Address", addr, w)...)
+	codeLv, code := style.Warn, "not set: c types it"
 	switch {
 	case p.CodeFile != "":
-		code = "read from " + p.CodeFile
+		codeLv, code = style.Good, "read from "+p.CodeFile
 	case p.Code != "":
-		code = "typed in (saved on apply)"
+		codeLv, code = style.Good, "typed in (saved on apply)"
 	case p.HasCode():
-		code = "set"
+		codeLv, code = style.Good, "set"
 	}
-	out = append(out, m.kv(style.Info, "Code", code, w)...)
+	out = append(out, m.kv(codeLv, "Code", code, w)...)
 	if len(p.Checks) == 0 {
 		return append(out, "", m.s.Dim.Render("Not checked yet."))
 	}
@@ -371,16 +371,16 @@ func (m Model) printerBody(w int) []string {
 
 func (m Model) serviceText() (style.Level, string) {
 	svc := m.statusOf()
+	lv := style.Info
+	if svc.Running {
+		lv = style.Good
+	}
 	switch {
 	case svc.Manager == "" || svc.Manager == service.None:
 		return style.Warn, "No service manager here: start the daemon yourself with: " + m.d.Command("run")
 	case svc.State == service.Managed:
-		return style.Info, status.ServiceText(svc) + ". It is managed outside Layerdeck (" + style.Home(svc.Path) +
+		return lv, status.ServiceText(svc) + ". It is managed outside Layerdeck (" + style.Home(svc.Path) +
 			"): init leaves it as it is, shows the lines to put in it, and restarts it when it runs this layerdeck."
-	}
-	lv := style.Info
-	if svc.Running {
-		lv = style.Good
 	}
 	return lv, status.ServiceText(svc)
 }
@@ -526,6 +526,7 @@ func (m Model) summary(w int) []string {
 		line(StepAccount, style.Bad, "not linked: nothing reaches your account")
 	}
 	var names []string
+	anyFailed := false
 	for _, p := range st.chosen() {
 		mark := ""
 		switch {
@@ -533,6 +534,7 @@ func (m Model) summary(w int) []string {
 			mark = " (not checked)"
 		case Failed(p.Checks):
 			mark = " (a check failed)"
+			anyFailed = true
 		}
 		names = append(names, p.Label()+mark)
 	}
@@ -541,6 +543,8 @@ func (m Model) summary(w int) []string {
 		line(StepPrinters, style.Info, "not looked at: the config's printers stay as they are")
 	case len(names) == 0:
 		line(StepPrinters, style.Warn, "none chosen")
+	case anyFailed:
+		line(StepPrinters, style.Warn, strings.Join(names, ", "))
 	default:
 		line(StepPrinters, style.Good, strings.Join(names, ", "))
 	}

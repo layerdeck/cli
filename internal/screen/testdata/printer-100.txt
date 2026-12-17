@@ -4,10 +4,10 @@ Layerdeck 2.0.0-test  ● daemon running
 Bench  01P00A000000001
 ● State     connected for 2h
 ● Job       printing benchy: 42 %, layer 12 of 80, 34m left
-○ Watcher   on
-○ Address   192.168.1.50
-○ Code      access code set
-○ Cert      trusted (abababababab…)
+● Watcher   on
+● Address   192.168.1.50
+● Code      access code set
+● Cert      trusted (abababababab…)
 
 Slots
   SLOT            STATE         FILAMENT         COLOUR    LEFT

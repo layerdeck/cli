@@ -67,7 +67,7 @@ func (m Model) overview(w int) []string {
 	if st.Token == control.Set {
 		add(m.kv(style.Good, "Server", status.Host(st.Server)+m.s.Dim.Render(", linked"), w)...)
 		if a := m.data.account; a != nil {
-			add(m.kv(style.Info, "Account", a.Text(), w)...)
+			add(m.kv(style.Good, "Account", a.Text(), w)...)
 		}
 	} else {
 		add(m.kv(style.Bad, "Server", status.Host(st.Server)+", "+m.s.Bad.Render("not linked"), w)...)
@@ -345,29 +345,47 @@ func (m Model) printerDetail(w int) []string {
 	if p.part != nil && p.part.Job != nil {
 		out = append(out, m.kv(style.Good, "Job", status.JobText(p.part.Job), w)...)
 	}
-	on := "on"
+	partState := ""
+	if p.part != nil && p.cfg.On() {
+		partState = p.part.State
+	}
+	watcherLv, on := style.Good, "on"
 	if !p.cfg.On() {
-		on = "off"
+		watcherLv, on = style.Info, "off"
 	}
-	out = append(out, m.kv(style.Info, "Watcher", on, w)...)
-	addr := p.cfg.IP
+	out = append(out, m.kv(watcherLv, "Watcher", on, w)...)
+	addrLv, addr := style.Good, p.cfg.IP
 	if addr == "" {
-		addr = "not set, found by its announcements"
+		addrLv, addr = style.Info, "not set, found by its announcements"
+		if partState == watcher.StateNoAddress {
+			addrLv = style.Warn
+		}
+	} else if partState == watcher.StateWrongPrinter {
+		addrLv = style.Bad
 	}
-	out = append(out, m.kv(style.Info, "Address", addr, w)...)
-	code := "not set"
+	out = append(out, m.kv(addrLv, "Address", addr, w)...)
+	codeLv, code := style.Warn, "not set"
 	switch {
 	case p.cfg.AccessCodeFile != "":
-		code = "read from " + style.Home(config.SecretPath(p.cfg.AccessCodeFile))
+		codeLv, code = style.Good, "read from "+style.Home(config.SecretPath(p.cfg.AccessCodeFile))
 	case p.cfg.AccessCode != "":
-		code = "set"
+		codeLv, code = style.Good, "set"
 	}
-	out = append(out, m.kv(style.Info, "Code", "access code "+code, w)...)
-	cert := "not trusted yet"
-	if p.cfg.CertSHA256 != "" {
-		cert = "trusted (" + p.cfg.CertSHA256[:min(12, len(p.cfg.CertSHA256))] + "…)"
+	if partState == watcher.StateAccessRefused || partState == watcher.StateNoAccessCode {
+		codeLv = style.Bad
 	}
-	out = append(out, m.kv(style.Info, "Cert", cert, w)...)
+	out = append(out, m.kv(codeLv, "Code", "access code "+code, w)...)
+	certLv, cert := style.Warn, "not trusted yet"
+	switch {
+	case p.cfg.CertSHA256 != "":
+		certLv, cert = style.Good, "trusted ("+p.cfg.CertSHA256[:min(12, len(p.cfg.CertSHA256))]+"…)"
+	case p.cfg.CAFile != "":
+		certLv, cert = style.Good, "CA file ("+style.Home(p.cfg.CAFile)+")"
+	}
+	if partState == watcher.StateCertificateChanged || partState == watcher.StateCAFile {
+		certLv = style.Bad
+	}
+	out = append(out, m.kv(certLv, "Cert", cert, w)...)
 	if p.part == nil || len(p.part.Slots) == 0 {
 		return out
 	}

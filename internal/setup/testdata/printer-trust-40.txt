@@ -3,8 +3,8 @@ Layerdeck setup 2.0.0-test
  4 Slicer  5 Updates  6 Apply 
 
 Bench  01P00A000000001, P1S
-○ Address     192.168.1.50
-○ Code        typed in (saved on apply)
+● Address     192.168.1.50
+● Code        typed in (saved on apply)
 
 Not checked yet.
 
