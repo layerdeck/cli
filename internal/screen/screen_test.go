@@ -882,3 +882,18 @@ func TestTheScreenAsksTheWebsiteAtMostEveryFewMinutes(t *testing.T) {
 		t.Error("asked again while a look was under way")
 	}
 }
+
+// Submitting a prompt clears a stale note from an earlier failed input
+// even when the new submission leaves the value unchanged.
+func TestPromptSubmitClearsStaleNote(t *testing.T) {
+	f := newFake()
+	s := open(t, f, 100, 30)
+	s.press("5", "enter", "ctrl+u", "http://not-secure.example.org", "enter")
+	if !strings.Contains(s.text(), "cannot be used") {
+		t.Fatalf("missing validation note:\n%s", s.view())
+	}
+	s.press("enter", "enter")
+	if strings.Contains(s.text(), "cannot be used") || s.m.note != "" {
+		t.Errorf("stale note remained after submitting unchanged server:\n%s", s.view())
+	}
+}

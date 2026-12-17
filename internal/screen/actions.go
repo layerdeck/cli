@@ -47,6 +47,7 @@ func (m Model) promptKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "enter":
 		m.prompt = nil
+		m.note = ""
 		return m, p.done(&m, strings.TrimSpace(p.value))
 	case "backspace":
 		if r := []rune(p.value); len(r) > 0 {

@@ -201,6 +201,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case handedBackMsg:
 		if msg.err != nil {
 			m.note, m.noteLv = fmt.Sprintf("The command ended with an error (%v). Its messages say what to fix.", msg.err), style.Bad
+		} else {
+			m.note = ""
 		}
 		return m, m.load()
 	case tea.PasteMsg:
@@ -255,6 +257,7 @@ func (m Model) claimed(msg claimMsg) (tea.Model, tea.Cmd) {
 		return m, m.claimLater()
 	case msg.token == "":
 		m.link.answered = true
+		m.note = ""
 		return m, m.claimLater()
 	}
 	m.link, m.lost = nil, 0
@@ -267,6 +270,7 @@ func (m *Model) startLink() tea.Cmd {
 	if why := m.st.canTakeToken(m.d.Command); why != "" {
 		return note(style.Bad, why)
 	}
+	m.note = ""
 	m.busy = "Asking the server for a code…"
 	d, cfg := m.d, m.st.Cfg
 	cfg.PendingLink = nil // a new code: an old one may be another server's
@@ -316,6 +320,7 @@ func (m *Model) lookedAgain(ps PrintersState) {
 func (m *Model) look() tea.Cmd {
 	m.looking = true
 	m.detail = -1
+	m.note = ""
 	d, st := m.d, m.st
 	return func() tea.Msg { return lookedMsg{ps: Look(context.Background(), d, st)} }
 }
@@ -354,6 +359,7 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		case "y", "Y":
 			ask := m.ask
 			m.ask = nil
+			m.note = ""
 			return ask.yes(m)
 		case "n", "N", "esc", "enter":
 			ask := m.ask
@@ -508,6 +514,7 @@ func (m Model) printersKey(key string) (tea.Model, tea.Cmd) {
 		if !p.OnAccount || !p.Supported {
 			return m, note(style.Info, m.rowHelp(*p))
 		}
+		m.note = ""
 		p.Chosen = !p.Chosen
 		if p.Chosen && p.Address == "" {
 			return m, m.askAddress(i)
@@ -585,6 +592,7 @@ func (m *Model) setUp(i int) tea.Cmd {
 
 func (m *Model) inspect(i int) tea.Cmd {
 	p := m.st.Printers.Rows[i]
+	m.note = ""
 	m.busy = "Checking " + p.Label() + " at " + p.Address + "…"
 	d := m.d
 	return func() tea.Msg { return inspectedMsg{serial: p.Serial, in: Inspect(context.Background(), d, p)} }
@@ -598,6 +606,7 @@ func (m *Model) verify(serial string) tea.Cmd {
 		return nil
 	}
 	p := m.st.Printers.Rows[i]
+	m.note = ""
 	m.busy = "Checking " + p.Label() + "'s access code…"
 	d := m.d
 	return func() tea.Msg {
@@ -866,6 +875,7 @@ func (m Model) promptKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "enter":
 		m.prompt = nil
+		m.note = ""
 		return m, p.done(&m, strings.TrimSpace(p.value))
 	case "backspace":
 		if r := []rune(p.value); len(r) > 0 {

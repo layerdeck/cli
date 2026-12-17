@@ -253,6 +253,9 @@ func TestAPrinterNotHeardTakesATypedAddress(t *testing.T) {
 	if p := w.m.st.Printers.Rows[1]; p.Address != "192.168.1.60" || !p.Chosen {
 		t.Errorf("row %+v", p)
 	}
+	if strings.Contains(w.text(), "is not an IP address") || w.m.note != "" {
+		t.Errorf("stale address error remained:\n%s", w.view())
+	}
 }
 
 // Step 3: the service choice, lingering on Linux, and a unit managed
@@ -689,5 +692,26 @@ func TestAnAccountTheServerNoLongerKnowsIsLinkedAgain(t *testing.T) {
 	w.has("Linked.")
 	if f.started != 1 {
 		t.Errorf("%d links started", f.started)
+	}
+}
+
+// A validation note clears once a valid value is submitted or checks
+// run again, instead of reappearing below an accepted check.
+func TestStaleNoteClearsAfterValidCodeAndRecheck(t *testing.T) {
+	f := newFake()
+	w := open(t, f, 100, 50)
+	w.press("2", "enter", "enter")
+	w.has("That is not an access code.")
+	w.press("c", accessCode, "enter", "y")
+	w.has("Access code accepted")
+	if strings.Contains(w.text(), "That is not an access code") || w.m.note != "" {
+		t.Errorf("stale code error remained after valid code:\n%s", w.view())
+	}
+	w.press("c", "bad code", "enter")
+	w.has("That is not an access code.")
+	w.press("enter")
+	w.has("Access code accepted")
+	if strings.Contains(w.text(), "That is not an access code") || w.m.note != "" {
+		t.Errorf("stale code error remained after recheck:\n%s", w.view())
 	}
 }

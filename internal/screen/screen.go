@@ -382,6 +382,7 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		case "y", "Y", "enter":
 			ask := m.ask
 			m.ask = nil
+			m.note = ""
 			return m, ask.yes(&m)
 		case "n", "N", "esc", "ctrl+c", "q":
 			m.ask = nil
