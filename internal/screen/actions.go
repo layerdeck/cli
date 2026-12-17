@@ -249,10 +249,17 @@ func (m Model) printerKey(key string) (tea.Model, tea.Cmd) {
 			}}
 		return m, nil
 	case "t":
-		if !retrust(p) {
+		switch trustOf(p) {
+		case trustChanged:
+			return m, m.run("ams", "--serial", serial, "--repin")
+		case trustFirst:
+			return m, m.run("ams", "--serial", serial)
+		default:
+			if p.cfg.CertSHA256 == "" && p.cfg.CAFile == "" {
+				return m, note(style.Info, "Set the printer's address and access code first, then trust its certificate.")
+			}
 			return m, note(style.Info, "The printer's certificate has not changed, so there is nothing to trust again.")
 		}
-		return m, m.run("ams", "--serial", serial, "--repin")
 	case "d":
 		return m, m.run("doctor")
 	}

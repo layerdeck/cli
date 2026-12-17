@@ -606,8 +606,13 @@ func (m Model) keys() []tui.Key {
 		}
 		ks = append(ks, tui.Key{Keys: "esc", Help: "back"}, tui.Key{Keys: "w", Help: "watcher on/off"},
 			tui.Key{Keys: "a", Help: "address"}, tui.Key{Keys: "c", Help: "access code"})
-		if p, ok := m.openPrinter(); ok && retrust(p) {
-			ks = append(ks, tui.Key{Keys: "t", Help: "trust the new certificate"})
+		if p, ok := m.openPrinter(); ok {
+			switch trustOf(p) {
+			case trustFirst:
+				ks = append(ks, tui.Key{Keys: "t", Help: "trust the certificate"})
+			case trustChanged:
+				ks = append(ks, tui.Key{Keys: "t", Help: "trust the new certificate"})
+			}
 		}
 		ks = append(ks, tui.Key{Keys: "d", Help: "run the checks"})
 	case tabHistory:

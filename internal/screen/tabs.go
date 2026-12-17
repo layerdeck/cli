@@ -268,10 +268,32 @@ func (m Model) printerState(p printerRow) (style.Level, string) {
 	return style.Warn, "not followed yet"
 }
 
-// retrust is whether the printer's certificate changed, which a person
-// accepts with `ams --repin`.
-func retrust(p printerRow) bool {
-	return p.part != nil && p.part.State == watcher.StateCertificateChanged
+type trustNeed int
+
+const (
+	trustNone trustNeed = iota
+	trustFirst
+	trustChanged
+)
+
+// trustOf says whether p's certificate can be trusted for the first
+// time (`ams --serial`) or trusted again after it changed
+// (`ams --serial --repin`).
+func trustOf(p printerRow) trustNeed {
+	if p.part != nil {
+		switch p.part.State {
+		case watcher.StateCertificateChanged:
+			return trustChanged
+		case watcher.StateNotTrusted:
+			return trustFirst
+		}
+	}
+	if p.inConfig && p.cfg.CertSHA256 == "" && p.cfg.CAFile == "" &&
+		p.cfg.IP != "" && p.cfg.PrinterID != "" &&
+		(p.cfg.AccessCode != "" || p.cfg.AccessCodeFile != "") {
+		return trustFirst
+	}
+	return trustNone
 }
 
 func (m Model) openPrinter() (printerRow, bool) {

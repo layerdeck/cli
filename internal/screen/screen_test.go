@@ -633,6 +633,46 @@ func TestAChangedCertificateIsTrustedAgainWithTheTerminal(t *testing.T) {
 	}
 }
 
+func TestAnUntrustedCertificateIsTrustedWithTheTerminal(t *testing.T) {
+	f := newFake()
+	f.cfg.Printers[0].CertSHA256 = ""
+	f.st.Printers[0].State, f.st.Printers[0].Detail = "not_trusted", "the certificate of printer "+serial+" is not trusted yet"
+	s := open(t, f, 100, 30)
+	s.press("2", "enter")
+	if !strings.Contains(s.view(), "t trust the certificate") {
+		t.Errorf("no trust key:\n%s", s.view())
+	}
+	s.press("t")
+	want := [][]string{{"ams", "--serial", serial}}
+	if !slices.EqualFunc(f.ran, want, slices.Equal) {
+		t.Errorf("ran %q", f.ran)
+	}
+
+	// Even when the daemon is not running yet, an unpinned configured printer offers t.
+	f = newFake()
+	f.cfg.Printers[0].CertSHA256 = ""
+	f.st.Daemon, f.st.Printers = control.NotRunning, nil
+	s = open(t, f, 100, 30)
+	s.press("2", "enter")
+	if !strings.Contains(s.view(), "t trust the certificate") {
+		t.Errorf("no trust key when daemon stopped:\n%s", s.view())
+	}
+	s.press("t")
+	if !slices.EqualFunc(f.ran, want, slices.Equal) {
+		t.Errorf("ran %q", f.ran)
+	}
+
+	// Without an address yet, pressing t explains what to set first.
+	f = newFake()
+	f.cfg.Printers[0].CertSHA256, f.cfg.Printers[0].IP = "", ""
+	f.st.Daemon, f.st.Printers = control.NotRunning, nil
+	s = open(t, f, 100, 30)
+	s.press("2", "enter", "t")
+	if len(f.ran) != 0 || !strings.Contains(s.text(), "Set the printer's address and access code first") {
+		t.Errorf("ran %q:\n%s", f.ran, s.view())
+	}
+}
+
 func TestQuitEndsTheScreen(t *testing.T) {
 	_, cmd := open(t, newFake(), 80, 24).m.Update(keyMsg("q"))
 	if cmd == nil || !errors.Is(errQuit(cmd), errQuitting) {
