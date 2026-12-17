@@ -2,9 +2,11 @@
 
 Commits go straight to `main`; there is no pull-request rule and no
 reviewer. `main` cannot be force-pushed or deleted. Pushing a tag is the
-release: nobody approves the signing. The seven CI checks (`lint`, `test`
-on three systems, `offline`, `snapshot`, `parity`) are required on the
-exact commit that is signed, and the signing workflow checks them itself.
+release: nobody approves the signing. Six CI checks (`lint`, `test` on
+Linux and Windows, `offline`, `snapshot`, `parity`) are required on the
+exact commit that is signed, and the signing workflow checks them itself
+(`test` on macOS also runs on every push and blocks signing if it has
+already failed, without stalling releases on GitHub's macOS runner queue).
 Accepted risk: a stolen push credential can ship a signed release; the
 owner accepted this (2026-12-02).
 
@@ -31,9 +33,10 @@ owner accepted this (2026-12-02).
    holds the signing key, admits only `main` and has no reviewer.
    `publish.yml` checks that the run is the tag's `release.yml` push run,
    that the tag names that run's commit and the commit is on `main`, that
-   `main` still refuses deletion and force pushes, that the seven CI checks
-   passed on that exact commit (it waits up to 30 minutes for CI), and that
-   every binary is attested by the tag's run on a GitHub-hosted runner. Only
+   `main` still refuses deletion and force pushes, that the six required CI
+   checks passed on that exact commit (and `test (macos-26)` has not failed,
+   waiting up to 30 minutes for CI), and that every binary is attested by
+   the tag's run on a GitHub-hosted runner. Only
    then does it write `SHA256SUMS`, sign `manifest.json` with the release
    key (the signer is built from `main`), check that the signed version is
    the tag's, create the release and upload every file. It publishes only

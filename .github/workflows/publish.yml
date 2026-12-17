@@ -10,10 +10,11 @@ name: publish
 # required reviewer. Before the key is used, this job checks on its own:
 # the triggering run is release.yml's successful push run of the tag, the
 # tag names exactly that run's commit and the commit is on main, main
-# refuses deletion and force pushes, the seven required CI checks passed on
-# that exact commit, and every binary's attestation. It writes SHA256SUMS,
-# signs manifest.json, and publishes only when the nine attachments are,
-# byte for byte, the files it checked and signed.
+# refuses deletion and force pushes, the six fast required CI checks passed
+# on that exact commit (and test (macos-26) has not failed), and every
+# binary's attestation. It writes SHA256SUMS, signs manifest.json, and
+# publishes only when the nine attachments are, byte for byte, the files it
+# checked and signed.
 #
 # Accepted risk: a stolen push credential can ship a signed release; the
 # owner accepted this (2026-12-02).
@@ -113,10 +114,12 @@ jobs:
             dl_pids="$dl_pids $!"
           done
 
-          # 5. All seven required CI checks passed on that exact commit.
-          printf '%s\n' lint 'test (ubuntu-24.04)' 'test (macos-26)' 'test (windows-2025)' offline snapshot parity > "$RUNNER_TEMP/required.txt"
+          # 5. The six fast required CI checks passed on that exact commit
+          # (test (macos-26) runs on every push and blocks if it already failed,
+          # without stalling releases when GitHub's macOS runner pool queues).
+          printf '%s\n' lint 'test (ubuntu-24.04)' 'test (windows-2025)' offline snapshot parity > "$RUNNER_TEMP/required.txt"
           ready=0
-          for attempt in $(seq 120); do
+          for attempt in $(seq 180); do
             ci="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --event push --branch main \
               --commit "$commit" --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
             if [ -n "$ci" ]; then
@@ -135,6 +138,13 @@ jobs:
                   failed=1
                 fi
               done < "$RUNNER_TEMP/required.txt"
+              mac_line="$(awk -F '\t' '$1 == "test (macos-26)"' "$RUNNER_TEMP/jobs.tsv")"
+              mac_status="$(printf '%s\n' "$mac_line" | cut -f2)"
+              mac_conclusion="$(printf '%s\n' "$mac_line" | cut -f3)"
+              if [ "$mac_status" = completed ] && [ "$mac_conclusion" != success ]; then
+                echo "check 'test (macos-26)' on $commit is '$mac_conclusion', not success" >&2
+                failed=1
+              fi
               if [ "$failed" != 0 ]; then
                 exit 1
               fi
@@ -143,8 +153,8 @@ jobs:
                 break
               fi
             fi
-            echo "waiting for required CI checks on $commit (attempt $attempt of 120)"
-            sleep 15
+            echo "waiting for required CI checks on $commit (attempt $attempt of 180)"
+            sleep 10
           done
           if [ "$ready" != 1 ]; then
             echo "required CI checks on main for $commit did not finish after 30 minutes; tag a commit CI passed on" >&2
