@@ -54,10 +54,10 @@ jobs:
           install-only: true
       - name: Build ${{ matrix.target }}
         env:
-          TARGET: ${{ matrix.target }}
+          MATRIX_TARGET: ${{ matrix.target }}
         run: |
-          goos="${TARGET%-*}"
-          goarch="${TARGET#*-}"
+          goos="${MATRIX_TARGET%-*}"
+          goarch="${MATRIX_TARGET#*-}"
           goarm=""
           ext=""
           if [ "$goarch" = arm ]; then goarm=6; fi
