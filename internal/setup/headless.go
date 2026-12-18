@@ -415,12 +415,52 @@ func word(l style.Level) string {
 }
 
 func headlessAccount(ctx context.Context, d Deps, o Options, st State, say func(string, ...any), show func([]Check)) State {
-	if o.Server != "" && !api.SameServer(o.Server, st.Cfg.ServerOrDefault()) {
+	server := o.Server
+	if server == "" {
+		server = d.Server
+	}
+	triedToken := false
+	claimToken := func(targetServer string) (State, bool) {
+		if d.LinkToken == "" || triedToken {
+			return st, false
+		}
+		triedToken = true
+		if why := st.canTakeToken(d.Command); why != "" {
+			show([]Check{{Name: "Account", Level: style.Bad, Detail: why}})
+			return st, true
+		}
+		_, err := claimLinkToken(ctx, d, st.Cfg, targetServer)
+		switch {
+		case err == nil:
+			st2 := Load(d)
+			st2.Skip, st2.Updates, st2.Background = st.Skip, st.Updates, st.Background
+			st = st2
+			st.Account = CheckAccount(ctx, d, st)
+			detail := "linked"
+			if st.Account.Linked() {
+				detail = st.Account.Me.Text() + " on " + api.Shown(st.Cfg.ServerOrDefault())
+			}
+			show([]Check{{Name: "Account", Level: style.Good, Detail: detail}})
+			return st, true
+		case errors.Is(err, errInvalidLinkToken):
+			say("  That setup token is not valid. Starting a normal link instead.")
+		case errors.Is(err, errExpiredLinkToken):
+			say("  That setup token expired or was already used. Starting a normal link instead.")
+		default:
+			say("  Could not use the setup token (%s). Starting a normal link instead.", reason(err))
+		}
+		return st, false
+	}
+
+	if server != "" && !api.SameServer(server, st.Cfg.ServerOrDefault()) {
+		if next, done := claimToken(server); done {
+			return next
+		}
 		if d.LinkServer == nil {
-			show([]Check{{Name: "Server", Level: style.Bad, Detail: "cannot change the server here", Fix: "run: " + d.Command("link", "--server", o.Server)}})
+			show([]Check{{Name: "Server", Level: style.Bad, Detail: "cannot change the server here", Fix: "run: " + d.Command("link", "--server", server)}})
 			return st
 		}
-		if err := d.LinkServer(ctx, o.Server); err != nil {
+		if err := d.LinkServer(ctx, server); err != nil {
 			show([]Check{{Name: "Server", Level: style.Bad, Detail: err.Error()}})
 		}
 		st2 := Load(d)
@@ -441,6 +481,9 @@ func headlessAccount(ctx context.Context, d Deps, o Options, st State, say func(
 		return st
 	case a.Rejected:
 		say("  %s Linking it again.", a.Problem())
+	}
+	if next, done := claimToken(server); done {
+		return next
 	}
 	if why := st.canTakeToken(d.Command); why != "" {
 		show([]Check{{Name: "Account", Level: style.Bad, Detail: why}})

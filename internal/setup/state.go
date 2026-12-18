@@ -10,6 +10,7 @@ import (
 	"github.com/layerdeck/cli/internal/api"
 	"github.com/layerdeck/cli/internal/config"
 	"github.com/layerdeck/cli/internal/control"
+	"github.com/layerdeck/cli/internal/link"
 	"github.com/layerdeck/cli/internal/me"
 	"github.com/layerdeck/cli/internal/termsafe"
 )
@@ -186,4 +187,39 @@ func shownLink(p config.PendingLink, url string) error {
 		return errors.New("the server's link code or page holds characters a terminal would act on")
 	}
 	return nil
+}
+
+var (
+	errInvalidLinkToken = errors.New("setup token is malformed")
+	errExpiredLinkToken = errors.New("setup token expired or already used")
+)
+
+// claimLinkToken exchanges d.LinkToken ("<code>.<claim_secret>") once for a
+// script token via d.Claim. It never echoes the token in errors.
+func claimLinkToken(ctx context.Context, d Deps, base config.Config, server string) (string, error) {
+	code, secret, ok := link.ParseLinkToken(d.LinkToken)
+	if !ok {
+		return "", errInvalidLinkToken
+	}
+	cfg := base
+	cfg.PendingLink = nil
+	if server != "" {
+		cfg.Server = server
+	}
+	if d.Site != "" && cfg.Site == "" {
+		link.RememberSite(&cfg, d.Site)
+	}
+	p := config.PendingLink{Code: code, ClaimSecret: secret, Server: cfg.ServerOrDefault()}
+	tok, err := d.Claim(ctx, &cfg, p)
+	var he *api.HTTPError
+	if errors.As(err, &he) && (he.Status == http.StatusNotFound || he.Status == http.StatusGone) {
+		return "", errExpiredLinkToken
+	}
+	if err != nil {
+		return "", err
+	}
+	if tok == "" {
+		return "", errExpiredLinkToken
+	}
+	return tok, nil
 }

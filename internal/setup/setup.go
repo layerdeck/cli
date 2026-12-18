@@ -103,6 +103,14 @@ type Deps struct {
 	// link --server` does (headless; the screen hands the terminal to
 	// that command instead).
 	LinkServer func(ctx context.Context, server string) error
+	// LinkToken is an optional pre-approved one-time link token from
+	// LAYERDECK_LINK_TOKEN ("<code>.<claim_secret>"), claimed once on
+	// startup so setup skips the browser approval round-trip.
+	LinkToken string
+	// Server is an optional --server override for LinkToken in interactive mode.
+	Server string
+	// Site is an optional LAYERDECK_SITE origin remembered when LinkToken succeeds.
+	Site string
 	// Printers is the account's printers.
 	Printers func(ctx context.Context, server, token string) ([]Remote, error)
 	// Discover listens for printers announcing themselves.

@@ -542,3 +542,24 @@ func TestInteractiveRelinksAndNeverSendsAnAuthorization(t *testing.T) {
 		t.Errorf("saved %+v", saved)
 	}
 }
+
+func TestParseLinkToken(t *testing.T) {
+	goodSecret := strings.Repeat("a1", 32)
+	code, secret, ok := ParseLinkToken(" abcd2345." + strings.ToUpper(goodSecret) + " \n")
+	if !ok || code != "ABCD2345" || secret != goodSecret {
+		t.Fatalf("ParseLinkToken valid = (%q, %q, %v)", code, secret, ok)
+	}
+	for _, bad := range []string{
+		"",
+		"ABCD2345",
+		"ABCD234." + goodSecret,
+		"ABCD2345." + goodSecret[:63],
+		"ABCD2345." + strings.Repeat("zz", 32),
+		"ABCD-345." + goodSecret,
+		"ABCD2345." + goodSecret + ".extra",
+	} {
+		if _, _, ok := ParseLinkToken(bad); ok {
+			t.Errorf("ParseLinkToken(%q) = ok, want false", bad)
+		}
+	}
+}

@@ -38,8 +38,9 @@ type Model struct {
 	st     State
 	loaded bool
 
-	checking bool
-	link     *linking
+	checking   bool
+	tokenTried bool
+	link       *linking
 	// lost counts the link codes in a row the server forgot at their
 	// first claim.
 	lost    int
@@ -94,6 +95,10 @@ type (
 	claimTickMsg struct{ code string }
 	claimMsg     struct {
 		code  string
+		token string
+		err   error
+	}
+	prelinkMsg struct {
 		token string
 		err   error
 	}
@@ -164,6 +169,36 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case accountMsg:
 		m.checking = false
 		m.st.Account = msg.a
+		if !m.tokenTried && m.d.LinkToken != "" {
+			switchServer := m.d.Server != "" && !api.SameServer(m.d.Server, m.st.Cfg.ServerOrDefault())
+			needsLink := switchServer || (!msg.a.Linked() && msg.a.TokenErr == "" && (msg.a.Err == "" || !msg.a.TokenSet))
+			if needsLink {
+				m.tokenTried = true
+				if why := m.st.canTakeToken(m.d.Command); why != "" {
+					return m, note(style.Bad, why)
+				}
+				m.busy = "Linking this computer…"
+				d, cfg := m.d, m.st.Cfg
+				return m, func() tea.Msg {
+					tok, err := claimLinkToken(context.Background(), d, cfg, d.Server)
+					return prelinkMsg{token: tok, err: err}
+				}
+			}
+			m.tokenTried = true
+		}
+	case prelinkMsg:
+		m.busy = ""
+		switch {
+		case msg.err == nil && msg.token != "":
+			m.note, m.noteLv = "Linked.", style.Good
+			return m, m.load()
+		case errors.Is(msg.err, errInvalidLinkToken):
+			return m, note(style.Warn, "That setup token is not valid. Press enter to link in your browser.")
+		case errors.Is(msg.err, errExpiredLinkToken):
+			return m, note(style.Warn, "That setup token expired or was already used. Press enter to link in your browser.")
+		default:
+			return m, note(style.Warn, "Could not use the setup token ("+reason(msg.err)+"). Press enter to link in your browser.")
+		}
 	case linkMsg:
 		m.busy = ""
 		if msg.err == nil {

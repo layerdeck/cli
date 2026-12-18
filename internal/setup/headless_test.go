@@ -470,3 +470,86 @@ func TestHeadlessRemoteUpdateIsOnUnlessTurnedOff(t *testing.T) {
 		t.Error("--remote-update with --no-remote-update: no error")
 	}
 }
+
+// A pre-approved LAYERDECK_LINK_TOKEN links directly in headless mode without
+// starting a browser handoff, never echoes the secret, keeps an existing link,
+// and falls back to normal linking when expired or malformed.
+func TestHeadlessClaimsPreapprovedLinkToken(t *testing.T) {
+	secret := strings.Repeat("a1", 32)
+	linkTok := "ABCD2345." + secret
+
+	// 1. Unlinked machine: claims directly without StartLink.
+	f := newFake()
+	f.cfg.Token = ""
+	d := f.deps()
+	d.LinkToken = linkTok
+	out, code := headlessWith(t, d, "--non-interactive", "--skip", "printers,background,updates")
+	if code != 0 {
+		t.Fatalf("exit %d:\n%s", code, out)
+	}
+	contains(t, out, "ok    Account          maker@example.com, workspace Workshop")
+	if f.started != 0 {
+		t.Errorf("StartLink called %d times, want 0", f.started)
+	}
+	if f.cfg.Token != newToken {
+		t.Errorf("token = %q, want %q", f.cfg.Token, newToken)
+	}
+	if strings.Contains(out, secret) {
+		t.Errorf("output leaked link token secret:\n%s", out)
+	}
+
+	// 2. Already linked machine: keeps existing token without claiming.
+	f = newFake()
+	d = f.deps()
+	d.LinkToken = linkTok
+	claimed := 0
+	origClaim := d.Claim
+	d.Claim = func(ctx context.Context, cfg *config.Config, p config.PendingLink) (string, error) {
+		claimed++
+		return origClaim(ctx, cfg, p)
+	}
+	out, code = headlessWith(t, d, "--non-interactive", "--skip", "printers,background,updates")
+	if code != 0 || claimed != 0 {
+		t.Fatalf("already linked: exit %d, claimed %d:\n%s", code, claimed, out)
+	}
+
+	// 3. Expired token (410): prints note and falls back to normal StartLink.
+	f = newFake()
+	f.cfg.Token = ""
+	d = f.deps()
+	d.LinkToken = linkTok
+	first := true
+	origClaim = d.Claim
+	d.Claim = func(ctx context.Context, cfg *config.Config, p config.PendingLink) (string, error) {
+		if first {
+			first = false
+			return "", &api.HTTPError{Status: 410}
+		}
+		return origClaim(ctx, cfg, p)
+	}
+	out, code = headlessWith(t, d, "--non-interactive", "--skip", "printers,background,updates")
+	if code != 0 {
+		t.Fatalf("expired fallback exit %d:\n%s", code, out)
+	}
+	contains(t, out, "That setup token expired or was already used. Starting a normal link instead.", "Approve this computer")
+	if f.started != 1 {
+		t.Errorf("StartLink called %d times on fallback, want 1", f.started)
+	}
+	if strings.Contains(out, secret) {
+		t.Errorf("fallback output leaked secret:\n%s", out)
+	}
+
+	// 4. Malformed token: prints note and falls back without calling Claim on it.
+	f = newFake()
+	f.cfg.Token = ""
+	d = f.deps()
+	d.LinkToken = "not-a-valid-token"
+	out, code = headlessWith(t, d, "--non-interactive", "--skip", "printers,background,updates")
+	if code != 0 {
+		t.Fatalf("malformed fallback exit %d:\n%s", code, out)
+	}
+	contains(t, out, "That setup token is not valid. Starting a normal link instead.", "Approve this computer")
+	if strings.Contains(out, "not-a-valid-token") {
+		t.Errorf("fallback output echoed malformed token:\n%s", out)
+	}
+}

@@ -742,3 +742,59 @@ func TestSetupDotsReflectServiceAndSummaryState(t *testing.T) {
 		t.Errorf("failed printer check not warned in summary:\n%s", w.m.Render())
 	}
 }
+
+// In the interactive wizard, a pre-approved LAYERDECK_LINK_TOKEN links
+// immediately on load without opening a browser; an expired one falls back
+// cleanly with a warning note; an already-linked computer skips claiming.
+func TestWizardClaimsPreapprovedLinkToken(t *testing.T) {
+	secret := strings.Repeat("b2", 32)
+	linkTok := "WXYZ6789." + secret
+
+	// 1. Unlinked computer: claims automatically on open.
+	f := newFake()
+	f.cfg.Token = ""
+	d := f.deps()
+	d.LinkToken = linkTok
+	w := &wizard{t: t, m: New(d, false, waits)}
+	w.feed(tea.WindowSizeMsg{Width: 100, Height: 40})
+	w.do(w.m.Init())
+	w.has("Linked.", "Account maker@example.com, workspace Workshop", "This computer is linked.")
+	if f.started != 0 {
+		t.Errorf("StartLink called %d times, want 0", f.started)
+	}
+	if strings.Contains(w.view(), secret) {
+		t.Errorf("wizard view leaked link token secret:\n%s", w.view())
+	}
+
+	// 2. Expired token: warns and leaves Step 1 ready for normal browser link.
+	f = newFake()
+	f.cfg.Token = ""
+	d = f.deps()
+	d.LinkToken = linkTok
+	d.Claim = func(context.Context, *config.Config, config.PendingLink) (string, error) {
+		return "", &api.HTTPError{Status: 410}
+	}
+	w = &wizard{t: t, m: New(d, false, waits)}
+	w.feed(tea.WindowSizeMsg{Width: 100, Height: 40})
+	w.do(w.m.Init())
+	w.has("That setup token expired or was already used. Press enter to link in your browser.", "Account not linked yet")
+	if strings.Contains(w.view(), secret) {
+		t.Errorf("wizard fallback leaked secret:\n%s", w.view())
+	}
+
+	// 3. Already linked: does not claim the link token.
+	f = newFake()
+	d = f.deps()
+	d.LinkToken = linkTok
+	claimed := 0
+	d.Claim = func(context.Context, *config.Config, config.PendingLink) (string, error) {
+		claimed++
+		return "", nil
+	}
+	w = &wizard{t: t, m: New(d, false, waits)}
+	w.feed(tea.WindowSizeMsg{Width: 100, Height: 40})
+	w.do(w.m.Init())
+	if claimed != 0 {
+		t.Errorf("claimed %d times on an already-linked computer, want 0", claimed)
+	}
+}

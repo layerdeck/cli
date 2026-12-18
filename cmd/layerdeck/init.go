@@ -37,6 +37,12 @@ var runWizard = setup.Run
 // runInit is layerdeck init: the wizard in a terminal, else (or with
 // --non-interactive) every step from the flags.
 func runInit(args []string, stdout, stderr io.Writer) int {
+	// Read and immediately scrub the one-time setup token from the process
+	// environment so no child process (service manager, browser, etc.) inherits it.
+	linkToken := os.Getenv("LAYERDECK_LINK_TOKEN")
+	_ = os.Unsetenv("LAYERDECK_LINK_TOKEN")
+	site := os.Getenv("LAYERDECK_SITE")
+
 	o, help, err := setup.ParseArgs(args)
 	if help {
 		fmt.Fprint(stdout, setup.Usage)
@@ -49,6 +55,9 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 	logx.Setup(printhook.LogPath())
 	defer logx.Close()
 	d := initDeps(stdout, stderr)
+	d.LinkToken = linkToken
+	d.Server = o.Server
+	d.Site = site
 	if o.Interactive && interactive(stdout) {
 		failed, err := runWizard(d, style.For(stdout, os.Getenv).HasColor(), setup.DefaultWaits)
 		switch {

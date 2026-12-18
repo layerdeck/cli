@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/layerdeck/cli/internal/api"
@@ -42,6 +43,32 @@ func RememberSite(cfg *config.Config, rawURL string) {
 	if err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" {
 		cfg.Site = u.Scheme + "://" + u.Host
 	}
+}
+
+// ParseLinkToken splits a pre-approved install token ("<code>.<claim_secret>")
+// into its 8-character code and 64-character hex claim secret. It never echoes
+// the input on failure.
+func ParseLinkToken(raw string) (code, secret string, ok bool) {
+	raw = strings.TrimSpace(raw)
+	code, secret, ok = strings.Cut(raw, ".")
+	if !ok || len(code) != 8 || len(secret) != 64 {
+		return "", "", false
+	}
+	code = strings.ToUpper(code)
+	for i := 0; i < len(code); i++ {
+		c := code[i]
+		if (c < '0' || c > '9') && (c < 'A' || c > 'Z') {
+			return "", "", false
+		}
+	}
+	secret = strings.ToLower(secret)
+	for i := 0; i < len(secret); i++ {
+		c := secret[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return "", "", false
+		}
+	}
+	return code, secret, true
 }
 
 // isTerminal is Python's stderr.isatty(): /dev/null is not a terminal.

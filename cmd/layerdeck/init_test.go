@@ -232,3 +232,28 @@ func TestInitShowsNoTokenOrAccessCode(t *testing.T) {
 		}
 	}
 }
+
+func TestInitScrubsLinkTokenFromEnv(t *testing.T) {
+	isolate(t)
+	oldI, oldW := interactive, runWizard
+	t.Cleanup(func() { interactive, runWizard = oldI, oldW })
+	interactive = func(io.Writer) bool { return true }
+	wantTok := "ABCD2345." + strings.Repeat("a1", 32)
+	t.Setenv("LAYERDECK_LINK_TOKEN", wantTok)
+	t.Setenv("LAYERDECK_SITE", "https://ld.example.org")
+	var gotTok, gotSite, gotEnv string
+	runWizard = func(d setup.Deps, _ bool, _ setup.Waits) (bool, error) {
+		gotTok, gotSite, gotEnv = d.LinkToken, d.Site, os.Getenv("LAYERDECK_LINK_TOKEN")
+		return false, nil
+	}
+	var out, errOut bytes.Buffer
+	if code := run([]string{"init"}, &out, &errOut); code != 0 {
+		t.Fatalf("exit %d: %s%s", code, out.String(), errOut.String())
+	}
+	if gotTok != wantTok || gotSite != "https://ld.example.org" {
+		t.Errorf("deps got token=%q site=%q", gotTok, gotSite)
+	}
+	if gotEnv != "" {
+		t.Errorf("LAYERDECK_LINK_TOKEN remained in env: %q", gotEnv)
+	}
+}
