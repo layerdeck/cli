@@ -53,6 +53,18 @@ func toolColours(info Info) [256][3]int {
 	return out
 }
 
+// outerIn is how many of the segments [lo, hi) are drawn in the whole
+// print: all but the infill.
+func outerIn(tp *Toolpath, lo, hi int) int {
+	n := 0
+	for k := lo; k < hi; k++ {
+		if tp.Meta[2*k+1] != classInner {
+			n++
+		}
+	}
+	return n
+}
+
 // segmentsToDraw is the [start, end) segment ranges to draw: everything
 // from the first layer change on, a layer to a range, thinned to about
 // RenderMaxSegments by keeping every k-th range, the last, and every one
@@ -80,7 +92,7 @@ func segmentsToDraw(tp *Toolpath) [][2]int {
 	for i := 0; i+1 < len(bounds); i++ {
 		if bounds[i+1] > bounds[i] {
 			ranges = append(ranges, [2]int{bounds[i], bounds[i+1]})
-			total += bounds[i+1] - bounds[i]
+			total += outerIn(tp, bounds[i], bounds[i+1])
 		}
 	}
 	if total <= RenderMaxSegments {

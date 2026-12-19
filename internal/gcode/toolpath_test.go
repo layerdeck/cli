@@ -55,16 +55,22 @@ func mustToolpath(t *testing.T, path string) *Toolpath {
 func TestMovesAreReadWithTheirToolAndWithoutPurgeAndTower(t *testing.T) {
 	tp := mustToolpath(t, writeGCode(t, bambuLike(10, "#FF0000;#0000FF")))
 	first := tp.Layers[0]
-	if n := tp.Len() - first; n != 10*24 {
+	if n := outerIn(tp, first, tp.Len()); n != 10*24 {
 		t.Fatalf("%d segments drawn, want 240: only the ring, not the purge, tower or infill", n)
 	}
+	if n := tp.Len() - first - 10*24; n != 10 {
+		t.Fatalf("%d infill segments kept, want 10, one a layer", n)
+	}
 	for k := first; k < tp.Len(); k++ {
+		if tp.Meta[2*k+1] == classInner {
+			continue
+		}
 		x0, y0, x1, y1 := float64(tp.Seg[5*k]), float64(tp.Seg[5*k+1]), float64(tp.Seg[5*k+2]), float64(tp.Seg[5*k+3])
 		if math.Abs(math.Hypot(x0-100, y0-100)-10) >= 0.005 || math.Abs(math.Hypot(x1-100, y1-100)-10) >= 0.005 {
 			t.Fatalf("segment %d is off the ring", k)
 		}
 		wantTool := byte(0)
-		if k-first >= 5*24 {
+		if outerIn(tp, first, k) >= 5*24 {
 			wantTool = 1
 		}
 		if tp.Meta[2*k] != wantTool {
@@ -140,7 +146,7 @@ func TestFeatureNamesOfEachSlicer(t *testing.T) {
 		"Gap infill": classFlat, "SKIN": classFlat, "Top solid infill": classFlat,
 		"Prime tower": classSkip, "Wipe tower": classSkip, "Skirt": classSkip, "Brim": classSkip,
 		"Support interface": classSkip, "Ironing": classSkip, "Custom": classSkip,
-		"Sparse infill": classSkip, "Internal solid infill": classSkip, "Solid infill": classSkip, "FILL": classSkip,
+		"Sparse infill": classInner, "Internal solid infill": classInner, "Solid infill": classInner, "FILL": classInner,
 	}
 	for name, want := range cases {
 		if got := featureClass([]byte(name)); got != want {
@@ -167,8 +173,9 @@ func TestAThinnedReadSkipsWallsButKeepsFlatSurfaces(t *testing.T) {
 
 func TestToolpathBytesFollowPythonBytesRules(t *testing.T) {
 	// The expected values are what read_toolpath in layerdeck_print.py
-	// 1.6.12 returns for the same bytes. Python's bytes \s matches \v, so
-	// ";\vFEATURE:\vSparse infill" hides the infill and "M620\vS1A" loads
+	// 1.6.12 returns for the same bytes, with the infill Python leaves out
+	// kept as infill. Python's bytes \s matches \v, so
+	// ";\vFEATURE:\vSparse infill" marks the infill and "M620\vS1A" loads
 	// tool 1. float() on bytes takes "1_0" but refuses an Arabic-Indic digit,
 	// so that E word is ignored and its move draws nothing.
 	text := "; LAYER_CHANGE\nM83\nG1 X0 Y0 Z0.2\nG1 X10 Y0 E1\n" +
@@ -180,13 +187,14 @@ func TestToolpathBytesFollowPythonBytesRules(t *testing.T) {
 	for _, v := range tp.Seg {
 		got = append(got, pyfmt.Round(float64(v), 3))
 	}
-	if want := []float64{0, 0, 10, 0, 0.2, 0, 20, 5, 20, 0.2}; !reflect.DeepEqual(got, want) {
+	want := []float64{0, 0, 10, 0, 0.2, 10, 0, 10, 10, 0.2, 10, 10, 0, 10, 0.2, 0, 20, 5, 20, 0.2}
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("segments %v, want %v", got, want)
 	}
-	if want := []byte{0, 1, 1, 1}; !bytes.Equal(tp.Meta, want) {
+	if want := []byte{0, classWall, 0, classInner, 1, classWall, 1, classWall}; !bytes.Equal(tp.Meta, want) {
 		t.Errorf("meta %v, want %v", tp.Meta, want)
 	}
-	if want := []int{0, 1}; !reflect.DeepEqual(tp.Layers, want) {
+	if want := []int{0, 2}; !reflect.DeepEqual(tp.Layers, want) {
 		t.Errorf("layers %v, want %v", tp.Layers, want)
 	}
 }

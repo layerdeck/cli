@@ -23,6 +23,10 @@ const (
 	// The light, in the picture's frame: right, down, towards the viewer.
 	lightS, lightT, lightD = -0.45, -0.55, 0.70
 	ambient, diffuse       = 0.30, 0.75
+	// Infill: lit innerTop at the cut, innerBottom innerFadeMM below it, a
+	// pixel on its outline innerEdge times that.
+	innerTop, innerBottom, innerEdge = 0.95, 0.40, 0.70
+	innerFadeMM                      = 3.0
 )
 
 // projection is a view: where a point lands in the picture (u, v, in mm)
@@ -48,12 +52,15 @@ func (p projection) at(x, y, z float64) (u, v, d float64) {
 }
 
 // canvas is the depth buffer one picture is drawn into. tool is -1 where
-// nothing is drawn. A ghost pixel is one of what is not printed yet.
+// nothing is drawn. A ghost pixel is one of what is not printed yet. An
+// inner pixel is infill, at height z.
 type canvas struct {
 	size  int
 	depth []float32
 	tool  []int16
 	ghost []bool
+	inner []bool
+	z     []float32
 	// work buffers of the smoothing
 	smooth, tmp []float32
 }
@@ -61,13 +68,14 @@ type canvas struct {
 func newCanvas(size int) *canvas {
 	n := size * size
 	return &canvas{size: size, depth: make([]float32, n), tool: make([]int16, n), ghost: make([]bool, n),
-		smooth: make([]float32, n), tmp: make([]float32, n)}
+		inner: make([]bool, n), z: make([]float32, n), smooth: make([]float32, n), tmp: make([]float32, n)}
 }
 
 func (c *canvas) reset() {
 	for i := range c.tool {
 		c.tool[i] = -1
 		c.ghost[i] = false
+		c.inner[i] = false
 	}
 }
 
@@ -80,6 +88,8 @@ type layout struct {
 	// jump is the least depth difference between neighbouring pixels that
 	// is one surface in front of another, not one surface.
 	jump float32
+	// innerBias is how much further back infill is drawn than it is.
+	innerBias float64
 }
 
 func newLayout(tp *Toolpath, ranges [][2]int, size int, view string) layout {
@@ -88,6 +98,9 @@ func newLayout(tp *Toolpath, ranges [][2]int, size int, view string) layout {
 	umax, vmax := math.Inf(-1), math.Inf(-1)
 	for _, r := range ranges {
 		for k := r[0]; k < r[1]; k++ {
+			if tp.Meta[2*k+1] == classInner {
+				continue
+			}
 			z := float64(tp.Seg[5*k+4])
 			u0, v0, _ := p.at(float64(tp.Seg[5*k]), float64(tp.Seg[5*k+1]), z)
 			u1, v1, _ := p.at(float64(tp.Seg[5*k+2]), float64(tp.Seg[5*k+3]), z)
@@ -133,42 +146,78 @@ func newLayout(tp *Toolpath, ranges [][2]int, size int, view string) layout {
 	// A surface seen almost edge on moves a few pixels' worth of depth from
 	// one pixel to the next; anything more is an edge.
 	l.jump = float32(4 / l.scale * float64(l.tall))
+	l.innerBias = 2 / l.scale * float64(l.tall)
 	return l
 }
 
 // draw puts the segments of ranges into c; those from index cut on are the
-// ghost (cut < 0: none is).
-func (c *canvas) draw(tp *Toolpath, ranges [][2]int, l layout, cut int) {
-	size := c.size
-	hi, vhi := size-l.width, size-l.tall
-	step := float32(0)
-	if l.proj.iso {
-		step = float32(1 / l.scale) // a row lower is the wall that much lower: further away
-	}
+// ghost (cut < 0: none is). Infill is drawn only before innerTo: inside a
+// print cut short it shows, as the walls of a grid; in a whole print the
+// top surfaces hide it.
+func (c *canvas) draw(tp *Toolpath, ranges [][2]int, l layout, cut, innerTo int) {
 	for _, r := range ranges {
-		for k := r[0]; k < r[1]; k++ {
-			ghost := cut >= 0 && k >= cut
-			tool := int16(tp.Meta[2*k])
-			z := float64(tp.Seg[5*k+4])
-			u0, v0, d0 := l.proj.at(float64(tp.Seg[5*k]), float64(tp.Seg[5*k+1]), z)
-			u1, v1, d1 := l.proj.at(float64(tp.Seg[5*k+2]), float64(tp.Seg[5*k+3]), z)
-			px0, py0 := u0*l.scale+l.ox, v0*l.scale+l.oy
-			ddx, ddy := (u1-u0)*l.scale, (v1-v0)*l.scale
-			steps := int(max(math.Abs(ddx), math.Abs(ddy))) + 1
-			for s := 0; s <= steps; s++ {
-				f := float64(s) / float64(steps)
-				xi := min(max(int(px0+ddx*f), 0), hi)
-				yi := min(max(int(py0+ddy*f), 0), vhi)
-				d := float32(d0 + (d1-d0)*f)
-				for dy := 0; dy < l.tall; dy++ {
-					o := (yi+dy)*size + xi
-					for range l.width {
-						if c.tool[o] < 0 || (c.ghost[o] && !ghost) || (c.ghost[o] == ghost && d >= c.depth[o]) {
-							c.depth[o], c.tool[o], c.ghost[o] = d, tool, ghost
-						}
-						o++
+		c.drawRange(tp, r, l, cut, innerTo)
+	}
+}
+
+// drawRange draws the segments [r[0], r[1]). Each pixel's depth is that of the surface through the line at
+// the pixel's centre: a wall goes down from the line, a flat line (a top,
+// a bridge, infill) lies in its layer's plane. Taking the line's own depth
+// for every pixel it covers instead shows the rounding to whole pixels as
+// stripes.
+func (c *canvas) drawRange(tp *Toolpath, r [2]int, l layout, cut, innerTo int) {
+	size := c.size
+	// Every line is drawn as a wall: one row lower is 1/scale mm lower, so
+	// d = x + y + z falls by that much.
+	rowStep := 0.0
+	if l.proj.iso {
+		rowStep = -1 / l.scale
+	}
+	for k := r[0]; k < r[1]; k++ {
+		cls := tp.Meta[2*k+1]
+		if cls == classInner && k >= innerTo {
+			continue
+		}
+		ghost := cut >= 0 && k >= cut
+		tool := int16(tp.Meta[2*k])
+		inner := cls == classInner
+		rows, wide := l.tall, l.width
+		hi, vhi := size-wide, size-rows
+		// Infill counts as further back than it is: a line just under a top
+		// surface, a little nearer, would otherwise beat the end of a top
+		// line's wall.
+		bias := 0.0
+		if inner {
+			bias = l.innerBias
+		}
+		z := float64(tp.Seg[5*k+4])
+		u0, v0, d0 := l.proj.at(float64(tp.Seg[5*k]), float64(tp.Seg[5*k+1]), z)
+		u1, v1, d1 := l.proj.at(float64(tp.Seg[5*k+2]), float64(tp.Seg[5*k+3]), z)
+		px0, py0 := u0*l.scale+l.ox, v0*l.scale+l.oy
+		ddx, ddy := (u1-u0)*l.scale, (v1-v0)*l.scale
+		byX := math.Abs(ddx) >= math.Abs(ddy) && ddx != 0
+		steps := int(max(math.Abs(ddx), math.Abs(ddy))) + 1
+		for s := 0; s <= steps; s++ {
+			f := float64(s) / float64(steps)
+			xi := min(max(int(px0+ddx*f), 0), hi)
+			yi := min(max(int(py0+ddy*f), 0), vhi)
+			for dx := range wide {
+				// where along the line this column is
+				t := f
+				if byX {
+					// past an end, the wall carries on as the line did: no
+					// flat spot at a joint
+					t = min(max((float64(xi+dx)+0.5-float64(l.width)/2-px0)/ddx, -1), 2)
+				}
+				lineY := py0 + ddy*t + float64(l.width)/2
+				d := d0 + (d1-d0)*t
+				o := yi*size + xi + dx
+				for dy := range rows {
+					pd := float32(d + (float64(yi+dy)+0.5-lineY)*rowStep - bias)
+					if c.tool[o] < 0 || (c.ghost[o] && !ghost) || (c.ghost[o] == ghost && pd >= c.depth[o]) {
+						c.depth[o], c.tool[o], c.ghost[o], c.inner[o], c.z[o] = pd, tool, ghost, inner, float32(z)
 					}
-					d -= step
+					o += size
 				}
 			}
 		}
@@ -176,10 +225,10 @@ func (c *canvas) draw(tp *Toolpath, ranges [][2]int, l layout, cut int) {
 }
 
 // joined is true when neighbouring pixels o and q are one surface: both
-// drawn, of the same kind (printed or ghost), and without a jump in depth,
+// drawn, of the same kind (printed or ghost, infill or not), and without a jump in depth,
 // which is one surface in front of another.
 func (c *canvas) joined(o, q int, jump float32) bool {
-	if c.tool[q] < 0 || c.ghost[q] != c.ghost[o] {
+	if c.tool[q] < 0 || c.ghost[q] != c.ghost[o] || c.inner[q] != c.inner[o] {
 		return false
 	}
 	d := c.depth[q] - c.depth[o]
@@ -222,8 +271,10 @@ func (c *canvas) blur(src, dst []float32, rad int, jump float32, rows bool) {
 }
 
 // shade writes the lit picture into pix (size × size NRGBA, transparent
-// where nothing is drawn).
-func (c *canvas) shade(pix []byte, l layout, colours *[256][3]int) {
+// where nothing is drawn). Infill is a lattice of thin lines, not a
+// surface, so it is lit by its depth under the cut at zTop instead,
+// fading downwards, and outlined where it meets anything else.
+func (c *canvas) shade(pix []byte, l layout, colours *[256][3]int, zTop float32) {
 	size := c.size
 	copy(c.smooth, c.depth)
 	for range 2 {
@@ -258,11 +309,21 @@ func (c *canvas) shade(pix []byte, l layout, colours *[256][3]int) {
 			if c.tool[o] < 0 {
 				continue
 			}
-			gs := slope(o, o-1, o+1, x > 0, x+1 < size) * fs
-			gt := slope(o, o-size, o+size, y > 0, y+1 < size) * ft
-			n := math.Sqrt(gs*gs + gt*gt + 1)
-			lam := max(0, (-gs*ls-gt*lt+ld)/n)
-			light := ambient + diffuse*lam
+			var light float64
+			if c.inner[o] {
+				t := min(max(float64(zTop-c.z[o])/innerFadeMM, 0), 1)
+				light = innerTop - (innerTop-innerBottom)*t
+				if (x > 0 && !same(o, o-1)) || (x+1 < size && !same(o, o+1)) ||
+					(y > 0 && !same(o, o-size)) || (y+1 < size && !same(o, o+size)) {
+					light *= innerEdge
+				}
+			} else {
+				gs := slope(o, o-1, o+1, x > 0, x+1 < size) * fs
+				gt := slope(o, o-size, o+size, y > 0, y+1 < size) * ft
+				n := math.Sqrt(gs*gs + gt*gt + 1)
+				lam := max(0, (-gs*ls-gt*lt+ld)/n)
+				light = ambient + diffuse*lam
+			}
 			col := colours[c.tool[o]]
 			p := pix[4*o : 4*o+4 : 4*o+4]
 			for k := range 3 {
@@ -289,7 +350,7 @@ func drawable(tp *Toolpath) [][2]int {
 	ranges := segmentsToDraw(tp)
 	total := 0
 	for _, r := range ranges {
-		total += r[1] - r[0]
+		total += outerIn(tp, r[0], r[1])
 	}
 	if total < renderMinSegments {
 		return nil
@@ -308,10 +369,10 @@ func RenderPNG(tp *Toolpath, info Info, size int, view string) []byte {
 	l := newLayout(tp, ranges, size, view)
 	c := newCanvas(size)
 	c.reset()
-	c.draw(tp, ranges, l, -1)
+	c.draw(tp, ranges, l, -1, 0)
 	colours := toolColours(info)
 	img := image.NewNRGBA(image.Rect(0, 0, size, size))
-	c.shade(img.Pix, l, &colours)
+	c.shade(img.Pix, l, &colours, 0)
 	return encodePNG(img)
 }
 
@@ -359,7 +420,8 @@ func frameLayers(tp *Toolpath, n int) (layers, cuts []int) {
 }
 
 // RenderFrames draws the print as it grows, in the dimetric view, with at
-// most n frames, fewer when the strip would be over MaxFramesBytes. nil when
+// most n frames, fewer (a fifth fewer at a time) when the strip would be
+// over MaxFramesBytes. nil when
 // there is too little to draw or the file has no layer marks.
 func RenderFrames(tp *Toolpath, info Info, size, n int) *Frames {
 	ranges := drawable(tp)
@@ -369,7 +431,7 @@ func RenderFrames(tp *Toolpath, info Info, size, n int) *Frames {
 	l := newLayout(tp, ranges, size, "iso")
 	colours := toolColours(info)
 	c := newCanvas(size)
-	for ; n >= 2; n /= 2 {
+	for ; n >= 2; n = min(n-1, n*4/5) {
 		layers, cuts := frameLayers(tp, n)
 		if len(layers) < 2 {
 			return nil
@@ -378,8 +440,16 @@ func RenderFrames(tp *Toolpath, info Info, size, n int) *Frames {
 		frame := size * size * 4
 		for i, cut := range cuts {
 			c.reset()
-			c.draw(tp, ranges, l, cut)
-			c.shade(img.Pix[i*frame:(i+1)*frame], l, &colours)
+			innerTo := cut
+			if cut >= tp.Len() {
+				innerTo = 0 // the whole print: its top hides the infill
+			}
+			c.draw(tp, ranges, l, cut, innerTo)
+			zTop := float32(0)
+			if cut > 0 {
+				zTop = tp.Seg[5*(cut-1)+4]
+			}
+			c.shade(img.Pix[i*frame:(i+1)*frame], l, &colours, zTop)
 		}
 		data := encodePNG(img)
 		if data == nil {

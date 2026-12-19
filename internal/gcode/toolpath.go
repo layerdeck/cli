@@ -12,12 +12,14 @@ import (
 	"github.com/layerdeck/cli/internal/pyfmt"
 )
 
-// What a feature is drawn as: not at all, as a wall (shaded by the way it
-// faces) or as a flat surface (top, bottom, bridge: full brightness).
+// What a feature is drawn as: not at all, as a wall, as a flat surface
+// (top, bottom, bridge), or as infill, which is inside the walls and drawn
+// only on the top layer of a print cut short (a growth frame).
 const (
-	classSkip byte = 0
-	classWall byte = 1
-	classFlat byte = 2
+	classSkip  byte = 0
+	classWall  byte = 1
+	classFlat  byte = 2
+	classInner byte = 3
 )
 
 var (
@@ -64,8 +66,11 @@ func containsAny(s string, words []string) bool {
 
 func featureClass(name []byte) byte {
 	n := asciiLower(bytes.Trim(name, pyfmt.ASCIISpace))
-	if containsAny(n, skipWords) || containsAny(n, hiddenWords) || hiddenNames[n] {
+	if containsAny(n, skipWords) {
 		return classSkip
+	}
+	if containsAny(n, hiddenWords) || hiddenNames[n] {
+		return classInner
 	}
 	if containsAny(n, wallWords) {
 		return classWall
@@ -299,7 +304,7 @@ func ReadToolpath(path string) (*Toolpath, error) {
 			} else {
 				return true
 			}
-			draw = cls == classFlat || (cls == classWall && keep)
+			draw = cls == classFlat || ((cls == classWall || cls == classInner) && keep)
 		case 'T':
 			var digits []byte
 			if len(line) > 1 {

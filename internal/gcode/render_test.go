@@ -133,8 +133,8 @@ func TestABigFileIsThinnedByWholeLayersAndKeepsItsTop(t *testing.T) {
 	ranges := segmentsToDraw(full)
 	drawn, flat := 0, false
 	for _, r := range ranges {
-		drawn += r[1] - r[0]
-		if r[1]-r[0] != 24 {
+		drawn += outerIn(full, r[0], r[1])
+		if r[1]-r[0] != 25 && r[1] != full.Len() { // the ring and the infill line; the top ring alone
 			t.Errorf("range %v is not one whole layer", r)
 		}
 		for k := r[0]; k < r[1]; k++ {
@@ -187,38 +187,7 @@ func dome(r float64) string {
 func luma(p pixel) float64 { return 0.299*float64(p.r) + 0.587*float64(p.g) + 0.114*float64(p.b) }
 
 func TestACurvedTopIsShadedAsOneSurfaceWithoutRings(t *testing.T) {
-	data := renderedPNG(t, writeGCode(t, dome(15)))
-	img, _ := png.Decode(bytes.NewReader(data))
-	n := img.(*image.NRGBA)
-	at := func(x, y int) (pixel, bool) {
-		o := y*n.Stride + 4*x
-		return pixel{x, y, int(n.Pix[o]), int(n.Pix[o+1]), int(n.Pix[o+2])}, n.Pix[o+3] == 255
-	}
-	inside := func(x, y int) bool { // away from the outline
-		for dy := -4; dy <= 4; dy++ {
-			for dx := -4; dx <= 4; dx++ {
-				if _, ok := at(x+dx, y+dy); !ok {
-					return false
-				}
-			}
-		}
-		return true
-	}
-	interior, jumps := 0, 0
-	for y := 4; y < 252; y++ {
-		for x := 4; x < 252; x++ {
-			if !inside(x, y) {
-				continue
-			}
-			interior++
-			p, _ := at(x, y)
-			for _, q := range [][2]int{{x + 1, y}, {x, y + 1}} {
-				if o, _ := at(q[0], q[1]); math.Abs(luma(p)-luma(o)) > 12 {
-					jumps++
-				}
-			}
-		}
-	}
+	interior, jumps := interiorJumps(t, renderedPNG(t, writeGCode(t, dome(15))), 12)
 	if interior < 10000 {
 		t.Fatalf("%d pixels inside the dome", interior)
 	}
@@ -315,5 +284,115 @@ func BenchmarkRenderFrames(b *testing.B) {
 		if RenderFrames(tp, info, RenderSize, FrameCount) == nil {
 			b.Fatal("nothing drawn")
 		}
+	}
+}
+
+// interiorJumps counts the steps in brightness between neighbouring pixels
+// at least 4 pixels inside the drawing, and those pixels.
+func interiorJumps(t *testing.T, data []byte, step float64) (interior, jumps int) {
+	t.Helper()
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := img.(*image.NRGBA)
+	at := func(x, y int) (pixel, bool) {
+		o := y*n.Stride + 4*x
+		return pixel{x, y, int(n.Pix[o]), int(n.Pix[o+1]), int(n.Pix[o+2])}, n.Pix[o+3] == 255
+	}
+	inside := func(x, y int) bool {
+		for dy := -4; dy <= 4; dy++ {
+			for dx := -4; dx <= 4; dx++ {
+				if _, ok := at(x+dx, y+dy); !ok {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	for y := 4; y < n.Rect.Dy()-4; y++ {
+		for x := 4; x < n.Rect.Dx()-4; x++ {
+			if !inside(x, y) {
+				continue
+			}
+			interior++
+			p, _ := at(x, y)
+			for _, q := range [][2]int{{x + 1, y}, {x, y + 1}} {
+				if o, _ := at(q[0], q[1]); math.Abs(luma(p)-luma(o)) > step {
+					jumps++
+				}
+			}
+		}
+	}
+	return interior, jumps
+}
+
+// Every pixel a line covers takes the depth of the wall through the line
+// at its own centre, so along a row a line's depth changes evenly. Taking
+// the line's depth at each step for the whole block it stamps made a
+// staircase, which the light showed as stripes on a shallow surface.
+func TestALinesDepthChangesEvenlyAlongARow(t *testing.T) {
+	// A line almost across the picture (x - y grows, x + y barely), in 20
+	// segments, and a frame for the fit.
+	text := "M83\nG90\n; CHANGE_LAYER\n; FEATURE: Outer wall\nG1 X30 Y60 Z1\n"
+	for i := 1; i <= 20; i++ {
+		text += fmt.Sprintf("G1 X%.2f Y%.2f E0.1\n", 30+1.5*float64(i), 60-1.4*float64(i))
+	}
+	text += "G1 X30 Y60 E1\nG1 X30 Y40 E1\n"
+	tp := mustToolpath(t, writeGCode(t, text))
+	ranges := drawable(tp)
+	l := newLayout(tp, ranges, RenderSize, "iso")
+	c := newCanvas(RenderSize)
+	c.reset()
+	c.drawRange(tp, [2]int{0, 20}, l, -1, 0)
+	checked := 0
+	for y := range RenderSize {
+		for x := 1; x+1 < RenderSize; x++ {
+			o := y*RenderSize + x
+			if c.tool[o] < 0 || c.tool[o-1] < 0 || c.tool[o+1] < 0 {
+				continue
+			}
+			checked++
+			if d2 := c.depth[o-1] - 2*c.depth[o] + c.depth[o+1]; math.Abs(float64(d2)) > 1e-3 {
+				t.Fatalf("depth at (%d, %d) bends by %.4f mm", x, y, d2)
+			}
+		}
+	}
+	if checked < 200 {
+		t.Fatalf("%d pixels checked", checked)
+	}
+}
+
+// Infill is drawn below the cut of a growth frame, and never in the whole
+// print, whose top hides it.
+func TestInfillShowsBelowTheCutOnly(t *testing.T) {
+	tp := mustToolpath(t, writeGCode(t, bambuLike(40, "#FF0000;#0000FF")))
+	ranges := drawable(tp)
+	l := newLayout(tp, ranges, RenderSize, "iso")
+	c := newCanvas(RenderSize)
+	count := func() (n int) {
+		for i, in := range c.inner {
+			if in && c.tool[i] >= 0 {
+				n++
+			}
+		}
+		return n
+	}
+	_, cuts := frameLayers(tp, FrameCount)
+	cut := cuts[len(cuts)/2]
+	c.reset()
+	c.draw(tp, ranges, l, cut, cut)
+	if count() == 0 {
+		t.Error("no infill at the cut")
+	}
+	for i, in := range c.inner {
+		if in && c.ghost[i] {
+			t.Fatal("infill above the cut")
+		}
+	}
+	c.reset()
+	c.draw(tp, ranges, l, -1, 0)
+	if n := count(); n != 0 {
+		t.Errorf("%d infill pixels in the whole print", n)
 	}
 }
