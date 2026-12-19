@@ -88,7 +88,7 @@ func sparse(n, shift, flip int) *image.NRGBA {
 	return img
 }
 
-func TestADrawnPreviewMayDifferInAFewPixelsOfTheDrawing(t *testing.T) {
+func TestADrawnPreviewMayCoverAFewPixelsMoreOrLess(t *testing.T) {
 	// The budget is a share of the reference's drawn pixels, not of the
 	// whole image: 300 drawn pixels of 65,536 allow 3 to differ at 1%.
 	want := doc(pngB64(t, sparse(300, 0, 0), png.DefaultCompression), "1.0")
@@ -98,9 +98,10 @@ func TestADrawnPreviewMayDifferInAFewPixelsOfTheDrawing(t *testing.T) {
 		fail bool
 	}{
 		{"the same drawing", sparse(300, 0, 0), false},
-		{"1 pixel in another colour", sparse(300, 0, 1), false},
-		{"3 pixels in another colour", sparse(300, 0, 3), false},
-		{"4 pixels in another colour", sparse(300, 0, 4), true},
+		{"every pixel in another colour", sparse(300, 0, 300), false},
+		{"3 pixels more", sparse(303, 0, 0), false},
+		{"3 pixels fewer", sparse(297, 0, 0), false},
+		{"4 pixels more", sparse(304, 0, 0), true},
 		{"a blank image", sparse(0, 0, 0), true},
 		{"the drawing moved by 1 pixel", sparse(300, 1, 0), true},
 		{"the drawing moved by 50 pixels", sparse(300, 50, 0), true},

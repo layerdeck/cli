@@ -11,9 +11,9 @@ import (
 )
 
 // pixelBudget: up to 1% of the pixels Python draws (those that are not its
-// background) may differ from Python's: the last bit of sin, cos and atan2
-// differs between Go and libm. It is a share of the drawing, not of the whole
-// image, so a blank image never passes.
+// background) may be drawn in one picture and not the other. Go shades its
+// own way, so only what the drawing covers is compared. It is a share of the
+// drawing, not of the whole image, so a blank image never passes.
 const pixelBudget = 0.01
 
 // slicedAt is SLICED_AT in parity/drivers.py: the time the captured

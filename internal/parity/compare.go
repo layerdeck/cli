@@ -2,8 +2,10 @@
 // reference's byte for byte: the bytes are what the API receives and what
 // FitBody measures against the cap, so 1 for 1.0 or é for é is a
 // difference. The one exception is a drawn preview ("kind": "rendered"):
-// zlib output and the last bit of sin and cos differ between the two, so
-// its data_b64 is compared by pixels, and a few may differ.
+// the Go client shades it its own way (a depth buffer lit by the surface's
+// normal, where Python lights each line by its feature), so its data_b64 is
+// compared by what it covers: the same object in the same place, a few
+// pixels apart at most.
 package parity
 
 import (
@@ -24,12 +26,13 @@ const drawnPreview = `"(drawn preview)"`
 
 // Diff lists how got differs from want, two JSON documents that must be
 // the same bytes once a drawn preview's data_b64 is set aside. That
-// preview is compared by pixels. pixelBudget is the share of the
-// reference's drawn pixels that may differ: a drawn pixel is one that is not
-// the colour of the reference's pixel (0, 0), its background (the renderer
-// leaves a margin, so that corner is never drawn on). It is not a share of
-// the whole image, which a sparse drawing is smaller than. A blank image,
-// or a drawing moved by a pixel, fails. A difference names its JSON path
+// preview is compared by coverage. pixelBudget is the share of the
+// reference's drawn pixels that may be drawn in one and not the other: a
+// drawn pixel is one that is not the colour of the pixel (0, 0), the
+// background (the renderer leaves a margin, so that corner is never drawn
+// on). Colours are not compared. It is not a share of the whole image,
+// which a sparse drawing is smaller than. A blank image, or a drawing moved
+// by a pixel, fails. A difference names its JSON path
 // when the values differ, and the byte offset when only the bytes do (key
 // order, escapes, spacing).
 func Diff(want, got []byte, pixelBudget float64) ([]string, error) {
@@ -189,17 +192,18 @@ func comparePixels(path, w, g string, budget float64, out *[]string) {
 		*out = append(*out, fmt.Sprintf("%s: %v pixels, Go draws %v", path, wi.Bounds().Size(), gi.Bounds().Size()))
 		return
 	}
-	background := wi.Pix[0:4:4]
+	wb, gb := wi.Pix[0:4:4], gi.Pix[0:4:4]
 	differ, drawn := 0, 0
 	for i := 0; i < len(wi.Pix); i += 4 {
-		if !bytes.Equal(wi.Pix[i:i+4], background) {
+		w := !bytes.Equal(wi.Pix[i:i+4], wb)
+		if w {
 			drawn++
 		}
-		if !bytes.Equal(wi.Pix[i:i+4], gi.Pix[i:i+4]) {
+		if w != !bytes.Equal(gi.Pix[i:i+4], gb) {
 			differ++
 		}
 	}
 	if float64(differ) > budget*float64(drawn) {
-		*out = append(*out, fmt.Sprintf("%s: %d pixels differ, over %.1f%% of the %d the reference draws", path, differ, budget*100, drawn))
+		*out = append(*out, fmt.Sprintf("%s: %d pixels drawn in one and not the other, over %.1f%% of the %d the reference draws", path, differ, budget*100, drawn))
 	}
 }

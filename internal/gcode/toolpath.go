@@ -75,11 +75,15 @@ func featureClass(name []byte) byte {
 
 // Toolpath is the extrusion moves worth drawing: five float32 per segment
 // (x0, y0, x1, y1, z) in Seg, the tool and feature class of each in Meta,
-// and the segment index at each kept layer change in Layers.
+// and the segment index at each kept layer change in Layers, with that
+// layer's number (1 for the first layer mark) at the same index of LayerNos.
+// LayerCount is how many layer marks the file has, kept or not.
 type Toolpath struct {
-	Seg    []float32
-	Meta   []byte
-	Layers []int
+	Seg        []float32
+	Meta       []byte
+	Layers     []int
+	LayerNos   []int
+	LayerCount int
 }
 
 // Len is the number of segments.
@@ -290,6 +294,7 @@ func ReadToolpath(path string) (*Toolpath, error) {
 				keep = layer%stride == 0
 				if keep || layer == 1 { // everything before layer 1 is the start G-code
 					tp.Layers = append(tp.Layers, tp.Len())
+					tp.LayerNos = append(tp.LayerNos, layer)
 				}
 			} else {
 				return true
@@ -332,5 +337,6 @@ func ReadToolpath(path string) (*Toolpath, error) {
 	if bad != nil {
 		return nil, bad
 	}
+	tp.LayerCount = layer
 	return tp, nil
 }
