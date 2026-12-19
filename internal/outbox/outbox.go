@@ -325,7 +325,7 @@ func (s *Store) Put(kind, key, method, path string, body any, server, label, gro
 		logx.Warnf("not saving %s to send later: %v", what, err)
 		return "", err
 	}
-	if kind == "preview" && len(data) > s.MaxPreview {
+	if isImage(kind) && len(data) > s.MaxPreview {
 		logx.Infof("plate image %s is %d bytes, over %d: not kept to send later", label, len(data), s.MaxPreview)
 		return "", ErrNotKept
 	}
@@ -411,3 +411,8 @@ func (s *Store) enforceCap() {
 			count, float64(total)/1e6, s.MaxItems, s.MaxBytes>>20)
 	}
 }
+
+// isImage is true for the kinds that carry a job's picture (its plate
+// preview, its growth frames): they wait for the print to be recorded, and
+// one over MaxPreview is not kept.
+func isImage(kind string) bool { return kind == "preview" || kind == "frames" }

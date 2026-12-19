@@ -441,7 +441,15 @@ func extractFromCandidate(c candidate) (driver.Preview, error) {
 		FilamentG:   grams,
 		Path:        c.gcodePath,
 		Member:      member,
+		Frames:      driverFrames(gcode.FramesFromFile(c.gcodePath, info)),
 	}, nil
+}
+
+func driverFrames(f *gcode.Frames) *driver.Frames {
+	if f == nil {
+		return nil
+	}
+	return &driver.Frames{PNG: f.PNG, Size: f.Size, Layers: f.Layers, TotalLayers: f.TotalLayers}
 }
 
 func cleanGrams(in []float64) []float64 {

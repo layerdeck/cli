@@ -38,6 +38,25 @@ type PreviewBody struct {
 	Mapping     []*int    `json:"mapping,omitempty"`
 }
 
+// FramesBody is the body of PUT /v1/printers/{id}/jobs/{task}/frames: the
+// job's print drawn as it grows, frame_size × frame_size frames stacked in
+// one PNG, frame i showing the print up to layer layers[i].
+type FramesBody struct {
+	ContentType string `json:"content_type"`
+	DataB64     string `json:"data_b64"`
+	FrameSize   int    `json:"frame_size"`
+	Layers      []int  `json:"layers"`
+	TotalLayers int    `json:"total_layers"`
+}
+
+func framesBody(f *driver.Frames) *FramesBody {
+	if f == nil || len(f.PNG) == 0 || len(f.Layers) < 2 {
+		return nil
+	}
+	return &FramesBody{ContentType: "image/png", DataB64: base64.StdEncoding.EncodeToString(f.PNG),
+		FrameSize: f.Size, Layers: f.Layers, TotalLayers: f.TotalLayers}
+}
+
 // previewBody is the body for what the printer or local slicer cache gave
 // (Python's _fetch_preview): the mapping goes only with grams.
 func previewBody(p driver.Preview, mapping []*int) *PreviewBody {
@@ -70,16 +89,20 @@ func previewBody(p driver.Preview, mapping []*int) *PreviewBody {
 // logged, never raised.
 type previewFetcher struct {
 	serial string // for the log
-	mu     sync.Mutex
-	jobs   map[string]*previewJob
-	order  []string // keys, oldest first
-	wg     sync.WaitGroup
+	what   string // for the log: "plate preview"
+	// fetched, when set, is told each preview read, on the fetch's
+	// goroutine (the frames go to a store of their own).
+	fetched func(key string, p driver.Preview)
+	mu      sync.Mutex
+	jobs    map[string]*previewJob
+	order   []string // keys, oldest first
+	wg      sync.WaitGroup
 }
 
 type previewJob struct {
 	attempts int
 	running  bool
-	body     *PreviewBody
+	body     any // *PreviewBody or *FramesBody
 	done     bool
 	tries    int
 	next     time.Time
@@ -88,11 +111,11 @@ type previewJob struct {
 // readyPreview is a body waiting to be saved or sent.
 type readyPreview struct {
 	key  string
-	body *PreviewBody
+	body any
 }
 
 func newPreviewFetcher(serial string) *previewFetcher {
-	return &previewFetcher{serial: serial, jobs: map[string]*previewJob{}}
+	return &previewFetcher{serial: serial, what: "plate preview", jobs: map[string]*previewJob{}}
 }
 
 // job is the state of key, made when it is new; the oldest job is
@@ -144,6 +167,9 @@ func (f *previewFetcher) run(ctx context.Context, key string, fetch func(context
 		}
 		logx.Infof("%s: plate preview: %s from %s, %d bytes", f.serial, got.Member, got.Path, len(got.PNG))
 		body = previewBody(got, mapping)
+		if f.fetched != nil {
+			f.fetched(key, got)
+		}
 		return nil
 	}()
 	switch {
@@ -158,6 +184,15 @@ func (f *previewFetcher) run(ctx context.Context, key string, fetch func(context
 	j := f.job(key)
 	j.running = false
 	if body != nil {
+		j.body = body
+	}
+}
+
+// put keeps body to send for key, unless key's was sent already.
+func (f *previewFetcher) put(key string, body any) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if j := f.job(key); !j.done {
 		j.body = body
 	}
 }
@@ -196,7 +231,7 @@ func (f *previewFetcher) later(key string, d time.Duration, now time.Time) {
 	j.tries++
 	j.next = now.Add(d)
 	if j.tries >= previewUploadTries {
-		logx.Warnf("%s: plate preview of job %s not delivered after %d tries; dropped", f.serial, key, j.tries)
+		logx.Warnf("%s: %s of job %s not delivered after %d tries; dropped", f.serial, f.what, key, j.tries)
 		j.done, j.body = true, nil
 	}
 }
@@ -229,16 +264,26 @@ func (w *Watcher) schedulePreview(ctx context.Context, e JobEvent) {
 	}, e.Mapping)
 }
 
-// flushPreviews saves each preview read so far in the outbox, once its
-// job's events have left w.pending for the outbox, so the outbox sends
-// them first (Python's flush_previews). One the outbox cannot take (too
-// big, or the folder cannot be written) is sent from memory: a 429 waits
-// its Retry-After, a 5xx, 401, 404 (the print not recorded yet) or a
-// network error waits retryDelay, another refusal drops it.
+// flushPreviews saves each preview and set of growth frames read so far in
+// the outbox, once its job's events have left w.pending for the outbox, so
+// the outbox sends them first (Python's flush_previews). One the outbox
+// cannot take (too big, or the folder cannot be written) is sent from
+// memory: a 429 waits its Retry-After, a 5xx, 401, 404 (the print not
+// recorded yet) or a network error waits retryDelay, another refusal drops
+// it.
 func (w *Watcher) flushPreviews(ctx context.Context) {
-	ready := w.previews.ready(w.deps.Now())
-	if len(ready) == 0 {
+	if !w.flushUploads(ctx, w.previews, "preview", "plate preview", "plate image") {
 		return
+	}
+	w.flushUploads(ctx, w.frames, "frames", "growth frames", "growth frames")
+}
+
+// flushUploads is flushPreviews for one store: kind is the outbox kind and
+// the path's last segment. False when the server asked to wait (429).
+func (w *Watcher) flushUploads(ctx context.Context, f *previewFetcher, kind, what, label string) bool {
+	ready := f.ready(w.deps.Now())
+	if len(ready) == 0 {
+		return true
 	}
 	waiting := map[string]bool{}
 	for _, e := range w.pending {
@@ -261,40 +306,43 @@ func (w *Watcher) flushPreviews(ctx context.Context) {
 		if waiting[r.key] {
 			continue
 		}
-		path := "/v1/printers/" + id + "/jobs/" + api.QuoteSegment(r.key) + "/preview"
+		path := "/v1/printers/" + id + "/jobs/" + api.QuoteSegment(r.key) + "/" + kind
 		if saveTo != "" {
-			_, err := w.deps.Store.Put("preview", id+"/"+r.key, http.MethodPut, path, r.body, saveTo,
-				"plate image of job "+r.key, id+"/"+r.key)
+			_, err := w.deps.Store.Put(kind, id+"/"+r.key, http.MethodPut, path, r.body, saveTo,
+				label+" of job "+r.key, id+"/"+r.key)
 			if err == nil {
-				w.previews.sent(r.key)
+				f.sent(r.key)
 				saved = true
 				continue
 			}
 		}
 		if server == "" || token == "" {
-			w.previews.later(r.key, retryDelay, now)
-			logx.Infof("%s: plate preview of job %s not delivered (no server or token to send it with); retrying", w.printer.Serial, r.key)
+			f.later(r.key, retryDelay, now)
+			logx.Infof("%s: %s of job %s not delivered (no server or token to send it with); retrying", w.printer.Serial, what, r.key)
 			continue
 		}
 		_, answer, err := w.deps.Client.Do(ctx, http.MethodPut, server, path, r.body, token)
 		var he *api.HTTPError
 		switch {
 		case err == nil:
-			w.previews.sent(r.key)
-			if kept, ok := answer["saved"].(bool); ok && !kept && r.body.DataB64 != "" {
-				logx.Infof("%s: job %s: the print keeps the preview it had", w.printer.Serial, r.key)
+			f.sent(r.key)
+			if pb, ok := r.body.(*PreviewBody); ok && pb.DataB64 != "" {
+				if kept, ok := answer["saved"].(bool); ok && !kept {
+					logx.Infof("%s: job %s: the print keeps the preview it had", w.printer.Serial, r.key)
+				}
 			}
 		case errors.As(err, &he) && he.Status == http.StatusTooManyRequests:
-			w.previews.later(r.key, retryAfter(he), now)
-			return
+			f.later(r.key, retryAfter(he), now)
+			return false
 		case errors.As(err, &he) && (he.Status >= 500 || he.Status == http.StatusUnauthorized || he.Status == http.StatusNotFound):
-			w.previews.later(r.key, retryDelay, now)
+			f.later(r.key, retryDelay, now)
 		case errors.As(err, &he):
-			logx.Warnf("%s: the server refused the plate preview of job %s (%d)", w.printer.Serial, r.key, he.Status)
-			w.previews.drop(r.key)
+			logx.Warnf("%s: the server refused the %s of job %s (%d)", w.printer.Serial, what, r.key, he.Status)
+			f.drop(r.key)
 		default:
-			w.previews.later(r.key, retryDelay, now)
-			logx.Infof("%s: plate preview of job %s not delivered (%v); retrying", w.printer.Serial, r.key, err)
+			f.later(r.key, retryDelay, now)
+			logx.Infof("%s: %s of job %s not delivered (%v); retrying", w.printer.Serial, what, r.key, err)
 		}
 	}
+	return true
 }

@@ -465,3 +465,16 @@ func TestARepeatedAttributeRefusesTheDocument(t *testing.T) {
 		t.Errorf("one name in two namespaces: %v", err)
 	}
 }
+
+func TestARangeReaderThatKeepsTwoBlocksForgetsTheOlderOnes(t *testing.T) {
+	data := bytes.Repeat([]byte("0123456789"), 1000)
+	src := &fakeSource{files: map[string][]byte{"f": data}}
+	r := &rangeReader{ctx: t.Context(), src: src, path: "f", size: int64(len(data)), block: 1000, budget: 1 << 20, keep: 2}
+	got, err := io.ReadAll(io.NewSectionReader(r, 0, int64(len(data))))
+	if err != nil || !bytes.Equal(got, data) {
+		t.Fatalf("read %d bytes, %v", len(got), err)
+	}
+	if len(r.segments) != 2 {
+		t.Fatalf("%d segments kept", len(r.segments))
+	}
+}

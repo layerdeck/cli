@@ -128,7 +128,10 @@ type Watcher struct {
 	// previews fetches each job's plate preview and keeps it until it is
 	// saved; like the tracker, it outlives a session. previewer is the
 	// open session's, nil while none is open or previews are off.
-	previews  *previewFetcher
+	previews *previewFetcher
+	// frames keeps each job's growth frames, read with its preview, until
+	// they are saved.
+	frames    *previewFetcher
 	previewer driver.Previewer
 	pacer     pacer
 	mu        sync.Mutex // pacer, between the loop and the progress sender
@@ -176,10 +179,17 @@ func New(drv driver.Driver, p config.Printer, d Deps) *Watcher {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
-	return &Watcher{
+	w := &Watcher{
 		drv: drv, printer: p, deps: d, emptied: map[int]bool{}, tick: tick, filePoll: filePoll,
-		previews: newPreviewFetcher(p.Serial),
+		previews: newPreviewFetcher(p.Serial), frames: newPreviewFetcher(p.Serial),
 	}
+	w.frames.what = "growth frames"
+	w.previews.fetched = func(key string, got driver.Preview) {
+		if b := framesBody(got.Frames); b != nil {
+			w.frames.put(key, b)
+		}
+	}
+	return w
 }
 
 // Name is "printer/<serial>", unique among the daemon's workers.

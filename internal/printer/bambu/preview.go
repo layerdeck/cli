@@ -35,6 +35,10 @@ const (
 	sliceInfoMax         = 1 << 20 // a larger slice_info.config is not read
 	maxSlicerFilaments   = 64
 	maxFilamentGrams     = 100000
+	framesBlock          = 1 << 20   // the G-code is read in larger ranges
+	framesBudget         = 64 << 20  // a 3MF whose G-code needs more is not drawn
+	framesGcodeMax       = 512 << 20 // a larger plate G-code is not drawn
+	framesKeep           = 2         // blocks kept while the G-code is read
 )
 
 var (
@@ -82,6 +86,13 @@ func (e *previewError) Error() string {
 // printer's gcode_file and subtask_name. paths, when given, are the only
 // places looked at (--preview-path).
 func readPreview(ctx context.Context, src fileSource, gcodeFile, subtaskName string, paths ...string) (driver.Preview, error) {
+	return readPreviewFrames(ctx, src, gcodeFile, subtaskName, false, paths...)
+}
+
+// readPreviewFrames is readPreview, and when frames is true the job's
+// growth frames too, drawn from the plate's G-code in the 3MF. Frames are
+// best effort: a failure is logged and leaves Frames nil.
+func readPreviewFrames(ctx context.Context, src fileSource, gcodeFile, subtaskName string, frames bool, paths ...string) (driver.Preview, error) {
 	var tried []string
 	path, size := "", int64(0)
 	found := false
@@ -127,6 +138,12 @@ func readPreview(ctx context.Context, src fileSource, gcodeFile, subtaskName str
 		switch {
 		case err == nil && rr.err == nil:
 			got.Path = path
+			if frames {
+				// The central directory is read already: only the G-code is fetched.
+				fr := &rangeReader{ctx: ctx, src: src, path: path, size: size, block: framesBlock, budget: framesBudget,
+					segments: slices.Clone(rr.segments), keep: framesKeep}
+				got.Frames = readFrames(fr, size, gcodeFile, path)
+			}
 			return got, nil
 		case errors.As(rr.err, &pe):
 			return driver.Preview{}, rr.err // over the budget, or the printer sent nothing
@@ -162,7 +179,72 @@ func readPreview(ctx context.Context, src fileSource, gcodeFile, subtaskName str
 		return driver.Preview{}, err
 	}
 	got.Path = path
+	if frames {
+		got.Frames = readFrames(ra, n, gcodeFile, path)
+	}
 	return got, nil
+}
+
+// readFrames draws the job's growth frames from the plate's G-code in an
+// open 3MF; nil, logged, when there is none or it cannot be read.
+func readFrames(ra io.ReaderAt, size int64, gcodeFile, path string) *driver.Frames {
+	f, err := plateFrames(ra, size, gcodeFile)
+	if err != nil {
+		logx.Infof("growth frames of %s not drawn: %v", path, err)
+		return nil
+	}
+	return f
+}
+
+func plateFrames(ra io.ReaderAt, size int64, gcodeFile string) (*driver.Frames, error) {
+	zr, err := zip.NewReader(ra, size)
+	if err != nil {
+		return nil, err
+	}
+	plate := plateFromGcodeFile(gcodeFile)
+	if plate == 0 {
+		plate = plateFromMembers(memberNames(zr))
+	}
+	if plate == 0 {
+		plate = 1
+	}
+	name := "Metadata/plate_" + strconv.Itoa(plate) + ".gcode"
+	m := member(zr, name)
+	if m == nil {
+		return nil, fmt.Errorf("the 3MF has no %s", name)
+	}
+	if m.UncompressedSize64 > framesGcodeMax {
+		return nil, fmt.Errorf("%s is %d bytes, over %d", name, m.UncompressedSize64, framesGcodeMax)
+	}
+	tmp, err := os.CreateTemp("", "layerdeck-frames-*.gcode")
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		_ = tmp.Close()
+		_ = os.Remove(tmp.Name())
+	}()
+	rc, err := m.Open()
+	if err != nil {
+		return nil, err
+	}
+	_, err = io.Copy(tmp, io.LimitReader(rc, framesGcodeMax))
+	_ = rc.Close()
+	if err != nil {
+		return nil, err
+	}
+	if err := tmp.Sync(); err != nil {
+		return nil, err
+	}
+	info, err := gcode.Parse(tmp.Name())
+	if err != nil {
+		return nil, err
+	}
+	g := gcode.FramesFromFile(tmp.Name(), info)
+	if g == nil {
+		return nil, errors.New("too little to draw, or no layer marks")
+	}
+	return &driver.Frames{PNG: g.PNG, Size: g.Size, Layers: g.Layers, TotalLayers: g.TotalLayers}, nil
 }
 
 // evidence is the plate image and grams of an open 3MF (Python's
@@ -586,6 +668,9 @@ type rangeReader struct {
 	block, budget int64
 	fetched       int64
 	segments      []segment
+	// keep, when above 0, is how many of the latest segments are kept: a
+	// member read once from start to end needs no more.
+	keep int
 	// err is the first failure; every later read returns it.
 	err error
 }
@@ -632,6 +717,9 @@ func (r *rangeReader) fetch(off, n int64) ([]byte, error) {
 	}
 	r.fetched += int64(len(data))
 	r.segments = append(r.segments, segment{start: start, data: data})
+	if r.keep > 0 && len(r.segments) > r.keep {
+		r.segments = slices.Delete(r.segments, 0, len(r.segments)-r.keep)
+	}
 	return data[off-start:], nil
 }
 

@@ -480,3 +480,43 @@ func TestLocalPreviewIsNotCalledWhenFTPSSucceeds(t *testing.T) {
 		t.Fatalf("local preview called %d times when FTPS succeeded", localCalls.Load())
 	}
 }
+
+// Growth frames read with a job's preview are saved for PUT .../frames
+// beside the preview, each in its own outbox item; a preview without them
+// saves none.
+func TestGrowthFramesReadWithThePreviewAreSavedForTheirOwnPut(t *testing.T) {
+	strip := []byte("\x89PNG\r\n\x1a\nframes")
+	r, _ := previewRig(t, func(context.Context, int32, driver.Job) (driver.Preview, error) {
+		p := plate()
+		p.Frames = &driver.Frames{PNG: strip, Size: 256, Layers: []int{25, 50}, TotalLayers: 50}
+		return p, nil
+	})
+	r.start()
+	eventually(t, "the frames saved", func() bool { return len(items(t, r.store, "frames")) == 1 })
+	item := items(t, r.store, "frames")[0]
+	if item.Path != "/v1/printers/"+printerID+"/jobs/"+previewKey+"/frames" || item.Method != http.MethodPut ||
+		item.Group != printerID+"/"+previewKey || item.Label != "growth frames of job "+previewKey {
+		t.Fatalf("item = %+v", item)
+	}
+	var body FramesBody
+	if err := json.Unmarshal(item.Body, &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.ContentType != "image/png" || body.DataB64 != base64.StdEncoding.EncodeToString(strip) || body.FrameSize != 256 ||
+		!slices.Equal(body.Layers, []int{25, 50}) || body.TotalLayers != 50 {
+		t.Fatalf("body = %s", item.Body)
+	}
+	if len(items(t, r.store, "preview")) != 1 {
+		t.Fatal("the preview is not saved beside the frames")
+	}
+}
+
+func TestAPreviewWithoutFramesSavesNoFrames(t *testing.T) {
+	r, _ := previewRig(t, func(context.Context, int32, driver.Job) (driver.Preview, error) { return plate(), nil })
+	r.start()
+	eventually(t, "the preview saved", func() bool { return len(items(t, r.store, "preview")) == 1 })
+	// The frames are kept before the preview is, so one flush saves both.
+	if n := len(items(t, r.store, "frames")); n != 0 {
+		t.Fatalf("%d frames items", n)
+	}
+}

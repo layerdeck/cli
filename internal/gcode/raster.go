@@ -7,6 +7,7 @@ import (
 	"math"
 	"sort"
 
+	"github.com/layerdeck/cli/internal/logx"
 	"github.com/layerdeck/cli/internal/pyfmt"
 )
 
@@ -389,4 +390,21 @@ func RenderFrames(tp *Toolpath, info Info, size, n int) *Frames {
 		}
 	}
 	return nil
+}
+
+// FramesFromFile is RenderFrames of the G-code at path, or nil when nothing
+// is drawn. It never fails: a failure is logged.
+func FramesFromFile(path string, info Info) (f *Frames) {
+	defer func() {
+		if r := recover(); r != nil {
+			logx.Errorf("drawing the print's growth frames failed; the print is recorded without them: %v", r)
+			f = nil
+		}
+	}()
+	tp, err := ReadToolpath(path)
+	if err != nil {
+		logx.Errorf("drawing the print's growth frames failed; the print is recorded without them: %v", err)
+		return nil
+	}
+	return RenderFrames(tp, info, RenderSize, FrameCount)
 }

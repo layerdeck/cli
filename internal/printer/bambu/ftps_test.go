@@ -1,6 +1,7 @@
 package bambu
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/hex"
@@ -65,7 +66,9 @@ func TestAPreviewIsReadOverFTPSWithRangedReads(t *testing.T) {
 	image := testPNG(strings.Repeat("x", 1000))
 	data := threeMF(t, map[string][]byte{"Metadata/plate_1.png": image}, 3<<20)
 	printer.PutFile("/cache/Cube.gcode.3mf", data)
-	got, err := previewWithin(t, d, p, cubeJob)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	got, err := d.readJob(ctx, p, cubeJob, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,4 +303,49 @@ func TestAPreviewStopsWhenItsContextEnds(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("the preview did not stop when its context ended")
 	}
+}
+
+// The growth frames are drawn from the plate's G-code in the 3MF, read in
+// ranges after the image; the image comes back even when they cannot be.
+func TestTheGrowthFramesAreDrawnFromThePlatesGCode(t *testing.T) {
+	printer, d, p, _ := ftpsFake(t)
+	image := testPNG("f")
+	g, err := os.ReadFile(filepath.Join("..", "..", "..", "testdata", "bambu_studio_full_small.gcode"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	printer.PutFile("/cache/Cube.gcode.3mf", threeMFWith(t, map[string][]byte{"Metadata/plate_1.png": image, "Metadata/plate_1.gcode": g}))
+	got, err := previewWithin(t, d, p, cubeJob)
+	if err != nil || !bytes.Equal(got.PNG, image) {
+		t.Fatalf("got %d bytes, %v", len(got.PNG), err)
+	}
+	if got.Frames == nil || got.Frames.TotalLayers != 50 || got.Frames.Layers[len(got.Frames.Layers)-1] != 50 || !bytes.HasPrefix(got.Frames.PNG, pngMagic) {
+		t.Fatalf("frames %+v", got.Frames)
+	}
+
+	printer.PutFile("/cache/Cube.gcode.3mf", threeMF(t, map[string][]byte{"Metadata/plate_1.png": image}, 1<<10))
+	got, err = previewWithin(t, d, p, cubeJob)
+	if err != nil || !bytes.Equal(got.PNG, image) || got.Frames != nil {
+		t.Fatalf("G-code of random bytes: image %d bytes, frames %v, %v", len(got.PNG), got.Frames != nil, err)
+	}
+}
+
+// threeMFWith is a 3MF of the given members, deflated.
+func threeMFWith(t *testing.T, members map[string][]byte) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, data := range members {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write(data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
 }

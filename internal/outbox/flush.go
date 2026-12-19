@@ -207,7 +207,7 @@ func (s *Store) deliver(ctx context.Context, item *Item, server, token string, t
 			return "stop", status, resp, "the server asked to wait (429)", parseRetryAfter(he.Header.Get("Retry-After"))
 		case status == http.StatusRequestTimeout || status >= 500:
 			return "server", status, resp, fmt.Sprintf("the server answered %d", status), 0
-		case status == http.StatusNotFound && item.Kind == "preview":
+		case status == http.StatusNotFound && isImage(item.Kind):
 			return "retry", status, resp, "the print for this job is not recorded yet (404)", 0
 		}
 		return "rejected", status, resp, fmt.Sprintf("refused (%d)", status), 0
@@ -503,7 +503,7 @@ func (s *Store) Flush(ctx context.Context, o FlushOptions) FlushResult {
 		item.Attempts++
 		item.LastError = errText
 		item.LastAttemptAt = nowUTC()
-		if outcome == "retry" && item.Kind == "preview" && item.Attempts >= PreviewTries {
+		if outcome == "retry" && isImage(item.Kind) && item.Attempts >= PreviewTries {
 			safe := safeAnswer(resp, o.Token)
 			r.Rejected = append(r.Rejected, Sent{item, status, resp, name})
 			moved := s.settle(path, raw, o.Deadline, func() error { return s.reject(path, item, status, safe) })

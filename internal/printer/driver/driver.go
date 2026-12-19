@@ -231,6 +231,19 @@ type Preview struct {
 	// Path is the file on the printer or local disk, and Member the image in
 	// it ("" for none): for the log.
 	Path, Member string
+	// Frames is the print drawn as it grows, from the job's G-code; nil when
+	// the G-code could not be read or drawn.
+	Frames *Frames
+}
+
+// Frames is a job's print drawn as it grows: Count frames of Size × Size
+// stacked top to bottom in one PNG, frame i showing the print up to layer
+// Layers[i] solid and the rest faint; the last is the whole print.
+type Frames struct {
+	PNG         []byte
+	Size        int
+	Layers      []int
+	TotalLayers int
 }
 
 // Previewer is a Session that reads a job's plate preview. Preview opens

@@ -199,6 +199,11 @@ func (s *ftpsSource) Close() {
 // preview reads a job's plate image and grams from printer p over FTPS,
 // within previewTotal.
 func (d *Driver) preview(ctx context.Context, p driver.Printer, job driver.Job) (driver.Preview, error) {
+	return d.readJob(ctx, p, job, true)
+}
+
+// readJob is preview, with the growth frames only when frames is true.
+func (d *Driver) readJob(ctx context.Context, p driver.Printer, job driver.Job, frames bool) (driver.Preview, error) {
 	deadline := time.Now().Add(previewTotal)
 	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
@@ -206,5 +211,5 @@ func (d *Driver) preview(ctx context.Context, p driver.Printer, job driver.Job) 
 	defer src.Close()
 	stop := context.AfterFunc(ctx, src.abort)
 	defer stop()
-	return readPreview(ctx, src, job.File, job.Name)
+	return readPreviewFrames(ctx, src, job.File, job.Name, frames)
 }
