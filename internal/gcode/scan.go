@@ -65,6 +65,28 @@ func isComment(line []byte) bool {
 	return bytes.HasPrefix(bytes.TrimLeft(line, pyfmt.ASCIISpace), []byte(";")) //tui-text:allow G-code's comment mark
 }
 
+// HashFile is the Hash ScanToolpath gives the G-code at path, the SHA-256
+// of every line that is not a comment, read in one pass that keeps nothing
+// else: the bridge sends it with a preview to name the G-code drawn.
+func HashFile(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	h := sha256.New()
+	err = eachLine(f, func(line []byte) bool {
+		if !isComment(line) {
+			h.Write(line)
+		}
+		return true
+	})
+	if err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
 func hasM73Layers(path string) (bool, error) {
 	f, err := os.Open(path)
 	if err != nil {

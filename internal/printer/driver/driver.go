@@ -237,6 +237,9 @@ type Preview struct {
 	// Match is how surely the file read is the job's (MatchFile and so on),
 	// for the server to keep the best of what several bridges send.
 	Match string
+	// GCodeHash is gcode.HashFile of the plate's G-code, the print hook's
+	// gcode_hash: "" when the G-code was not read whole.
+	GCodeHash string
 }
 
 // How surely a preview's file is the job's, best first. The server ranks

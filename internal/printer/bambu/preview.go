@@ -152,7 +152,7 @@ func readPreviewFrames(ctx context.Context, src fileSource, gcodeFile, subtaskNa
 				// The central directory is read already: only the G-code is fetched.
 				fr := &rangeReader{ctx: ctx, src: src, path: path, size: size, block: framesBlock, budget: framesBudget,
 					segments: slices.Clone(rr.segments), keep: framesKeep}
-				got.Frames = readFrames(fr, size, gcodeFile, path)
+				got.Frames, got.GCodeHash = readFrames(fr, size, gcodeFile, path)
 			}
 			return got, nil
 		case errors.As(rr.err, &pe):
@@ -190,26 +190,28 @@ func readPreviewFrames(ctx context.Context, src fileSource, gcodeFile, subtaskNa
 	}
 	got.Path = path
 	if frames {
-		got.Frames = readFrames(ra, n, gcodeFile, path)
+		got.Frames, got.GCodeHash = readFrames(ra, n, gcodeFile, path)
 	}
 	return got, nil
 }
 
 // readFrames draws the job's growth frames from the plate's G-code in an
-// open 3MF; nil, logged, when there is none or it cannot be read.
-func readFrames(ra io.ReaderAt, size int64, gcodeFile, path string) *driver.Frames {
-	f, err := plateFrames(ra, size, gcodeFile)
+// open 3MF, and hashes that G-code (gcode.HashFile); nil frames, logged,
+// when there is none or it cannot be read or drawn. The hash is kept when
+// only the drawing failed.
+func readFrames(ra io.ReaderAt, size int64, gcodeFile, path string) (*driver.Frames, string) {
+	f, hash, err := plateFrames(ra, size, gcodeFile)
 	if err != nil {
 		logx.Infof("growth frames of %s not drawn: %v", path, err)
-		return nil
+		return nil, hash
 	}
-	return f
+	return f, hash
 }
 
-func plateFrames(ra io.ReaderAt, size int64, gcodeFile string) (*driver.Frames, error) {
+func plateFrames(ra io.ReaderAt, size int64, gcodeFile string) (frames *driver.Frames, hash string, err error) {
 	zr, err := zip.NewReader(ra, size)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	plate := plateFromGcodeFile(gcodeFile)
 	if plate == 0 {
@@ -221,14 +223,14 @@ func plateFrames(ra io.ReaderAt, size int64, gcodeFile string) (*driver.Frames, 
 	name := "Metadata/plate_" + strconv.Itoa(plate) + ".gcode"
 	m := member(zr, name)
 	if m == nil {
-		return nil, fmt.Errorf("the 3MF has no %s", name)
+		return nil, "", fmt.Errorf("the 3MF has no %s", name)
 	}
 	if m.UncompressedSize64 > framesGcodeMax {
-		return nil, fmt.Errorf("%s is %d bytes, over %d", name, m.UncompressedSize64, framesGcodeMax)
+		return nil, "", fmt.Errorf("%s is %d bytes, over %d", name, m.UncompressedSize64, framesGcodeMax)
 	}
 	tmp, err := os.CreateTemp("", "layerdeck-frames-*.gcode")
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer func() {
 		_ = tmp.Close()
@@ -236,25 +238,28 @@ func plateFrames(ra io.ReaderAt, size int64, gcodeFile string) (*driver.Frames, 
 	}()
 	rc, err := m.Open()
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	_, err = io.Copy(tmp, io.LimitReader(rc, framesGcodeMax))
 	_ = rc.Close()
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if err := tmp.Sync(); err != nil {
-		return nil, err
+		return nil, "", err
+	}
+	if hash, err = gcode.HashFile(tmp.Name()); err != nil {
+		return nil, "", err
 	}
 	info, err := gcode.Parse(tmp.Name())
 	if err != nil {
-		return nil, err
+		return nil, hash, err
 	}
 	g := gcode.FramesFromFile(tmp.Name(), info)
 	if g == nil {
-		return nil, errors.New("too little to draw, or no layer marks")
+		return nil, hash, errors.New("too little to draw, or no layer marks")
 	}
-	return &driver.Frames{PNG: g.PNG, Size: g.Size, Layers: g.Layers, TotalLayers: g.TotalLayers}, nil
+	return &driver.Frames{PNG: g.PNG, Size: g.Size, Layers: g.Layers, TotalLayers: g.TotalLayers}, hash, nil
 }
 
 // evidence is the plate image and grams of an open 3MF (Python's

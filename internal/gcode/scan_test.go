@@ -40,6 +40,55 @@ func mustScan(t *testing.T, path string) Scan {
 	return s
 }
 
+func TestHashFileIsTheScansHash(t *testing.T) {
+	for _, path := range []string{
+		fixturePath("bambu_studio_full_small.gcode"),
+		fixturePath("bambu_studio_tail.gcode"),
+		writeGCode(t, "; header\r\nG28\r\n  ; indented comment\r\nG1 X1 ; trailing\r\nG1 X"+strings.Repeat("9", 100_000)+"\nG1 Y2"),
+	} {
+		got, err := HashFile(path)
+		if want := mustScan(t, path).Hash; err != nil || got != want {
+			t.Errorf("HashFile(%s) = %q, %v; want %q", filepath.Base(path), got, err, want)
+		}
+	}
+	if _, err := HashFile(filepath.Join(t.TempDir(), "missing.gcode")); err == nil {
+		t.Error("a missing file hashed")
+	}
+}
+
+// BenchmarkHashFile hashes about 40 MB of G-code, the size of
+// a long print the bridge hashes once per job: allocations must not grow
+// with the file.
+func BenchmarkHashFile(b *testing.B) {
+	raw, err := os.ReadFile(fixturePath("bambu_studio_full_small.gcode"))
+	if err != nil {
+		b.Fatal(err)
+	}
+	path := filepath.Join(b.TempDir(), "big.gcode")
+	f, err := os.Create(path)
+	if err != nil {
+		b.Fatal(err)
+	}
+	size := 0
+	for size < 40<<20 {
+		n, err := f.Write(raw)
+		if err != nil {
+			b.Fatal(err)
+		}
+		size += n
+	}
+	if err := f.Close(); err != nil {
+		b.Fatal(err)
+	}
+	b.SetBytes(int64(size))
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := HashFile(path); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func TestHashIgnoresCommentLines(t *testing.T) {
 	// Bambu Studio writes a timestamp into the header on every slice. If it
 	// changed the hash, every re-slice would be a new print.

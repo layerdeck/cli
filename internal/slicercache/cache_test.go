@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/layerdeck/cli/internal/gcode"
 	"github.com/layerdeck/cli/internal/printer/driver"
 )
 
@@ -146,6 +147,9 @@ func TestMatchesByOriginAndUsesFreshPlatePNG(t *testing.T) {
 	}
 	if got.Match != driver.MatchLayers {
 		t.Fatalf("Match = %q, want %q (name and layer count agree)", got.Match, driver.MatchLayers)
+	}
+	if want, _ := gcode.HashFile(filepath.Join(meta, ".673730.0.gcode")); want == "" || got.GCodeHash != want {
+		t.Fatalf("GCodeHash = %q, want %q", got.GCodeHash, want)
 	}
 }
 

@@ -443,6 +443,10 @@ func extractFromCandidate(c candidate) (driver.Preview, error) {
 		return driver.Preview{}, err
 	}
 	grams := cleanGrams(info.FilamentUsedG)
+	hash, err := gcode.HashFile(c.gcodePath)
+	if err != nil {
+		return driver.Preview{}, err
+	}
 	png, ct, kind, member := extractPreviewImage(c, info)
 	if len(png) == 0 && len(grams) == 0 {
 		return driver.Preview{}, ErrNotFound
@@ -455,6 +459,7 @@ func extractFromCandidate(c candidate) (driver.Preview, error) {
 		Path:        c.gcodePath,
 		Member:      member,
 		Frames:      driverFrames(gcode.FramesFromFile(c.gcodePath, info)),
+		GCodeHash:   hash,
 	}, nil
 }
 

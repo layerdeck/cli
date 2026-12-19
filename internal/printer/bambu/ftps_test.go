@@ -18,6 +18,7 @@ import (
 
 	"github.com/layerdeck/bambu-mqtt/bambutest"
 	"github.com/layerdeck/bambu-mqtt/ftps"
+	"github.com/layerdeck/cli/internal/gcode"
 	"github.com/layerdeck/cli/internal/netx"
 	"github.com/layerdeck/cli/internal/printer/driver"
 )
@@ -322,6 +323,10 @@ func TestTheGrowthFramesAreDrawnFromThePlatesGCode(t *testing.T) {
 	}
 	if got.Frames == nil || got.Frames.TotalLayers != 50 || got.Frames.Layers[len(got.Frames.Layers)-1] != 50 || !bytes.HasPrefix(got.Frames.PNG, pngMagic) {
 		t.Fatalf("frames %+v", got.Frames)
+	}
+	gcodePath := filepath.Join("..", "..", "..", "testdata", "bambu_studio_full_small.gcode")
+	if want, _ := gcode.HashFile(gcodePath); want == "" || got.GCodeHash != want {
+		t.Fatalf("GCodeHash = %q, want %q", got.GCodeHash, want)
 	}
 
 	printer.PutFile("/cache/Cube.gcode.3mf", threeMF(t, map[string][]byte{"Metadata/plate_1.png": image}, 1<<10))

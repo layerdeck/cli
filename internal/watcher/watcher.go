@@ -185,7 +185,7 @@ func New(drv driver.Driver, p config.Printer, d Deps) *Watcher {
 	}
 	w.frames.what = "growth frames"
 	w.previews.fetched = func(key string, got driver.Preview) {
-		if b := framesBody(got.Frames, got.Match); b != nil {
+		if b := framesBody(got.Frames, got.Match, got.GCodeHash); b != nil {
 			w.frames.put(key, b)
 		}
 	}
