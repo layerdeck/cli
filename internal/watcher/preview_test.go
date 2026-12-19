@@ -340,6 +340,9 @@ func TestThePreviewBody(t *testing.T) {
 		{driver.Preview{PNG: plateImage}, []*int{intp(1)}, `{"kind":"plate","content_type":"image/png","data_b64":"iVBORw0KGgpwbGF0ZQ=="}`},
 		{driver.Preview{PNG: plateImage, Kind: "rendered", ContentType: "image/png", FilamentG: []float64{19.87}}, []*int{intp(2)},
 			`{"kind":"rendered","content_type":"image/png","data_b64":"iVBORw0KGgpwbGF0ZQ==","filament_g":[19.87],"mapping":[2]}`},
+		{driver.Preview{PNG: plateImage, Kind: "rendered", Match: driver.MatchName}, nil,
+			`{"kind":"rendered","content_type":"image/png","data_b64":"iVBORw0KGgpwbGF0ZQ==","match":"name"}`},
+		{driver.Preview{FilamentG: []float64{4.5}, Match: driver.MatchFile}, nil, `{"filament_g":[4.5]}`},
 	} {
 		got, err := json.Marshal(previewBody(c.preview, c.mapping))
 		if err != nil || string(got) != c.want {
@@ -521,6 +524,7 @@ func TestGrowthFramesReadWithThePreviewAreSavedForTheirOwnPut(t *testing.T) {
 	r, _ := previewRig(t, func(context.Context, int32, driver.Job) (driver.Preview, error) {
 		p := plate()
 		p.Frames = &driver.Frames{PNG: strip, Size: 256, Layers: []int{25, 50}, TotalLayers: 50}
+		p.Match = driver.MatchLayers
 		return p, nil
 	})
 	r.start()
@@ -535,7 +539,7 @@ func TestGrowthFramesReadWithThePreviewAreSavedForTheirOwnPut(t *testing.T) {
 		t.Fatal(err)
 	}
 	if body.ContentType != "image/png" || body.DataB64 != base64.StdEncoding.EncodeToString(strip) || body.FrameSize != 256 ||
-		!slices.Equal(body.Layers, []int{25, 50}) || body.TotalLayers != 50 {
+		!slices.Equal(body.Layers, []int{25, 50}) || body.TotalLayers != 50 || body.Match != driver.MatchLayers {
 		t.Fatalf("body = %s", item.Body)
 	}
 	if len(items(t, r.store, "preview")) != 1 {

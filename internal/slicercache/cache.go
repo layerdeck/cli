@@ -116,7 +116,9 @@ type candidate struct {
 }
 
 // Preview finds the slice for job in the local slicer cache and returns its
-// preview image and filament grams.
+// preview image and filament grams. Match says how it was found: by name with
+// the printer's layer count (MatchLayers), by name alone (MatchName), or as
+// the one recent slice (MatchRecent).
 func (s *Store) Preview(ctx context.Context, job driver.Job) (driver.Preview, error) {
 	if err := ctx.Err(); err != nil {
 		return driver.Preview{}, err
@@ -143,6 +145,7 @@ func (s *Store) Preview(ctx context.Context, job driver.Job) (driver.Preview, er
 	var matched *candidate
 	var fallback *candidate
 	fallbackCount := 0
+	match := driver.MatchRecent
 
 	for i := range cands {
 		if err := ctx.Err(); err != nil {
@@ -150,9 +153,14 @@ func (s *Store) Preview(ctx context.Context, job driver.Job) (driver.Preview, er
 		}
 		c := &cands[i]
 		if len(wantNames) > 0 && candidateMatchesNames(*c, wantNames) {
+			match = driver.MatchName
 			if wantLayers > 0 {
-				if gotLayers := gcodeTotalLayers(c.gcodePath); gotLayers > 0 && gotLayers != wantLayers {
+				gotLayers := gcodeTotalLayers(c.gcodePath)
+				if gotLayers > 0 && gotLayers != wantLayers {
 					continue
+				}
+				if gotLayers == wantLayers {
+					match = driver.MatchLayers
 				}
 			}
 			matched = c
@@ -177,7 +185,12 @@ func (s *Store) Preview(ctx context.Context, job driver.Job) (driver.Preview, er
 			return driver.Preview{}, ErrNotFound
 		}
 	}
-	return extractFromCandidate(*matched)
+	got, err := extractFromCandidate(*matched)
+	if err != nil {
+		return driver.Preview{}, err
+	}
+	got.Match = match
+	return got, nil
 }
 
 func collectCandidates(roots []string, targetPlate int, now time.Time) []candidate {

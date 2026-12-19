@@ -144,6 +144,23 @@ func TestMatchesByOriginAndUsesFreshPlatePNG(t *testing.T) {
 	if !slices.Equal(got.FilamentG, []float64{19.87}) {
 		t.Fatalf("FilamentG = %v, want [19.87]", got.FilamentG)
 	}
+	if got.Match != driver.MatchLayers {
+		t.Fatalf("Match = %q, want %q (name and layer count agree)", got.Match, driver.MatchLayers)
+	}
+}
+
+func TestANameMatchWithoutTheLayerCountSaysSo(t *testing.T) {
+	now := time.Date(2026, 12, 16, 20, 30, 0, 0, time.UTC)
+	root := filepath.Join(t.TempDir(), "bamboo_model")
+	sess, meta := makeSession(t, root, "Wed_Dec_16", "20_28_30#673730#59")
+	writeFileAt(t, filepath.Join(sess, "origin.txt"), []byte("/home/me/cutlery_organizer-project.3mf\n"), now)
+	writeFileAt(t, filepath.Join(meta, ".673730.0.gcode"), []byte(sampleGCode), now.Add(-20*time.Second))
+
+	store := &Store{Roots: []string{root}, Now: func() time.Time { return now }}
+	got, err := store.Preview(context.Background(), driver.Job{Name: "cutlery_organizer-project", File: "/data/Metadata/plate_1.gcode"})
+	if err != nil || got.Match != driver.MatchName {
+		t.Fatalf("Match = %q, err = %v; want %q", got.Match, err, driver.MatchName)
+	}
 }
 
 func TestStalePlatePNGPrefersRenderedToolpath(t *testing.T) {
@@ -233,8 +250,8 @@ func TestSingleFreshFallbackAndAmbiguityRejection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("single fresh fallback failed: %v", err)
 	}
-	if !slices.Equal(got.FilamentG, []float64{19.87}) {
-		t.Fatalf("FilamentG = %v", got.FilamentG)
+	if !slices.Equal(got.FilamentG, []float64{19.87}) || got.Match != driver.MatchRecent {
+		t.Fatalf("FilamentG = %v, Match = %q", got.FilamentG, got.Match)
 	}
 
 	// A second fresh slice makes the unnamed fallback ambiguous.

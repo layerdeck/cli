@@ -37,6 +37,9 @@ type PreviewBody struct {
 	DataB64     string    `json:"data_b64,omitempty"`
 	FilamentG   []float64 `json:"filament_g,omitempty"`
 	Mapping     []*int    `json:"mapping,omitempty"`
+	// Match is how surely the image is the job's (driver.MatchFile and so
+	// on): the server keeps the best one several bridges send.
+	Match string `json:"match,omitempty"`
 }
 
 // FramesBody is the body of PUT /v1/printers/{id}/jobs/{task}/frames: the
@@ -48,14 +51,16 @@ type FramesBody struct {
 	FrameSize   int    `json:"frame_size"`
 	Layers      []int  `json:"layers"`
 	TotalLayers int    `json:"total_layers"`
+	// Match is the preview's: the frames are drawn from the same file.
+	Match string `json:"match,omitempty"`
 }
 
-func framesBody(f *driver.Frames) *FramesBody {
+func framesBody(f *driver.Frames, match string) *FramesBody {
 	if f == nil || len(f.PNG) == 0 || len(f.Layers) < 2 {
 		return nil
 	}
 	return &FramesBody{ContentType: "image/png", DataB64: base64.StdEncoding.EncodeToString(f.PNG),
-		FrameSize: f.Size, Layers: f.Layers, TotalLayers: f.TotalLayers}
+		FrameSize: f.Size, Layers: f.Layers, TotalLayers: f.TotalLayers, Match: match}
 }
 
 // previewBody is the body for what the printer or local slicer cache gave
@@ -72,6 +77,7 @@ func previewBody(p driver.Preview, mapping []*int) *PreviewBody {
 			ct = "image/png"
 		}
 		b.Kind, b.ContentType, b.DataB64 = kind, ct, base64.StdEncoding.EncodeToString(p.PNG)
+		b.Match = p.Match
 	}
 	if len(p.FilamentG) > 0 {
 		b.FilamentG = p.FilamentG

@@ -234,7 +234,24 @@ type Preview struct {
 	// Frames is the print drawn as it grows, from the job's G-code; nil when
 	// the G-code could not be read or drawn.
 	Frames *Frames
+	// Match is how surely the file read is the job's (MatchFile and so on),
+	// for the server to keep the best of what several bridges send.
+	Match string
 }
+
+// How surely a preview's file is the job's, best first. The server ranks
+// what several bridges send for one job by it.
+const (
+	// MatchFile is the job's own 3MF on the printer.
+	MatchFile = "file"
+	// MatchLayers is a local slice of the job's name whose layer count is
+	// the printer's.
+	MatchLayers = "layers"
+	// MatchName is a local slice of the job's name, its layer count unknown.
+	MatchName = "name"
+	// MatchRecent is the one slice made in the last minutes, of another name.
+	MatchRecent = "recent"
+)
 
 // Frames is a job's print drawn as it grows: Count frames of Size × Size
 // stacked top to bottom in one PNG, frame i showing the print up to layer

@@ -72,8 +72,9 @@ func TestAPreviewIsReadOverFTPSWithRangedReads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Path != "/cache/Cube.gcode.3mf" || got.Member != "Metadata/plate_1.png" || !bytes.Equal(got.PNG, image) {
-		t.Fatalf("got %q %q, %d bytes", got.Path, got.Member, len(got.PNG))
+	if got.Path != "/cache/Cube.gcode.3mf" || got.Member != "Metadata/plate_1.png" || !bytes.Equal(got.PNG, image) ||
+		got.Match != driver.MatchFile {
+		t.Fatalf("got %q %q %q, %d bytes", got.Path, got.Member, got.Match, len(got.PNG))
 	}
 	if n := read.Load(); n >= 1<<20 {
 		t.Fatalf("read %d bytes of a %d byte file", n, len(data))

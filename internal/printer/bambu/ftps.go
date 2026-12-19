@@ -211,5 +211,9 @@ func (d *Driver) readJob(ctx context.Context, p driver.Printer, job driver.Job, 
 	defer src.Close()
 	stop := context.AfterFunc(ctx, src.abort)
 	defer stop()
-	return readPreviewFrames(ctx, src, job.File, job.Name, frames)
+	got, err := readPreviewFrames(ctx, src, job.File, job.Name, frames)
+	if err == nil {
+		got.Match = driver.MatchFile
+	}
+	return got, err
 }
