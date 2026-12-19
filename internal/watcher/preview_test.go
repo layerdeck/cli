@@ -17,6 +17,7 @@ import (
 	"github.com/layerdeck/cli/internal/logx"
 	"github.com/layerdeck/cli/internal/outbox"
 	"github.com/layerdeck/cli/internal/printer/driver"
+	"github.com/layerdeck/cli/internal/slicercache"
 )
 
 // previewSession is a fake session that reads previews.
@@ -464,6 +465,37 @@ func TestLocalPreviewFallbackWhenFTPSFails(t *testing.T) {
 	}
 	if ftpsCalls.Load() != 1 || localCalls.Load() != 1 {
 		t.Fatalf("ftps=%d local=%d, want 1, 1", ftpsCalls.Load(), localCalls.Load())
+	}
+}
+
+// When neither the printer nor this computer has the job, the log says why
+// for each.
+func TestAPreviewNeitherSourceHadNamesBoth(t *testing.T) {
+	logs := &lockedLog{}
+	t.Cleanup(logx.SetOutput(logs))
+	printerErr := errors.New("the job's 3MF is not on the printer")
+	r, _ := previewRig(t, func(context.Context, int32, driver.Job) (driver.Preview, error) {
+		return driver.Preview{}, printerErr
+	})
+	r.w.deps.LocalPreview = func(context.Context, driver.Job) (driver.Preview, error) {
+		return driver.Preview{}, slicercache.ErrNotFound
+	}
+	r.start()
+	eventually(t, "the miss logged", func() bool { return strings.Contains(logs.String(), "not read:") })
+	r.w.previews.wait()
+	want := "plate preview of job " + previewKey + " not read: from the printer: the job's 3MF is not on the printer. " +
+		"From this computer: no slice of the job in this computer's Bambu Studio or OrcaSlicer temp folder " +
+		"(only a job sliced here, with the slicer still open, is there); trying once more when the job ends"
+	if !strings.Contains(logs.String(), want) {
+		t.Fatalf("log lacks %q:\n%s", want, logs.String())
+	}
+}
+
+func TestASourcesErrorKeepsBothCauses(t *testing.T) {
+	printerErr := errors.New("ftps dial: connection refused")
+	err := error(&sourcesError{printer: printerErr, local: slicercache.ErrNotFound})
+	if !errors.Is(err, printerErr) || !errors.Is(err, slicercache.ErrNotFound) {
+		t.Fatalf("err = %v", err)
 	}
 }
 

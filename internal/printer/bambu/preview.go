@@ -72,13 +72,21 @@ type fileSource interface {
 type previewError struct {
 	msg   string
 	tried []string
+	// noFiles is set when /cache and / were listed and held no file: the
+	// printer keeps no job files over FTPS, as a P2S or A1 without a USB
+	// drive does.
+	noFiles bool
 }
 
 func (e *previewError) Error() string {
-	if len(e.tried) == 0 {
-		return e.msg
+	s := e.msg
+	if len(e.tried) > 0 {
+		s += " (looked at " + strings.Join(e.tried, ", ") + ")"
 	}
-	return e.msg + " (looked at " + strings.Join(e.tried, ", ") + ")"
+	if e.noFiles {
+		s += ", and it lists no files in /cache or / (is a USB drive in it?)"
+	}
+	return s
 }
 
 // readPreview finds the job's 3MF through src and reads its plate image
@@ -112,11 +120,13 @@ func readPreviewFrames(ctx context.Context, src fileSource, gcodeFile, subtaskNa
 		path, size, found = p, n, true
 		break
 	}
+	noFiles := false
 	if !found && len(paths) == 0 {
-		p, err := findInListing(ctx, src, subtaskName)
+		p, listed, err := findInListing(ctx, src, subtaskName)
 		if err != nil {
 			return driver.Preview{}, err
 		}
+		noFiles = listed == 0
 		if p != "" {
 			tried = append(tried, p)
 			n, err := src.Size(ctx, p)
@@ -129,7 +139,7 @@ func readPreviewFrames(ctx context.Context, src fileSource, gcodeFile, subtaskNa
 		}
 	}
 	if !found {
-		return driver.Preview{}, &previewError{msg: "the job's 3MF is not on the printer", tried: tried}
+		return driver.Preview{}, &previewError{msg: "the job's 3MF is not on the printer", tried: tried, noFiles: noFiles}
 	}
 	if size > 0 && src.SupportsRest(ctx) {
 		rr := &rangeReader{ctx: ctx, src: src, path: path, size: size, block: previewBlock, budget: previewRangeBudget}
@@ -371,25 +381,27 @@ func base3MF(name string) string {
 }
 
 // findInListing is the 3MF in /cache or / whose name is the job's, when no
-// candidate path was there; "" for none.
-func findInListing(ctx context.Context, src fileSource, subtaskName string) (string, error) {
+// candidate path was there; "" for none. listed is how many names the two
+// folders held, -1 when they were not listed (the job has no name).
+func findInListing(ctx context.Context, src fileSource, subtaskName string) (path string, listed int, err error) {
 	want := map[string]bool{base3MF(html.UnescapeString(subtaskName)): true, base3MF(subtaskName): true}
 	delete(want, "")
 	if len(want) == 0 {
-		return "", nil
+		return "", -1, nil
 	}
 	for _, folder := range []string{"/cache", "/"} {
-		names, err := src.Names(ctx, folder)
-		if err != nil {
-			return "", err
+		names, nerr := src.Names(ctx, folder)
+		if nerr != nil {
+			return "", 0, nerr
 		}
+		listed += len(names)
 		for _, name := range names {
 			if has3MFSuffix(name) && want[base3MF(name)] && safeName(name) {
-				return strings.TrimRight(folder, "/") + "/" + name, nil
+				return strings.TrimRight(folder, "/") + "/" + name, listed, nil
 			}
 		}
 	}
-	return "", nil
+	return "", listed, nil
 }
 
 func previewMembers(plate int) []string {

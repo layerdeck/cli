@@ -60,7 +60,7 @@ func TestFindInListingGolden(t *testing.T) {
 		t.Fatal("no cases")
 	}
 	for _, c := range cases {
-		got, err := findInListing(context.Background(), &fakeSource{listing: c.Listing}, c.SubtaskName)
+		got, _, err := findInListing(context.Background(), &fakeSource{listing: c.Listing}, c.SubtaskName)
 		want := ""
 		if c.Found != nil {
 			want = *c.Found

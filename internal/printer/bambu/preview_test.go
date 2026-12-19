@@ -337,11 +337,27 @@ func TestNothingThereSaysWhereItLooked(t *testing.T) {
 	_, err := readPreview(context.Background(), src, "", "Cube")
 	var pe *previewError
 	if !errors.As(err, &pe) || pe.tried[0] != "/cache/Cube.gcode.3mf" ||
-		err.Error() != "the job's 3MF is not on the printer (looked at /cache/Cube.gcode.3mf, /Cube.gcode.3mf, /cache/Cube.3mf, /Cube.3mf)" {
+		err.Error() != "the job's 3MF is not on the printer (looked at /cache/Cube.gcode.3mf, /Cube.gcode.3mf, /cache/Cube.3mf, /Cube.3mf)"+
+			", and it lists no files in /cache or / (is a USB drive in it?)" {
 		t.Fatalf("err = %v", err)
 	}
 	if !reflect.DeepEqual(src.listed, []string{"/cache", "/"}) {
 		t.Fatalf("listed %q", src.listed)
+	}
+}
+
+func TestAPrinterWithOtherFilesIsNotAskedForAUSBDrive(t *testing.T) {
+	src := &fakeSource{listing: map[string][]string{"/cache": {"Other.gcode.3mf"}}}
+	_, err := readPreview(context.Background(), src, "", "Cube")
+	if err == nil || !strings.HasSuffix(err.Error(), "/Cube.3mf)") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestAJobWithoutANameIsNotAskedForAUSBDrive(t *testing.T) {
+	_, err := readPreview(context.Background(), &fakeSource{}, "/data/Metadata/plate_1.gcode", "")
+	if err == nil || strings.Contains(err.Error(), "USB") {
+		t.Fatalf("err = %v", err)
 	}
 }
 

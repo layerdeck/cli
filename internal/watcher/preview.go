@@ -11,6 +11,7 @@ import (
 	"github.com/layerdeck/cli/internal/api"
 	"github.com/layerdeck/cli/internal/logx"
 	"github.com/layerdeck/cli/internal/printer/driver"
+	"github.com/layerdeck/cli/internal/slicercache"
 	"github.com/layerdeck/cli/internal/telemetry"
 )
 
@@ -257,12 +258,30 @@ func (w *Watcher) schedulePreview(ctx context.Context, e JobEvent) {
 		if err == nil || ctx.Err() != nil || local == nil {
 			return got, err
 		}
-		if fallback, lerr := local(ctx, job); lerr == nil {
+		fallback, lerr := local(ctx, job)
+		if lerr == nil {
 			return fallback, nil
 		}
-		return driver.Preview{}, err
+		return driver.Preview{}, &sourcesError{printer: err, local: lerr}
 	}, e.Mapping)
 }
+
+// sourcesError is a preview that neither the printer nor the local slicer
+// cache had, with why each failed, so the log says which to fix.
+type sourcesError struct {
+	printer, local error
+}
+
+func (e *sourcesError) Error() string {
+	local := e.local.Error()
+	if errors.Is(e.local, slicercache.ErrNotFound) {
+		local = "no slice of the job in this computer's Bambu Studio or OrcaSlicer temp folder " +
+			"(only a job sliced here, with the slicer still open, is there)"
+	}
+	return "from the printer: " + e.printer.Error() + ". From this computer: " + local
+}
+
+func (e *sourcesError) Unwrap() []error { return []error{e.printer, e.local} }
 
 // flushPreviews saves each preview and set of growth frames read so far in
 // the outbox, once its job's events have left w.pending for the outbox, so

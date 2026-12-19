@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -98,6 +99,19 @@ func TestAPreviewTestSaysWhereItLooked(t *testing.T) {
 		if code != 1 || !strings.Contains(stdout, want) {
 			t.Errorf("exit %d, stdout lacks %q:\n%s", code, want, stdout)
 		}
+	}
+}
+
+func TestAPreviewTestSaysWhyTheSlicerCacheHadNothing(t *testing.T) {
+	w := newWorld(t)
+	w.printing("")
+	w.localPreview = func(context.Context, driver.Job) (driver.Preview, error) {
+		return driver.Preview{}, errors.New("no matching slice in the local slicer cache")
+	}
+	code, stdout, _ := w.run("", "--serial", w.printer.Serial, "--preview-test", filepath.Join(t.TempDir(), "p.png"))
+	want := "  this computer's slicer cache: no matching slice in the local slicer cache\n"
+	if code != 1 || !strings.Contains(stdout, want) {
+		t.Errorf("exit %d, stdout lacks %q:\n%s", code, want, stdout)
 	}
 }
 

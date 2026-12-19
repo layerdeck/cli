@@ -59,22 +59,29 @@ func (r *runner) previewTest(ctx context.Context, entry config.Printer) error {
 		got, err = r.env.Driver.TestPreview(ctx, dp, gcodeFile, subtask, paths...)
 	}
 	fromLocal := false
+	var localErr error
 	if _, _, miss := bambu.PreviewMiss(err); miss && len(paths) == 0 && r.env.LocalPreview != nil {
 		var totalLayers *int
 		if f, ok := jobFields["total_layer_num"].(float64); ok && f > 0 {
 			n := int(f)
 			totalLayers = &n
 		}
-		if local, lerr := r.env.LocalPreview(ctx, driver.Job{Name: subtask, File: gcodeFile, TotalLayers: totalLayers}); lerr == nil {
+		local, lerr := r.env.LocalPreview(ctx, driver.Job{Name: subtask, File: gcodeFile, TotalLayers: totalLayers})
+		if lerr == nil {
 			got = bambu.PreviewTest{Preview: local}
 			err = nil
 			fromLocal = true
+		} else {
+			localErr = lerr
 		}
 	}
 	if why, tried, miss := bambu.PreviewMiss(err); miss {
 		fmt.Fprintf(out, "no preview: %s\n", clean(why))
 		for _, p := range tried {
 			fmt.Fprintf(out, "  tried %s\n", clean(p))
+		}
+		if localErr != nil {
+			fmt.Fprintf(out, "  this computer's slicer cache: %s\n", clean(localErr.Error()))
 		}
 		folders := r.env.Driver.Folders(ctx, dp, "/cache", "/")
 		for _, dir := range []string{"/cache", "/"} {
